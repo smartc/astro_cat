@@ -70,5 +70,17 @@
     "rgb": true,
     "comments": "",
     "instrument_match": ["ASI2600MC", "ASI2600 MC", "ASI2600"]
+  },
+  {
+    "camera": "SkyEye26AM",
+    "bin": 1,
+    "x": 6224,
+    "y": 4168,
+    "type": "CMOS",
+    "brand": "ToupTek",
+    "pixel": 3.76,
+    "rgb": false,
+    "comments": "Mono cooled camera, IMX571 sensor (same sensor family as ASI2600 but slightly different pixel array)",
+    "instrument_match": ["SkyEye26AM Plus", "SkyEye26AM"]
   }
 ]
