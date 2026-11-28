@@ -4,17 +4,17 @@ provide one-click fixes for common issues.
 """
 import json
 import os
+import shutil
 import sys
 import logging
-import statistics
-from collections import defaultdict
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from models import FitsFile
-from validation import FitsValidator
+from review_service import get_review_state
+from validation import FitsValidator, quarantine_filter, record_from_fits_file
 from web.dependencies import get_config, get_db_service
 
 logger = logging.getLogger(__name__)
@@ -22,349 +22,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 
 VALID_FRAME_TYPES = {"LIGHT", "FLAT", "DARK", "BIAS"}
-SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
+SETTABLE_NUMERIC_FIELDS = {"exposure", "focal_length"}
 
 
 class ApplyFixRequest(BaseModel):
     fix_id: str
     params: dict
     file_ids: list[int]
-
-
-# ── small helpers ─────────────────────────────────────────────────────────────
-
-def _mode_or_none(values: list):
-    clean = [v for v in values if v is not None]
-    if not clean:
-        return None
-    return statistics.multimode(clean)[0]
-
-
-def _suggest_proper_name(raw_name: str) -> str:
-    """'SPECTRAL-PRO' → 'Spectral-Pro'"""
-    return "-".join(part.capitalize() for part in raw_name.split("-"))
-
-
-def _file_dict(f: FitsFile) -> dict:
-    return {
-        "id": f.id,
-        "file": f.file,
-        "folder": f.folder,
-        "frame_type": f.frame_type,
-        "filter": f.filter,
-        "object": f.object,
-        "camera": f.camera,
-        "telescope": f.telescope,
-        "obs_date": f.obs_date,
-        "validation_score": f.validation_score,
-        "validation_notes": f.validation_notes,
-    }
-
-
-# ── grouping logic ────────────────────────────────────────────────────────────
-
-def _build_review_groups(files, filter_mappings: dict, cameras, telescopes) -> list:
-    groups: dict[str, dict] = {}
-    camera_raw: dict[str, list] = defaultdict(list)
-    telescope_raw: dict[str, list] = defaultdict(list)
-
-    def add_to_group(group_id: str, meta: dict, file_entry: dict):
-        if group_id not in groups:
-            groups[group_id] = {"meta": meta, "files": []}
-        groups[group_id]["files"].append(file_entry)
-
-    for f in files:
-        notes = f.validation_notes or ""
-        fe = _file_dict(f)
-        frame_type = f.frame_type or ""
-        obj_raw = f.object or ""
-        obj_lower = obj_raw.lower()
-        filter_val = f.filter or ""
-        camera_val = f.camera or ""
-        telescope_val = f.telescope or ""
-
-        # non_standard_filter
-        if "non-standard filter" in notes:
-            gid = f"non_standard_filter__{filter_val}"
-            meta = {
-                "group_id": gid,
-                "issue_type": "non_standard_filter",
-                "severity": "warning",
-                "issue_summary": f"Filter '{filter_val}' is not in the filter list",
-                "detail": (
-                    "This filter name is not recognised. Adding it will restore full "
-                    "scoring and allow these files to auto-migrate."
-                ),
-                "available_fixes": [
-                    {
-                        "fix_id": "add_filter_to_list",
-                        "label": f"Add '{filter_val}' to the filter list",
-                        "description": (
-                            "Registers this as a known filter. Files will be "
-                            "re-validated and will reach 100/100."
-                        ),
-                        "params": {
-                            "raw_name": filter_val,
-                            "proper_name": _suggest_proper_name(filter_val),
-                        },
-                    },
-                    {
-                        "fix_id": "rename_value_in_db",
-                        "label": "Rename to an existing filter",
-                        "description": (
-                            "Use if this is a typo or alias for a filter already in the list."
-                        ),
-                        "params": {
-                            "field": "filter",
-                            "current_value": filter_val,
-                            "new_value": None,
-                        },
-                    },
-                ],
-            }
-            add_to_group(gid, meta, fe)
-
-        # non_standard_camera
-        if "Camera: non-standard" in notes:
-            gid = f"non_standard_camera__{camera_val}"
-            meta = {
-                "group_id": gid,
-                "issue_type": "non_standard_camera",
-                "severity": "warning",
-                "issue_summary": f"Camera '{camera_val}' is not in the camera list",
-                "detail": (
-                    "This camera is not recognised. Adding it will improve scoring. "
-                    "The OSC/mono setting determines how filter scores are calculated."
-                ),
-                "available_fixes": [
-                    {
-                        "fix_id": "add_camera_to_list",
-                        "label": f"Add '{camera_val}' to the camera list",
-                        "description": (
-                            "Registers this camera. OSC = colour/one-shot; "
-                            "mono = narrowband/broadband with separate filters."
-                        ),
-                        "params": {
-                            "camera": camera_val,
-                            "bin": 1,
-                            "x": None,
-                            "y": None,
-                            "type": "CMOS",
-                            "brand": "",
-                            "pixel": None,
-                            "rgb": True,
-                            "comments": "",
-                            "prefill": {},
-                        },
-                    },
-                    {
-                        "fix_id": "rename_value_in_db",
-                        "label": "Rename to an existing camera",
-                        "description": (
-                            "Use if this is a typo or alias for a camera already in the list."
-                        ),
-                        "params": {
-                            "field": "camera",
-                            "current_value": camera_val,
-                            "new_value": None,
-                        },
-                    },
-                ],
-            }
-            add_to_group(gid, meta, fe)
-            camera_raw[gid].append(
-                {"x": f.width_pixels, "y": f.height_pixels, "focal": f.focal_length}
-            )
-
-        # camera_unresolved (pixel dims matched, but couldn't be confirmed against
-        # any single camera's instrument/color signature -- see equipment_identifier.py)
-        if "Camera: missing/unknown" in notes and camera_val.upper() == "UNKNOWN":
-            instrument_val = f.instrument or ""
-            gid = f"camera_unresolved__{f.width_pixels}x{f.height_pixels}__{instrument_val or 'NONE'}"
-            meta = {
-                "group_id": gid,
-                "issue_type": "camera_unresolved",
-                "severity": "error",
-                "issue_summary": (
-                    f"Unidentified camera ({f.width_pixels}×{f.height_pixels}px, "
-                    f"INSTRUME='{instrument_val or '(none)'}')"
-                ),
-                "detail": (
-                    "Pixel dimensions didn't uniquely confirm a known camera — either this "
-                    "sensor is shared with another registered camera and the INSTRUME text "
-                    "didn't confirm either one, or this exact INSTRUME string hasn't been "
-                    "seen before. Assign it below; the pairing is remembered, so this exact "
-                    "signature resolves automatically from now on."
-                ),
-                "available_fixes": [
-                    {
-                        "fix_id": "assign_camera_fingerprint",
-                        "label": "Assign to existing camera",
-                        "description": (
-                            "Use if this is really one of your registered cameras — "
-                            "just an INSTRUME string variant it hasn't seen before."
-                        ),
-                        "params": {"camera_name": None},
-                    },
-                    {
-                        "fix_id": "add_camera_to_list",
-                        "label": "This is a new camera",
-                        "description": "Register a brand-new camera and remember its fingerprint.",
-                        "params": {
-                            "camera": instrument_val,
-                            "bin": 1,
-                            "x": f.width_pixels,
-                            "y": f.height_pixels,
-                            "type": "CMOS",
-                            "brand": "",
-                            "pixel": None,
-                            "rgb": True,
-                            "comments": "",
-                            "prefill": {},
-                        },
-                    },
-                ],
-            }
-            add_to_group(gid, meta, fe)
-
-        # non_standard_telescope
-        if "Telescope: non-standard" in notes:
-            gid = f"non_standard_telescope__{telescope_val}"
-            meta = {
-                "group_id": gid,
-                "issue_type": "non_standard_telescope",
-                "severity": "warning",
-                "issue_summary": f"Telescope '{telescope_val}' is not in the telescope list",
-                "detail": "This telescope is not recognised. Adding it will improve scoring.",
-                "available_fixes": [
-                    {
-                        "fix_id": "add_telescope_to_list",
-                        "label": f"Add '{telescope_val}' to the telescope list",
-                        "description": "Registers this telescope.",
-                        "params": {
-                            "scope": telescope_val,
-                            "focal": None,
-                            "aperture": None,
-                            "make": "",
-                            "type": "Refractor",
-                            "subtype": "",
-                            "comments": "",
-                            "prefill": {},
-                        },
-                    },
-                    {
-                        "fix_id": "rename_value_in_db",
-                        "label": "Rename to an existing telescope",
-                        "description": (
-                            "Use if this is a typo or alias for a telescope already in the list."
-                        ),
-                        "params": {
-                            "field": "telescope",
-                            "current_value": telescope_val,
-                            "new_value": None,
-                        },
-                    },
-                ],
-            }
-            add_to_group(gid, meta, fe)
-            telescope_raw[gid].append({"focal": f.focal_length})
-
-        # suspect_frame_type
-        if frame_type == "LIGHT" and any(
-            kw in obj_lower for kw in ("flat", "dark", "bias", "adhoc")
-        ):
-            gid = f"suspect_frame_type__LIGHT__{obj_raw}"
-            meta = {
-                "group_id": gid,
-                "issue_type": "suspect_frame_type",
-                "severity": "warning",
-                "issue_summary": f"Suspect frame type: LIGHT / '{obj_raw}'",
-                "detail": (
-                    "Frame type is LIGHT but the object name suggests a calibration frame."
-                ),
-                "available_fixes": [
-                    {
-                        "fix_id": "change_frame_type",
-                        "label": "Change frame type",
-                        "description": "Correct the frame type to match the actual data.",
-                        "params": {"new_frame_type": None},
-                    }
-                ],
-            }
-            add_to_group(gid, meta, fe)
-
-        # unknown_frame_type (score = 0)
-        if "Unknown frame type" in notes:
-            gid = f"unknown_frame_type__{frame_type}"
-            meta = {
-                "group_id": gid,
-                "issue_type": "unknown_frame_type",
-                "severity": "error",
-                "issue_summary": f"Unknown frame type: '{frame_type}'",
-                "detail": (
-                    "Frame type is not one of LIGHT / FLAT / DARK / BIAS. "
-                    "These files score 0 until corrected."
-                ),
-                "available_fixes": [
-                    {
-                        "fix_id": "change_frame_type",
-                        "label": "Change frame type",
-                        "description": "Set the correct frame type to enable scoring.",
-                        "params": {"new_frame_type": None},
-                    }
-                ],
-            }
-            add_to_group(gid, meta, fe)
-
-        # missing_object (inform only)
-        if "Missing/invalid object name" in notes:
-            gid = "missing_object"
-            meta = {
-                "group_id": gid,
-                "issue_type": "missing_object",
-                "severity": "info",
-                "issue_summary": "Missing or invalid object name",
-                "detail": (
-                    "These files have no recognised object name. This reduces the "
-                    "validation score but cannot be fixed automatically."
-                ),
-                "available_fixes": [],
-            }
-            add_to_group(gid, meta, fe)
-
-    # Populate camera prefill from accumulated raw values
-    for gid, raw_list in camera_raw.items():
-        xs = _mode_or_none([r["x"] for r in raw_list])
-        ys = _mode_or_none([r["y"] for r in raw_list])
-        focal_hint = _mode_or_none([r["focal"] for r in raw_list])
-        for fix in groups[gid]["meta"]["available_fixes"]:
-            if fix["fix_id"] == "add_camera_to_list":
-                fix["params"]["x"] = xs
-                fix["params"]["y"] = ys
-                fix["params"]["prefill"] = {
-                    "x": xs,
-                    "y": ys,
-                    "focal_length_hint": focal_hint,
-                }
-
-    # Populate telescope prefill
-    for gid, raw_list in telescope_raw.items():
-        focal = _mode_or_none([r["focal"] for r in raw_list])
-        for fix in groups[gid]["meta"]["available_fixes"]:
-            if fix["fix_id"] == "add_telescope_to_list":
-                fix["params"]["focal"] = focal
-                fix["params"]["prefill"] = {"focal": focal}
-
-    # Assemble final list with file_count, sorted by severity then group_id
-    result = []
-    for g in groups.values():
-        entry = dict(g["meta"])
-        entry["file_count"] = len(g["files"])
-        entry["files"] = g["files"]
-        result.append(entry)
-
-    result.sort(key=lambda g: (SEVERITY_ORDER.get(g["severity"], 99), g["group_id"]))
-    return result
 
 
 # ── re-validation helper ──────────────────────────────────────────────────────
@@ -377,19 +41,7 @@ def _revalidate_files(db_session, file_ids: list[int], db_service) -> dict:
         fits_file = db_session.get(FitsFile, file_id)
         if not fits_file:
             continue
-        record = {
-            "object": fits_file.object,
-            "obs_date": fits_file.obs_date,
-            "camera": fits_file.camera,
-            "telescope": fits_file.telescope,
-            "filter": fits_file.filter,
-            "exposure": fits_file.exposure,
-            "frame_type": fits_file.frame_type,
-            "focal_length": fits_file.focal_length,
-            "ra": fits_file.ra,
-            "dec": fits_file.dec,
-        }
-        result = validator.validate_record(record)
+        result = validator.validate_record(record_from_fits_file(fits_file))
         fits_file.validation_score = result.score
         fits_file.validation_notes = "; ".join(result.notes) if result.notes else None
         fits_file.migration_ready = result.migration_ready
@@ -461,26 +113,20 @@ async def get_review_queue(
     app_module = sys.modules["web.app"]
     session = db_service.db_manager.get_session()
     try:
-        quarantine_files = (
-            session.query(FitsFile)
-            .filter(
-                FitsFile.validation_score < 95,
-                FitsFile.folder.like(f"%{config.paths.quarantine_dir}%"),
-            )
-            .all()
-        )
-
         filter_mappings = app_module.filter_mappings
         cameras = app_module.cameras
         telescopes = app_module.telescopes
 
-        groups = _build_review_groups(quarantine_files, filter_mappings, cameras, telescopes)
-
-        # Count distinct file IDs across all groups (a file may appear in multiple groups)
-        distinct_ids = {f["id"] for g in groups for f in g["files"]}
+        state = get_review_state(
+            session, db_service, config.paths.quarantine_dir,
+            filter_mappings, cameras, telescopes,
+        )
+        groups = state["groups"]
 
         return {
-            "total_files": len(distinct_ids),
+            # Same number the dashboard shows as "Needs Review"
+            "total_files": state["needs_review"],
+            "breakdown": state["breakdown"],
             "known_filters": sorted(filter_mappings.keys()),
             "known_cameras": [c.camera for c in cameras],
             "known_telescopes": [t.scope for t in telescopes],
@@ -510,12 +156,16 @@ async def apply_fix(
             "rename_value_in_db": _fix_rename_value,
             "change_frame_type": _fix_change_frame_type,
             "assign_camera_fingerprint": _fix_assign_camera_fingerprint,
+            "set_field_value": _fix_set_field_value,
+            "validate_now": _fix_validate_now,
+            "mark_as_bad": _fix_mark_as_bad,
         }
         handler = handlers.get(body.fix_id)
         if handler is None:
             raise HTTPException(status_code=422, detail=f"Unknown fix_id: '{body.fix_id}'")
 
-        if body.fix_id in ("add_filter_to_list", "add_camera_to_list", "add_telescope_to_list"):
+        if body.fix_id in ("add_filter_to_list", "add_camera_to_list",
+                           "add_telescope_to_list", "mark_as_bad"):
             return handler(session, body.params, body.file_ids, db_service, config)
         else:
             return handler(session, body.params, body.file_ids, db_service)
@@ -750,5 +400,81 @@ def _fix_change_frame_type(session, params, file_ids, db_service):
         "fixed_count": len(file_ids),
         "revalidated_count": len(file_ids),
         "new_scores": new_scores,
+        "warnings": warnings,
+    }
+
+
+def _fix_set_field_value(session, params, file_ids, db_service):
+    field = params.get("field", "")
+    if field not in SETTABLE_NUMERIC_FIELDS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"field must be one of {sorted(SETTABLE_NUMERIC_FIELDS)}",
+        )
+    try:
+        value = float(params.get("value"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="value must be a number")
+    if value <= 0:
+        raise HTTPException(status_code=422, detail="value must be greater than 0")
+
+    session.query(FitsFile).filter(FitsFile.id.in_(file_ids)).update(
+        {field: value}, synchronize_session="fetch"
+    )
+    session.commit()
+
+    new_scores = _revalidate_files(session, file_ids, db_service)
+    return {
+        "fixed_count": len(file_ids),
+        "revalidated_count": len(file_ids),
+        "new_scores": new_scores,
+        "warnings": [],
+    }
+
+
+def _fix_validate_now(session, params, file_ids, db_service):
+    new_scores = _revalidate_files(session, file_ids, db_service)
+    return {
+        "fixed_count": len(new_scores),
+        "revalidated_count": len(new_scores),
+        "new_scores": new_scores,
+        "warnings": [],
+    }
+
+
+def _fix_mark_as_bad(session, params, file_ids, db_service, config):
+    """Move files to Quarantine/Bad (same as the BAD_ prefix handling in file_organizer)."""
+    bad_folder = Path(config.paths.quarantine_dir) / "Bad"
+    bad_folder.mkdir(exist_ok=True)
+
+    files = (
+        session.query(FitsFile)
+        .filter(FitsFile.id.in_(file_ids), quarantine_filter(config.paths.quarantine_dir))
+        .all()
+    )
+    moved = 0
+    warnings = []
+    for f in files:
+        src = Path(f.folder) / f.file
+        dest = bad_folder / f.file
+        if dest.exists():
+            warnings.append(f"'{f.file}' already exists in Bad; left in place")
+            continue
+        if not src.exists():
+            warnings.append(f"'{f.file}' not found on disk; left in place")
+            continue
+        shutil.move(str(src), str(dest))
+        f.folder = str(bad_folder)
+        f.migration_ready = False
+        session.commit()  # keep the DB in step with each file move
+        moved += 1
+
+    skipped = len(file_ids) - len(files)
+    if skipped:
+        warnings.append(f"{skipped} file(s) were not in quarantine and were skipped")
+    return {
+        "fixed_count": moved,
+        "revalidated_count": 0,
+        "new_scores": {},
         "warnings": warnings,
     }

@@ -165,6 +165,16 @@ const ProcessingSessionDetailsModal = {
                                     <p class="text-lg font-semibold text-gray-900">
                                         {{ currentSessionDetails?.name || 'N/A' }}
                                     </p>
+                                    <div v-if="currentSessionDetails?.adopted" class="mt-1 flex items-center gap-2">
+                                        <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800"
+                                              title="Adopted sessions are kept even though they have no files in the catalog">
+                                            Legacy (adopted)
+                                        </span>
+                                        <button @click="setAdopted(false)"
+                                                class="text-xs text-gray-500 hover:text-gray-700 underline">
+                                            Un-adopt
+                                        </button>
+                                    </div>
                                 </div>
                                 <div>
                                     <p class="text-xs text-gray-600 uppercase tracking-wide">Status</p>
@@ -590,6 +600,21 @@ const ProcessingSessionDetailsModal = {
     },
     
     methods: {
+        async setAdopted(adopted) {
+            const sessionId = this.currentSessionDetails.id;
+            if (!adopted && !confirm('Un-adopt this session? If it has no files it will count as an orphan again and could be removed by Clean Up Orphans.')) {
+                return;
+            }
+            try {
+                await axios.post(`/api/processing-sessions/${encodeURIComponent(sessionId)}/adopt`, { adopted });
+                this.currentSessionDetails.adopted = adopted;
+                await window.refreshStats();
+            } catch (error) {
+                console.error('Error updating adopted flag:', error);
+                this.$toast?.error?.('Failed to update session.');
+            }
+        },
+
         async updateStatusDropdown() {
             try {
                 const sessionId = this.currentSessionDetails.id;

@@ -242,7 +242,8 @@ async def get_processing_session(
             "social_urls": social_urls,
             "processing_started": ps.processing_started.isoformat() if ps.processing_started else None,
             "processing_completed": ps.processing_completed.isoformat() if ps.processing_completed else None,
-            "updated_at": ps.updated_at.isoformat() if ps.updated_at else None
+            "updated_at": ps.updated_at.isoformat() if ps.updated_at else None,
+            "adopted": bool(ps.adopted),
         }
         
     except HTTPException:
@@ -316,6 +317,24 @@ async def update_processing_session_status(
     except Exception as e:
         logger.error(f"Error updating processing session {session_id}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/{session_id}/adopt")
+async def set_processing_session_adopted(
+    session_id: str,
+    adopted: bool = Body(True, embed=True),
+    session: Session = Depends(get_db_session)
+):
+    """Mark a processing session as adopted (intentionally file-less) or un-adopt it.
+
+    Adopted sessions are never counted or cleaned up as orphans.
+    """
+    ps = session.get(ProcessingSession, session_id)
+    if not ps:
+        raise HTTPException(status_code=404, detail="Processing session not found")
+    ps.adopted = bool(adopted)
+    session.commit()
+    return {"id": session_id, "adopted": ps.adopted}
 
 
 @router.delete("/{session_id}")

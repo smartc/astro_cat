@@ -70,7 +70,7 @@ const ReviewQueuePanel = {
                             <!-- Success banner -->
                             <div v-if="groupResults[group.group_id] && !groupResults[group.group_id].error"
                                  class="text-sm text-green-700 bg-green-50 border border-green-200 rounded px-3 py-2">
-                                ✓ Fixed {{ groupResults[group.group_id].fixed_count }} files — re-validated.
+                                ✓ Fixed {{ groupResults[group.group_id].fixed_count }} files<span v-if="groupResults[group.group_id].revalidated_count"> — re-validated</span>.
                                 <span v-if="dominantNewScore(group.group_id)">
                                     New score: {{ dominantNewScore(group.group_id) }}.
                                 </span>
@@ -258,12 +258,15 @@ const ReviewQueuePanel = {
                                         <!-- rename_value_in_db form -->
                                         <template v-else-if="fix.fix_id === 'rename_value_in_db'">
                                             <div class="text-sm font-semibold text-blue-800">
-                                                Rename '{{ fix.params.current_value }}' to existing
-                                                {{ fix.params.field }}
+                                                <template v-if="fix.params.current_value">
+                                                    Rename '{{ fix.params.current_value }}' to existing
+                                                    {{ fix.params.field }}
+                                                </template>
+                                                <template v-else>Set {{ fix.params.field }}</template>
                                             </div>
                                             <div>
                                                 <label class="block text-xs text-gray-600 mb-1">
-                                                    Rename to
+                                                    {{ fix.params.current_value ? 'Rename to' : 'Set to' }}
                                                 </label>
                                                 <select v-model="activeForm[group.group_id].formData.new_value"
                                                         class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-blue-400">
@@ -301,6 +304,33 @@ const ReviewQueuePanel = {
                                                     <option>BIAS</option>
                                                 </select>
                                             </div>
+                                        </template>
+
+                                        <!-- set_field_value form -->
+                                        <template v-else-if="fix.fix_id === 'set_field_value'">
+                                            <div class="text-sm font-semibold text-blue-800">{{ fix.label }}</div>
+                                            <div>
+                                                <label class="block text-xs text-gray-600 mb-1">{{ fix.params.input_label }}</label>
+                                                <input type="number" min="0" step="any"
+                                                       v-model.number="activeForm[group.group_id].formData.value"
+                                                       class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-blue-400">
+                                            </div>
+                                        </template>
+
+                                        <!-- mark_as_bad confirmation -->
+                                        <template v-else-if="fix.fix_id === 'mark_as_bad'">
+                                            <div class="text-sm font-semibold text-blue-800">Mark as bad</div>
+                                            <p class="text-xs text-gray-600">
+                                                Moves {{ group.file_count }} {{ group.file_count === 1 ? 'file' : 'files' }}
+                                                to Quarantine/Bad. Nothing is deleted until you use
+                                                Delete Bad Files below.
+                                            </p>
+                                        </template>
+
+                                        <!-- validate_now confirmation -->
+                                        <template v-else-if="fix.fix_id === 'validate_now'">
+                                            <div class="text-sm font-semibold text-blue-800">Validate now</div>
+                                            <p class="text-xs text-gray-600">{{ fix.description }}</p>
                                         </template>
 
                                         <!-- Form action buttons -->
@@ -468,6 +498,9 @@ const ReviewQueuePanel = {
             if (fixId === 'rename_value_in_db') return `Rename in ${n}`;
             if (fixId === 'change_frame_type') return `Change Frame Type`;
             if (fixId === 'assign_camera_fingerprint') return `Assign in ${n}`;
+            if (fixId === 'set_field_value') return `Set in ${n}`;
+            if (fixId === 'mark_as_bad') return `Move ${n} to Bad`;
+            if (fixId === 'validate_now') return `Validate ${n}`;
             return 'Apply';
         },
 

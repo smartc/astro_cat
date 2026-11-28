@@ -19,7 +19,7 @@ from typing import Optional, List, Dict, Tuple
 
 from sqlalchemy import (
     Boolean, DateTime, Float, Integer, String, Text,
-    create_engine, Column, Index, ForeignKey, event, inspect, text
+    create_engine, Column, Index, ForeignKey, event, inspect, or_, text
 )
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, synonym
@@ -213,6 +213,8 @@ class Camera(Base):
     binning_support = Column(String(20), default="1,2,3,4")
     notes = Column(Text)
     active = Column(Boolean, default=True)
+    # True = one-shot colour, False = mono. Synced from cameras.json; drives filter scoring.
+    rgb = Column(Boolean)
 
 
 class CameraFingerprint(Base):
@@ -348,6 +350,10 @@ class ProcessingSession(Base):
     total_integration_seconds = Column(Integer)
     date_range_start = Column(DateTime)
     date_range_end = Column(DateTime)
+
+    # Adopted sessions are intentionally file-less (e.g. manually created to
+    # track projects that pre-date astro_cat) and are never treated as orphans.
+    adopted = Column(Boolean, default=False, nullable=False, server_default='0')
 
     # Timestamps - standardized
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -634,6 +640,12 @@ class DatabaseService:
                 if not existing:
                     camera = Camera(**cam_data)
                     session.add(camera)
+                else:
+                    # cameras.json is the source of truth: keep existing rows in step
+                    # (e.g. a corrected rgb flag) instead of only inserting new ones.
+                    for key, value in cam_data.items():
+                        if key != 'name' and getattr(existing, key) != value:
+                            setattr(existing, key, value)
 
             for tel_data in telescopes:
                 existing = session.query(Telescope).filter_by(name=tel_data['name']).first()
@@ -785,8 +797,75 @@ class DatabaseService:
         finally:
             session.close()
 
+    @staticmethod
+    def _not_adopted():
+        """Filter for processing sessions that have not been adopted (NULL counts as not adopted)."""
+        return or_(ProcessingSession.adopted.is_(None), ProcessingSession.adopted == False)  # noqa: E712
+
+    def _orphan_processing_sessions_query(self, session):
+        """Processing sessions with no staged files that have not been adopted."""
+        return session.query(ProcessingSession).filter(
+            ~ProcessingSession.id.in_(
+                session.query(ProcessingSessionFile.processing_session_id).distinct()
+            ),
+            self._not_adopted(),
+        )
+
+    def _orphan_ps_files_query(self, session):
+        """processing_session_files rows whose fits_file_id no longer exists."""
+        return session.query(ProcessingSessionFile).filter(
+            ~ProcessingSessionFile.fits_file_id.in_(
+                session.query(FitsFile.id).distinct()
+            )
+        )
+
+    @staticmethod
+    def _split_original_path(psf) -> Tuple[str, str]:
+        """Return (folder, filename) of the library file a processing link was staged from.
+
+        original_path normally holds the full path, but older rows may hold only the folder.
+        """
+        from pathlib import PurePosixPath
+        original_path = psf.original_path or ""
+        filename = psf.original_filename or ""
+        if filename and not original_path.endswith(filename):
+            return original_path.rstrip("/"), filename
+        p = PurePosixPath(original_path)
+        return str(p.parent), p.name
+
+    def _plan_ps_file_relinks(self, session) -> Dict[str, list]:
+        """Match orphaned processing links to current fits_files rows by original path.
+
+        Returns {'relinkable': [(psf, new_fits_file_id)], 'already_linked': [psf], 'unmatched': [psf]}.
+        A link is relinkable only when exactly one fits_files row sits at its original
+        path and that row is not already linked to the same processing session.
+        """
+        plan = {'relinkable': [], 'already_linked': [], 'unmatched': []}
+        for psf in self._orphan_ps_files_query(session).all():
+            folder, filename = self._split_original_path(psf)
+            matches = session.query(FitsFile.id).filter(
+                FitsFile.folder == folder, FitsFile.file == filename
+            ).all()
+            if len(matches) != 1:
+                plan['unmatched'].append(psf)
+                continue
+            new_id = matches[0][0]
+            exists = session.query(ProcessingSessionFile.id).filter(
+                ProcessingSessionFile.processing_session_id == psf.processing_session_id,
+                ProcessingSessionFile.fits_file_id == new_id,
+            ).first()
+            if exists:
+                plan['already_linked'].append(psf)
+            else:
+                plan['relinkable'].append((psf, new_id))
+        return plan
+
     def get_orphaned_records(self) -> Dict[str, int]:
-        """Get counts of orphaned records across all tables."""
+        """Get counts of orphaned records across all tables.
+
+        Adopted processing sessions are excluded. Orphaned processing-file links are
+        split into those that can be relinked to a re-cataloged file and those that can't.
+        """
         session = self.db_manager.get_session()
 
         try:
@@ -796,26 +875,85 @@ class DatabaseService:
                 )
             ).count()
 
-            orphaned_processing_sessions = session.query(ProcessingSession).filter(
-                ~ProcessingSession.id.in_(
-                    session.query(ProcessingSessionFile.processing_session_id).distinct()
-                )
+            orphaned_processing_sessions = self._orphan_processing_sessions_query(session).count()
+            adopted_processing_sessions = session.query(ProcessingSession).filter(
+                ProcessingSession.adopted == True  # noqa: E712
             ).count()
 
-            orphaned_ps_files = session.query(ProcessingSessionFile).filter(
-                ~ProcessingSessionFile.fits_file_id.in_(
-                    session.query(FitsFile.id).distinct()
-                )
-            ).count()
+            plan = self._plan_ps_file_relinks(session)
+            relinkable = len(plan['relinkable'])
+            orphaned_ps_files = relinkable + len(plan['already_linked']) + len(plan['unmatched'])
 
             return {
                 'imaging_sessions': orphaned_imaging_sessions,
                 'processing_sessions': orphaned_processing_sessions,
+                'adopted_processing_sessions': adopted_processing_sessions,
                 'processing_session_files': orphaned_ps_files,
+                'relinkable_ps_files': relinkable,
+                'unrecoverable_ps_files': orphaned_ps_files - relinkable,
                 'total': (orphaned_imaging_sessions + orphaned_processing_sessions +
                          orphaned_ps_files)
             }
 
+        finally:
+            session.close()
+
+    def list_orphaned_processing_sessions(self) -> List[Dict]:
+        """List non-adopted processing sessions that have no staged files."""
+        session = self.db_manager.get_session()
+        try:
+            rows = self._orphan_processing_sessions_query(session).order_by(
+                ProcessingSession.created_at
+            ).all()
+            return [
+                {
+                    'id': ps.id,
+                    'name': ps.name,
+                    'status': ps.status,
+                    'created_at': ps.created_at.isoformat() if ps.created_at else None,
+                }
+                for ps in rows
+            ]
+        finally:
+            session.close()
+
+    def set_processing_session_adopted(self, session_id: str, adopted: bool) -> bool:
+        """Mark a processing session as adopted (or not). Returns False if not found."""
+        session = self.db_manager.get_session()
+        try:
+            ps = session.get(ProcessingSession, session_id)
+            if not ps:
+                return False
+            ps.adopted = bool(adopted)
+            session.commit()
+            return True
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    def relink_orphaned_ps_files(self, dry_run: bool = False) -> Dict[str, int]:
+        """Point orphaned processing links at the current fits_files row for the same path.
+
+        Fixes links broken when files were re-cataloged under new IDs (e.g. after a DB
+        recovery). Runs in a single transaction.
+        """
+        session = self.db_manager.get_session()
+        try:
+            plan = self._plan_ps_file_relinks(session)
+            if not dry_run:
+                for psf, new_id in plan['relinkable']:
+                    psf.fits_file_id = new_id
+                session.commit()
+            return {
+                'relinked' if not dry_run else 'relinkable': len(plan['relinkable']),
+                'already_linked': len(plan['already_linked']),
+                'unmatched': len(plan['unmatched']),
+            }
+        except Exception:
+            session.rollback()
+            raise
         finally:
             session.close()
 
@@ -840,15 +978,16 @@ class DatabaseService:
             session.close()
 
     def cleanup_orphaned_processing_sessions(self) -> int:
-        """Remove processing sessions with no staged files."""
+        """Remove non-adopted processing sessions with no staged files."""
         session = self.db_manager.get_session()
 
         try:
-            deleted = session.query(ProcessingSession).filter(
-                ~ProcessingSession.id.in_(
-                    session.query(ProcessingSessionFile.processing_session_id).distinct()
-                )
-            ).delete(synchronize_session=False)
+            ids = [ps.id for ps in self._orphan_processing_sessions_query(session).all()]
+            deleted = 0
+            if ids:
+                deleted = session.query(ProcessingSession).filter(
+                    ProcessingSession.id.in_(ids)
+                ).delete(synchronize_session=False)
 
             session.commit()
             return deleted
@@ -860,15 +999,16 @@ class DatabaseService:
             session.close()
 
     def cleanup_orphaned_ps_files(self) -> int:
-        """Remove processing_session_files referencing deleted fits_files."""
+        """Remove processing_session_files referencing deleted fits_files.
+
+        Links that can be relinked to a re-cataloged file are repaired first, so only
+        genuinely unrecoverable links are deleted.
+        """
+        self.relink_orphaned_ps_files()
         session = self.db_manager.get_session()
 
         try:
-            deleted = session.query(ProcessingSessionFile).filter(
-                ~ProcessingSessionFile.fits_file_id.in_(
-                    session.query(FitsFile.id).distinct()
-                )
-            ).delete(synchronize_session=False)
+            deleted = self._orphan_ps_files_query(session).delete(synchronize_session=False)
 
             session.commit()
             return deleted
