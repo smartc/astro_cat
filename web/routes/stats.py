@@ -11,7 +11,11 @@ from typing import Optional
 import pygal
 from pygal.style import Style
 
+import sys
+
 from models import FitsFile, ImagingSession, ProcessingSession, ProcessingSessionFile
+from review_service import get_review_state
+from validation import quarantine_filter
 from web.dependencies import get_db_service, get_config
 from web import dashboard_cache
 
@@ -528,31 +532,21 @@ async def get_stats(db_service = Depends(get_db_service), config = Depends(get_c
             FitsFile.created_at >= (datetime.now() - timedelta(days=7))
         ).count()
         
-        # Validation score groups (only for files still in quarantine)
-        auto_migrate = session.query(FitsFile).filter(
-            FitsFile.validation_score >= 95,
-            FitsFile.folder.like(f"%{config.paths.quarantine_dir}%")
-        ).count()
-        
-        needs_review = session.query(FitsFile).filter(
-            FitsFile.validation_score >= 80,
-            FitsFile.validation_score < 95,
-            FitsFile.folder.like(f"%{config.paths.quarantine_dir}%")
-        ).count()
+        # Validation state of quarantine files: the same method the Operations
+        # review queue uses, so both screens always agree.
+        app_module = sys.modules["web.app"]
+        review_state = get_review_state(
+            session, db_service, config.paths.quarantine_dir,
+            app_module.filter_mappings, app_module.cameras, app_module.telescopes,
+        )
+        auto_migrate = review_state["ready"]
+        needs_review = review_state["needs_review"]
+        manual_only = review_state["breakdown"]["below_80"]
+        no_score = review_state["breakdown"]["not_validated"]
 
-        manual_only = session.query(FitsFile).filter(
-            FitsFile.validation_score < 80,
-            FitsFile.validation_score >= 0,
-            FitsFile.folder.like(f"%{config.paths.quarantine_dir}%")
-        ).count()
-        
-        no_score = session.query(FitsFile).filter(
-            FitsFile.validation_score.is_(None)
-        ).count()
-        
         # Registered files (migrated out of quarantine to library)
         registered_files = session.query(FitsFile).filter(
-            ~FitsFile.folder.like(f"%{config.paths.quarantine_dir}%")
+            ~quarantine_filter(config.paths.quarantine_dir)
         ).count()
         
         # Frame type counts
@@ -652,8 +646,9 @@ async def get_stats(db_service = Depends(get_db_service), config = Depends(get_c
             "recent_files": recent_files,
             "validation": {
                 "auto_migrate": auto_migrate,
-                "needs_review": needs_review,
-                "manual_only": manual_only,
+                "needs_review": needs_review,          # all not-ready quarantine files
+                "review_80_94": review_state["breakdown"]["review_80_94"],
+                "manual_only": manual_only,            # subset of needs_review (<80)
                 "no_score": no_score,
                 "registered": registered_files
             },

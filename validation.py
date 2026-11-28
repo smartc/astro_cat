@@ -2,7 +2,7 @@
 
 import logging
 from typing import Dict, List, Tuple, Optional
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -11,6 +11,72 @@ from tqdm import tqdm
 from models import DatabaseService, FitsFile, Camera, Telescope, FilterMapping
 
 logger = logging.getLogger(__name__)
+
+# Single source of truth for score thresholds. A file is ready to migrate when
+# its score is >= AUTO_MIGRATE_THRESHOLD; anything below needs review.
+AUTO_MIGRATE_THRESHOLD = 95.0
+REVIEW_THRESHOLD = 80.0
+
+# Full points per scored field, per frame type (must match the _validate_* methods).
+FIELD_WEIGHTS = {
+    'LIGHT': {'object': 20.0, 'obs_date': 20.0, 'camera': 15.0, 'telescope': 15.0,
+              'filter': 10.0, 'exposure': 10.0, 'focal_length': 5.0, 'coordinates': 5.0},
+    'FLAT': {'obs_date': 25.0, 'camera': 20.0, 'telescope': 20.0, 'filter': 25.0,
+             'exposure': 10.0},
+    'DARK': {'obs_date': 30.0, 'camera': 50.0, 'exposure': 20.0},
+    'BIAS': {'obs_date': 50.0, 'camera': 50.0},
+}
+
+# Issue codes for fields whose problem is the same whatever the note says.
+_SIMPLE_FIELD_CODES = {
+    'object': 'missing_object',
+    'obs_date': 'missing_obs_date',
+    'exposure': 'invalid_exposure',
+    'focal_length': 'focal_length_missing',
+    'coordinates': 'coordinates_missing',
+    'frame_type': 'unknown_frame_type',
+}
+
+
+def is_ready(score: Optional[float]) -> bool:
+    """True when a validation score is high enough to migrate automatically."""
+    return score is not None and score >= AUTO_MIGRATE_THRESHOLD
+
+
+def record_from_fits_file(f: FitsFile) -> Dict:
+    """Build the dict validate_record() expects from a FitsFile row."""
+    return {
+        'object': f.object,
+        'obs_date': f.obs_date,
+        'camera': f.camera,
+        'telescope': f.telescope,
+        'filter': f.filter,
+        'exposure': f.exposure,
+        'frame_type': f.frame_type,
+        'focal_length': f.focal_length,
+        'ra': f.ra,
+        'dec': f.dec,
+    }
+
+
+def quarantine_filter(quarantine_dir: str):
+    """SQLAlchemy filter for files still in quarantine, excluding Duplicates/ and Bad/."""
+    from sqlalchemy import and_
+    base = str(quarantine_dir).rstrip('/')
+    return and_(
+        FitsFile.folder.like(f"{base}%"),
+        ~FitsFile.folder.like(f"{base}/Duplicates%"),
+        ~FitsFile.folder.like(f"{base}/Bad%"),
+    )
+
+
+@dataclass
+class Issue:
+    """One scoring deduction, in a structured form the review queue can group on."""
+    code: str
+    field: str
+    value: object
+    points_lost: float
 
 
 @dataclass
@@ -22,6 +88,51 @@ class ValidationResult:
     notes: List[str]
     breakdown: Dict[str, float]
     file_exists: bool = True
+    issues: List[Issue] = field(default_factory=list)
+
+
+def _issue_code(field_name: str, note: str) -> str:
+    """Map a scored field and its note to an issue code."""
+    if field_name in _SIMPLE_FIELD_CODES:
+        return _SIMPLE_FIELD_CODES[field_name]
+    if field_name in ('camera', 'telescope'):
+        return f"{field_name}_missing" if 'missing' in note else f"{field_name}_nonstandard"
+    if field_name == 'filter':
+        if 'NULL' in note:
+            return 'filter_missing'
+        if 'no filter' in note:
+            return 'filter_mono_none'
+        return 'filter_nonstandard'
+    return f"{field_name}_issue"
+
+
+def _attach_issues(result: ValidationResult, record: Dict, frame_type: str) -> ValidationResult:
+    """Derive structured issues from a result's breakdown. Never changes the score."""
+    weights = FIELD_WEIGHTS.get(frame_type)
+    if weights is None:
+        result.issues = [Issue('unknown_frame_type', 'frame_type', record.get('frame_type'),
+                               float(result.max_possible))]
+        return result
+    notes_by_field = {}
+    for note in result.notes:
+        head = note.split(':', 1)[0].strip().lower()
+        if head in ('camera', 'telescope', 'filter'):
+            notes_by_field[head] = note
+    issues = []
+    for field_name, full in weights.items():
+        got = result.breakdown.get(field_name, 0.0)
+        if got >= full:
+            continue
+        value = (record.get('ra'), record.get('dec')) if field_name == 'coordinates' \
+            else record.get(field_name)
+        issues.append(Issue(
+            code=_issue_code(field_name, notes_by_field.get(field_name, '')),
+            field=field_name,
+            value=value,
+            points_lost=full - got,
+        ))
+    result.issues = issues
+    return result
 
 
 class FitsValidator:
@@ -37,15 +148,19 @@ class FitsValidator:
         self._camera_types = None  # rgb field lookup
         
         # Migration thresholds
-        self.AUTO_MIGRATE_THRESHOLD = 95.0
-        self.REVIEW_THRESHOLD = 80.0
+        self.AUTO_MIGRATE_THRESHOLD = AUTO_MIGRATE_THRESHOLD
+        self.REVIEW_THRESHOLD = REVIEW_THRESHOLD
     
     def _load_equipment_data(self):
         """Load and cache equipment data."""
         if self._cameras is None:
             cameras = self.db_service.get_cameras()
             self._cameras = {cam.name for cam in cameras}
-            self._camera_types = {cam.name: getattr(cam, 'rgb', True) for cam in cameras}
+            # rgb is NULL until synced from cameras.json; treat unknown as OSC (lenient)
+            self._camera_types = {
+                cam.name: (True if getattr(cam, 'rgb', None) is None else cam.rgb)
+                for cam in cameras
+            }
             
         if self._telescopes is None:
             telescopes = self.db_service.get_telescopes()
@@ -334,24 +449,25 @@ class FitsValidator:
         """Validate a single FITS file record."""
         self._load_equipment_data()
         
-        frame_type = record.get('frame_type', '').upper()
-        
+        frame_type = (record.get('frame_type') or '').upper()
+
         if frame_type == 'LIGHT':
-            return self._validate_light_frame(record)
+            result = self._validate_light_frame(record)
         elif frame_type == 'FLAT':
-            return self._validate_flat_frame(record)
+            result = self._validate_flat_frame(record)
         elif frame_type == 'DARK':
-            return self._validate_dark_frame(record)
+            result = self._validate_dark_frame(record)
         elif frame_type == 'BIAS':
-            return self._validate_bias_frame(record)
+            result = self._validate_bias_frame(record)
         else:
-            return ValidationResult(
+            result = ValidationResult(
                 score=0.0,
                 max_possible=100,
                 migration_ready=False,
                 notes=[f"Unknown frame type: {frame_type}"],
                 breakdown={'frame_type': 0.0}
             )
+        return _attach_issues(result, record, frame_type)
     
     def validate_all_files(self, limit: Optional[int] = None, 
                           check_files: bool = True,
@@ -404,18 +520,7 @@ class FitsValidator:
                                 logger.warning(f"File not found: {db_record.folder}/{db_record.file}")
                         
                         # Convert database record to dict
-                        record_dict = {
-                            'object': db_record.object,
-                            'obs_date': db_record.obs_date,
-                            'camera': db_record.camera,
-                            'telescope': db_record.telescope,
-                            'filter': db_record.filter,
-                            'exposure': db_record.exposure,
-                            'frame_type': db_record.frame_type,
-                            'focal_length': db_record.focal_length,
-                            'ra': db_record.ra,
-                            'dec': db_record.dec
-                        }
+                        record_dict = record_from_fits_file(db_record)
                         
                         # Validate metadata
                         result = self.validate_record(record_dict)

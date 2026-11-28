@@ -13,6 +13,7 @@ import click
 from tqdm import tqdm
 
 from models import DatabaseService, FitsFile, ImagingSession
+from validation import AUTO_MIGRATE_THRESHOLD, is_ready
 from config import Config
 
 logger = logging.getLogger(__name__)
@@ -311,7 +312,7 @@ class FileOrganizer:
     def migrate_files(self, limit: Optional[int] = None, auto_cleanup: bool = False, 
                          progress_callback=None, web_mode: bool = False) -> Dict[str, int]:
             """
-            Migrate files from quarantine to organized structure - only files with validation scores > 95.
+            Migrate files from quarantine to organized structure - only files with validation scores >= 95.
             
             Args:
                 limit: Maximum number of files to process (None for all)
@@ -359,7 +360,7 @@ class FileOrganizer:
                     progress_callback(progress_pct, stats)
             
             try:
-                # STEP 1: Migrate files with scores > 95 (70% of total progress)
+                # STEP 1: Migrate files with scores >= 95 (70% of total progress)
                 stage_weight = 0.70
                 click.echo("Getting files from database...")
                 update_progress(0, stage_weight)
@@ -369,7 +370,7 @@ class FileOrganizer:
                     FitsFile.folder.like(f"%{self.config.paths.quarantine_dir}%")
                 ).all()
                 
-                # Only migrate files with scores > 95, leave everything else in place
+                # Only migrate ready files (score >= 95), leave everything else in place
                 auto_migrate_files = []
                 skipped_for_review = 0
                 
@@ -381,7 +382,7 @@ class FileOrganizer:
                         
                         validation_score = getattr(db_file, 'validation_score', None)
                         
-                        if validation_score is not None and validation_score > 95.0:
+                        if is_ready(validation_score):
                             auto_migrate_files.append(db_file)
                         else:
                             skipped_for_review += 1
@@ -389,7 +390,7 @@ class FileOrganizer:
                 files_to_migrate = auto_migrate_files
                 
                 if auto_migrate_files:
-                    click.echo(f"Found {len(auto_migrate_files)} files with scores >95 ready for migration")
+                    click.echo(f"Found {len(auto_migrate_files)} files with scores >=95 ready for migration")
                 
                 if skipped_for_review > 0:
                     click.echo(f"Leaving {skipped_for_review} files in quarantine for review (scores ≤95, NULL scores, or data issues)")
@@ -693,10 +694,10 @@ class FileOrganizer:
         """Preview the folder structure that would be created without moving files."""
         session = self.db_service.db_manager.get_session()
         try:
-            # Get database records for files ready to migrate (validation score > 95)
+            # Get database records for files ready to migrate (validation score >= 95)
             db_files = session.query(FitsFile).filter(
                 FitsFile.folder.like(f"%{self.config.paths.quarantine_dir}%"),
-                FitsFile.validation_score > 95.0
+                FitsFile.validation_score >= AUTO_MIGRATE_THRESHOLD
             ).limit(limit).all()
 
             if not db_files:

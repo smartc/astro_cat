@@ -6,7 +6,7 @@ const DashboardTab = {
     template: `
         <div class="space-y-6">
             <!-- Main Stats Grid -->
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div class="stats-card">
                     <h3 class="text-lg font-semibold text-gray-700 mb-2">Total Files</h3>
                     <p class="text-3xl font-bold text-blue-600">{{ stats.total_files || 0 }}</p>
@@ -14,22 +14,17 @@ const DashboardTab = {
                 <div class="stats-card">
                     <h3 class="text-lg font-semibold text-gray-700 mb-2">Registered</h3>
                     <p class="text-3xl font-bold text-green-600">{{ (stats.validation && stats.validation.registered) || 0 }}</p>
-                    <p class="text-sm text-gray-500">≥95 points</p>
+                    <p class="text-sm text-gray-500">In library</p>
                 </div>
                 <div class="stats-card">
                     <h3 class="text-lg font-semibold text-gray-700 mb-2">Ready</h3>
                     <p class="text-3xl font-bold text-green-600">{{ (stats.validation && stats.validation.auto_migrate) || 0 }}</p>
-                    <p class="text-sm text-gray-500">≥95 points</p>
+                    <p class="text-sm text-gray-500">In quarantine, ≥95 points</p>
                 </div>
-                <div class="stats-card">
+                <div class="stats-card cursor-pointer hover:shadow-lg transition" @click="goToOperations" title="Open the review queue">
                     <h3 class="text-lg font-semibold text-gray-700 mb-2">Needs Review</h3>
                     <p class="text-3xl font-bold text-yellow-600">{{ (stats.validation && stats.validation.needs_review) || 0 }}</p>
-                    <p class="text-sm text-gray-500">80-94 points</p>
-                </div>
-                <div class="stats-card">
-                    <h3 class="text-lg font-semibold text-gray-700 mb-2">Manual Only</h3>
-                    <p class="text-3xl font-bold text-red-600">{{ (stats.validation && stats.validation.manual_only) || 0 }}</p>
-                    <p class="text-sm text-gray-500">&lt;80 points</p>
+                    <p class="text-sm text-gray-500">{{ needsReviewBreakdown }}</p>
                 </div>
             </div>
 
@@ -464,6 +459,15 @@ const DashboardTab = {
     computed: {
         stats() {
             return this.$root.stats;
+        },
+        needsReviewBreakdown() {
+            const v = this.stats.validation;
+            if (!v || !v.needs_review) return 'Below 95 points or not yet scored';
+            const parts = [];
+            if (v.review_80_94) parts.push(`${v.review_80_94} at 80–94`);
+            if (v.manual_only) parts.push(`${v.manual_only} below 80`);
+            if (v.no_score) parts.push(`${v.no_score} not scored`);
+            return parts.join(' · ');
         },
         cleanupTotal() {
             if (!this.stats.cleanup) return 0;

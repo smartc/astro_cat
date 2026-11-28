@@ -107,32 +107,62 @@ const OperationsTab = {
             <!-- Cleanup Orphans Section -->
             <div class="bg-white rounded-lg shadow-md p-6">
                 <h3 class="text-lg font-semibold mb-4">Clean Up Orphaned Records</h3>
-                
-                <div v-if="stats.orphaned" class="mb-4 p-4 bg-yellow-50 rounded-lg">
-                    <div class="text-sm font-medium text-yellow-800 mb-2">Orphaned Records Found:</div>
+
+                <div v-if="orphans && orphans.counts.total > 0" class="mb-4 p-4 bg-yellow-50 rounded-lg space-y-3">
+                    <div class="text-sm font-medium text-yellow-800">Orphaned Records Found:</div>
                     <ul class="text-sm text-yellow-700 space-y-1">
-                        <li v-if="stats.orphaned.imaging_sessions > 0">
-                            {{ stats.orphaned.imaging_sessions }} imaging session(s) with no files
+                        <li v-if="orphans.counts.imaging_sessions > 0">
+                            {{ orphans.counts.imaging_sessions }} imaging session(s) with no files
                         </li>
-                        <li v-if="stats.orphaned.processing_sessions > 0">
-                            {{ stats.orphaned.processing_sessions }} processing session(s) with no files
-                        </li>
-                        <li v-if="stats.orphaned.processing_session_files > 0">
-                            {{ stats.orphaned.processing_session_files }} processing file reference(s) to deleted files
+                        <li v-if="orphans.counts.processing_session_files > 0">
+                            {{ orphans.counts.processing_session_files }} processing file link(s) to missing file records:
+                            {{ orphans.counts.relinkable_ps_files }} repairable,
+                            {{ orphans.counts.unrecoverable_ps_files }} unrecoverable
+                            <button v-if="orphans.counts.relinkable_ps_files > 0"
+                                    @click="relinkOrphans" :disabled="orphanBusy"
+                                    class="ml-2 px-2 py-0.5 text-xs border border-yellow-400 rounded hover:bg-yellow-100">
+                                Repair links
+                            </button>
                         </li>
                     </ul>
-                    <div class="mt-2 text-xs text-yellow-600">
-                        Total: {{ stats.orphaned.total }} orphaned record(s)
+
+                    <div v-if="orphans.processing_sessions.length > 0">
+                        <div class="text-sm text-yellow-700 mb-1">
+                            {{ orphans.processing_sessions.length }} processing session(s) with no files.
+                            Adopt any you created on purpose (e.g. legacy projects) so they are kept:
+                        </div>
+                        <table class="w-full text-xs text-left">
+                            <tbody>
+                                <tr v-for="ps in orphans.processing_sessions" :key="ps.id" class="border-b border-yellow-100">
+                                    <td class="py-1 pr-2 font-medium text-gray-700">{{ ps.name }}</td>
+                                    <td class="py-1 pr-2 font-mono text-gray-500">{{ ps.id }}</td>
+                                    <td class="py-1 pr-2 text-gray-500">{{ ps.status }}</td>
+                                    <td class="py-1 text-right">
+                                        <button @click="adoptSession(ps)" :disabled="orphanBusy"
+                                                class="px-2 py-0.5 text-xs border border-gray-300 rounded hover:bg-white">
+                                            Adopt
+                                        </button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
-                
+                <div v-else-if="orphans" class="mb-4 text-sm text-green-700">✓ No orphaned records</div>
+                <div v-if="orphanMessage" class="mb-4 text-sm text-green-700 bg-green-50 border border-green-200 rounded px-3 py-2">
+                    ✓ {{ orphanMessage }}
+                </div>
+
                 <p class="text-gray-600 mb-4">
-                    Remove database records that no longer have associated files or are unused.
+                    Remove database records that no longer have associated files.
+                    <span v-if="orphans && orphans.counts.adopted_processing_sessions > 0" class="text-gray-500">
+                        {{ orphans.counts.adopted_processing_sessions }} adopted processing session(s) are always kept.
+                    </span>
                 </p>
-                
+
                 <button 
                     @click="startCleanup" 
-                    :disabled="operationInProgress || (stats.orphaned && stats.orphaned.total === 0)"
+                    :disabled="operationInProgress || orphanBusy || !orphans || orphans.counts.total === 0"
                     class="btn btn-yellow">
                     <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
@@ -266,7 +296,10 @@ const OperationsTab = {
     
     data() {
         return {
-            recentOperations: []
+            recentOperations: [],
+            orphans: null,
+            orphanBusy: false,
+            orphanMessage: ''
         };
     },
     
@@ -556,18 +589,68 @@ const OperationsTab = {
             return date.toLocaleDateString();
         },
 
+        async loadOrphans() {
+            try {
+                const response = await axios.get('/api/operations/orphans');
+                this.orphans = response.data;
+            } catch (error) {
+                console.error('Error loading orphans:', error);
+            }
+        },
+
+        async adoptSession(ps) {
+            this.orphanBusy = true;
+            try {
+                await axios.post(`/api/processing-sessions/${encodeURIComponent(ps.id)}/adopt`, { adopted: true });
+                await this.loadOrphans();
+                if (this.$root.loadStats) await this.$root.loadStats();
+            } catch (error) {
+                this.$root.errorMessage = error.response?.data?.detail || 'Failed to adopt session';
+            } finally {
+                this.orphanBusy = false;
+            }
+        },
+
+        async relinkOrphans() {
+            this.orphanBusy = true;
+            try {
+                const response = await axios.post('/api/operations/relink-orphans');
+                this.orphanMessage = `Repaired ${response.data.relinked} processing file link(s)`;
+                await this.loadOrphans();
+                if (this.$root.loadStats) await this.$root.loadStats();
+            } catch (error) {
+                this.$root.errorMessage = error.response?.data?.detail || 'Failed to repair links';
+            } finally {
+                this.orphanBusy = false;
+            }
+        },
+
         async startCleanup() {
-            if (!confirm('Clean up orphaned records? This will remove:\n- Imaging sessions with no files\n- Processing sessions with no files\n- Unused equipment references')) {
+            const c = this.orphans ? this.orphans.counts : null;
+            if (!c) return;
+            const lines = [];
+            if (c.relinkable_ps_files > 0) lines.push(`- Repair ${c.relinkable_ps_files} processing file link(s)`);
+            if (c.unrecoverable_ps_files > 0) lines.push(`- Delete ${c.unrecoverable_ps_files} unrecoverable processing file link(s)`);
+            if (c.processing_sessions > 0) lines.push(`- Delete ${c.processing_sessions} processing session(s) with no files (adopted sessions are kept)`);
+            if (c.imaging_sessions > 0) lines.push(`- Delete ${c.imaging_sessions} imaging session(s) with no files`);
+            if (!confirm('Clean up orphaned records? This will:\n' + lines.join('\n'))) {
                 return;
             }
-            
+
+            this.orphanBusy = true;
             try {
                 const response = await axios.post('/api/operations/cleanup-orphans');
-                this.currentTask = response.data.task_id;
-                this.pollTaskStatus();
+                const d = response.data.deleted || {};
+                this.orphanMessage =
+                    `Repaired ${response.data.relinked} link(s); deleted ${d.processing_session_files || 0} link(s), ` +
+                    `${d.processing_sessions || 0} processing session(s), ${d.imaging_sessions || 0} imaging session(s)`;
+                await this.loadOrphans();
+                if (this.$root.loadStats) await this.$root.loadStats();
             } catch (error) {
-                console.error('Error starting cleanup:', error);
-                this.$root.errorMessage = error.response?.data?.detail || 'Failed to start cleanup';
+                console.error('Error during cleanup:', error);
+                this.$root.errorMessage = error.response?.data?.detail || 'Failed to clean up orphans';
+            } finally {
+                this.orphanBusy = false;
             }
         },
     },
@@ -575,6 +658,7 @@ const OperationsTab = {
 
     mounted() {
         this.loadRecentOperations();
+        this.loadOrphans();
         
         // Register this component with the root app so it can notify us of completed operations
         if (this.$root && this.$root.$refs && this.$root.$refs.operationsTab) {

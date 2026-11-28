@@ -479,8 +479,61 @@ async def remove_missing_files(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+def _delete_folder_records(db_service, folder) -> int:
+    """Delete fits_files rows whose folder is exactly `folder` (files about to be removed)."""
+    from models import FitsFile
+    session = db_service.db_manager.get_session()
+    try:
+        deleted = session.query(FitsFile).filter(
+            FitsFile.folder == str(folder)
+        ).delete(synchronize_session=False)
+        session.commit()
+        return deleted
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+@router.get("/orphans")
+async def get_orphans(db_service = Depends(get_db_service)):
+    """Orphan counts plus the non-adopted processing sessions that have no files."""
+    return {
+        "counts": db_service.get_orphaned_records(),
+        "processing_sessions": db_service.list_orphaned_processing_sessions(),
+    }
+
+
+@router.post("/relink-orphans")
+async def relink_orphans(db_service = Depends(get_db_service)):
+    """Re-point processing-file links at re-cataloged files with the same path."""
+    if bg_tasks.is_operation_in_progress():
+        raise HTTPException(status_code=409, detail="Operation already in progress")
+    result = db_service.relink_orphaned_ps_files()
+    refresh_dashboard_cache()
+    return result
+
+
+@router.post("/cleanup-orphans")
+async def cleanup_orphans(db_service = Depends(get_db_service)):
+    """Delete orphaned records.
+
+    Removes imaging sessions with no files, non-adopted processing sessions with no
+    files, and processing-file links that cannot be relinked. Relinkable links are
+    repaired first, and adopted processing sessions are never touched.
+    """
+    if bg_tasks.is_operation_in_progress():
+        raise HTTPException(status_code=409, detail="Operation already in progress")
+    relinked = db_service.relink_orphaned_ps_files()
+    deleted = db_service.cleanup_all_orphans()
+    refresh_dashboard_cache()
+    logger.info(f"Orphan cleanup: relinked={relinked}, deleted={deleted}")
+    return {"relinked": relinked.get("relinked", 0), "deleted": deleted}
+
+
 @router.delete("/cleanup-duplicates")
-async def cleanup_duplicates(config = Depends(get_config)):
+async def cleanup_duplicates(config = Depends(get_config), db_service = Depends(get_db_service)):
     """Delete duplicate files from quarantine/Duplicates folder."""
     if bg_tasks.is_operation_in_progress():
         raise HTTPException(
@@ -505,9 +558,11 @@ async def cleanup_duplicates(config = Depends(get_config)):
         for ext in ['.fits', '.fit', '.fts']:
             file_count += len(list(duplicates_folder.glob(f"*{ext}")))
         
-        # Delete the folder and all contents
+        # Delete the folder and all contents, plus their database records so they
+        # don't linger as stale "missing" rows
         shutil.rmtree(duplicates_folder)
-        logger.info(f"Deleted duplicates folder with {file_count} files")
+        records = _delete_folder_records(db_service, duplicates_folder)
+        logger.info(f"Deleted duplicates folder with {file_count} files ({records} DB records)")
 
         # Refresh cache after deleting files
         if file_count > 0:
@@ -524,7 +579,7 @@ async def cleanup_duplicates(config = Depends(get_config)):
 
 
 @router.delete("/cleanup-bad-files")
-async def cleanup_bad_files(config = Depends(get_config)):
+async def cleanup_bad_files(config = Depends(get_config), db_service = Depends(get_db_service)):
     """Delete bad files from quarantine/Bad folder."""
     if bg_tasks.is_operation_in_progress():
         raise HTTPException(
@@ -549,9 +604,11 @@ async def cleanup_bad_files(config = Depends(get_config)):
         for ext in ['.fits', '.fit', '.fts']:
             file_count += len(list(bad_files_folder.glob(f"*{ext}")))
         
-        # Delete the folder and all contents
+        # Delete the folder and all contents, plus their database records so they
+        # don't linger as stale "missing" rows
         shutil.rmtree(bad_files_folder)
-        logger.info(f"Deleted bad files folder with {file_count} files")
+        records = _delete_folder_records(db_service, bad_files_folder)
+        logger.info(f"Deleted bad files folder with {file_count} files ({records} DB records)")
 
         # Refresh cache after deleting files
         if file_count > 0:

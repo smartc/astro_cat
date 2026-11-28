@@ -47,7 +47,8 @@ def convert_equipment_for_db(cameras: List[EquipCamera], telescopes: List[EquipT
             'x_pixels': cam.x,
             'y_pixels': cam.y,
             'pixel_size': cam.pixel,
-            'notes': cam.comments
+            'notes': cam.comments,
+            'rgb': cam.rgb,
         }
         cameras_dict.append(cam_dict)
 
