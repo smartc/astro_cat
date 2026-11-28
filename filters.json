@@ -98,5 +98,33 @@
   {
     "raw_name": "SPECTRAL-PRO",
     "proper_name": "Spectral-Pro"
+  },
+  {
+    "raw_name": "B_TOUPTEK",
+    "proper_name": "B_touptek"
+  },
+  {
+    "raw_name": "G_TOUPTEK",
+    "proper_name": "G_touptek"
+  },
+  {
+    "raw_name": "HA_4NM",
+    "proper_name": "Ha_4nm"
+  },
+  {
+    "raw_name": "L_TOUPTEK",
+    "proper_name": "L_touptek"
+  },
+  {
+    "raw_name": "OIII_4NM",
+    "proper_name": "Oiii_4nm"
+  },
+  {
+    "raw_name": "R_TOUPTEK",
+    "proper_name": "R_touptek"
+  },
+  {
+    "raw_name": "SII_4NM",
+    "proper_name": "Sii_4nm"
   }
 ]
