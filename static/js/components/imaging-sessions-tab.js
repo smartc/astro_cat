@@ -3,6 +3,20 @@
  */
 
 const ImagingSessionsTab = {
+    components: { 'facet-select': FacetSelect },
+
+    data() {
+        return {
+            facetDefs: [
+                { key: 'objects', label: 'Target', all: 'All Targets' },
+                { key: 'cameras', label: 'Camera', all: 'All Cameras' },
+                { key: 'telescopes', label: 'Telescope', all: 'All Telescopes' },
+                { key: 'filters', label: 'Filter', all: 'All Filters' },
+                { key: 'frame_types', label: 'Frame Type', all: 'All Frame Types' },
+            ],
+        };
+    },
+
     template: `
         <div class="space-y-6">
             <!-- Session Controls -->
@@ -10,63 +24,30 @@ const ImagingSessionsTab = {
                 <div class="flex justify-between items-center mb-4">
                     <h2 class="text-xl font-bold">Imaging Sessions</h2>
                     <div class="flex space-x-4 items-center">
+                        <button @click="$root.$refs.sessionSearchModal.open()" class="btn btn-purple">🔎 Search Sessions</button>
                         <button @click="$root.resetImagingSessionFilters" class="btn btn-red">Reset Filters</button>
-                        <button @click="$root.loadImagingSessions" class="btn btn-blue">Apply Filters</button>
                     </div>
                 </div>
-                
-                <!-- Session Filters -->
-                <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+
+                <!-- Session Filters (faceted: each list narrows to values valid for the other selections) -->
+                <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+                    <facet-select v-for="facet in facetDefs" :key="facet.key"
+                        :label="facet.label" :all-text="facet.all"
+                        :options="imagingSessionFacets[facet.key] || []"
+                        v-model="imagingSessionFilters[facet.key]"
+                        @change="$root.applyImagingSessionFilters"></facet-select>
                     <div>
-                        <label class="block text-xs font-medium text-gray-700 mb-1">Date Range</label>
-                        <div class="space-y-1">
-                            <input v-model="imagingSessionFilters.date_start" type="date" placeholder="Start date" class="filter-input" @change="$root.loadImagingSessions">
-                            <input v-model="imagingSessionFilters.date_end" type="date" placeholder="End date" class="filter-input" @change="$root.loadImagingSessions">
-                        </div>
+                        <label class="block text-xs font-medium text-gray-700 mb-1">Date From</label>
+                        <input v-model="imagingSessionFilters.date_start" type="date" :min="imagingSessionDateRange.min" :max="imagingSessionDateRange.max" class="filter-input" @change="$root.applyImagingSessionFilters">
                     </div>
-                    
                     <div>
-                        <label class="block text-xs font-medium text-gray-700 mb-1">Camera</label>
-                        <div class="relative">
-                            <button @click.stop="$root.toggleImagingSessionFilter('cameras')" class="filter-button">
-                                <span>{{ getImagingSessionFilterText('cameras') }}</span>
-                                <span class="text-gray-400">▼</span>
-                            </button>
-                            <div v-show="activeImagingSessionFilter === 'cameras'" class="filter-dropdown">
-                                <div class="p-2">
-                                    <label v-for="camera in filterOptions.cameras" :key="camera" class="block">
-                                        <input type="checkbox" :value="camera" v-model="imagingSessionFilters.cameras" @change="$root.loadImagingSessions" class="mr-2">
-                                        {{ camera }}
-                                    </label>
-                                </div>
-                            </div>
-                        </div>
+                        <label class="block text-xs font-medium text-gray-700 mb-1">Date To</label>
+                        <input v-model="imagingSessionFilters.date_end" type="date" :min="imagingSessionDateRange.min" :max="imagingSessionDateRange.max" class="filter-input" @change="$root.applyImagingSessionFilters">
                     </div>
-                    
-                    <div>
-                        <label class="block text-xs font-medium text-gray-700 mb-1">Telescope</label>
-                        <div class="relative">
-                            <button @click.stop="$root.toggleImagingSessionFilter('telescopes')" class="filter-button">
-                                <span>{{ getImagingSessionFilterText('telescopes') }}</span>
-                                <span class="text-gray-400">▼</span>
-                            </button>
-                            <div v-show="activeImagingSessionFilter === 'telescopes'" class="filter-dropdown">
-                                <div class="p-2">
-                                    <label v-for="telescope in filterOptions.telescopes" :key="telescope" class="block">
-                                        <input type="checkbox" :value="telescope" v-model="imagingSessionFilters.telescopes" @change="$root.loadImagingSessions" class="mr-2">
-                                        {{ telescope }}
-                                    </label>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <div v-if="hasActiveImagingSessionFilters" class="flex items-end">
-                        <div class="filter-tag-container">
-                            <div class="text-xs text-gray-600 mb-1">Active Filters</div>
-                            <div @click="$root.clearImagingSessionFilters" class="text-blue-600">Filtered results</div>
-                        </div>
-                    </div>
+                </div>
+                <div class="mt-2 text-xs text-gray-600">
+                    <template v-if="imagingSessionDateRange.min">Data available {{ imagingSessionDateRange.min }} → {{ imagingSessionDateRange.max }}.</template>
+                    A session is shown if it has files matching all selected values. Targets list light frames only.
                 </div>
             </div>
 
@@ -146,27 +127,8 @@ const ImagingSessionsTab = {
         imagingSessions() { return this.$root.imagingSessions; },
         imagingSessionPagination() { return this.$root.imagingSessionPagination; },
         imagingSessionFilters() { return this.$root.imagingSessionFilters; },
-        activeImagingSessionFilter: {
-            get() { return this.$root.activeImagingSessionFilter; },
-            set(val) { this.$root.activeImagingSessionFilter = val; }
-        },
-        filterOptions() { return this.$root.filterOptions; },
-        getImagingSessionFilterText() {
-            return (filterType) => {
-                const selected = this.imagingSessionFilters[filterType];
-                if (!selected || selected.length === 0) {
-                    return filterType === 'cameras' ? 'All Cameras' : 'All Telescopes';
-                }
-                if (selected.length === 1) return selected[0];
-                return `${selected.length} selected`;
-            };
-        },
-        hasActiveImagingSessionFilters() {
-            return this.imagingSessionFilters.date_start !== '' ||
-                   this.imagingSessionFilters.date_end !== '' ||
-                   this.imagingSessionFilters.cameras.length > 0 ||
-                   this.imagingSessionFilters.telescopes.length > 0;
-        }
+        imagingSessionFacets() { return this.$root.imagingSessionFacets; },
+        imagingSessionDateRange() { return this.$root.imagingSessionDateRange; },
     }
 };
 

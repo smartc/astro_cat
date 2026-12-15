@@ -40,6 +40,12 @@ const ApiService = {
             axios.delete(`/api/processing-sessions/${sessionId}/objects/${encodeURIComponent(objectName)}`),
     },
 
+    sessionSearch: {
+        search: (criteria) => axios.post('/api/session-search', criteria),
+        facets: (criteria) => axios.post('/api/session-search/facets', criteria),
+        fileIds: (payload) => axios.post('/api/session-search/file-ids', payload),
+    },
+
     operations: {
         startScan: () => axios.post('/api/operations/scan'),
         startValidate: () => axios.post('/api/operations/validate'),

@@ -23,6 +23,7 @@ createApp({
         'processing-session-details-modal': ProcessingSessionDetailsModal,
         'calibration-scoring-modal': CalibrationScoringModal,
         'processing-session-modals': ProcessingSessionModals,
+        'session-search-modal': SessionSearchModal,
         'app-header': AppHeader,
         'app-footer': AppFooter,
     },
@@ -171,18 +172,7 @@ createApp({
         async viewSessionDetails(sessionId) {
             // Get all session IDs matching current filters for navigation
             try {
-                const params = {
-                    date_start: this.imagingSessionFilters.date_start || undefined,
-                    date_end: this.imagingSessionFilters.date_end || undefined,
-                    cameras: this.imagingSessionFilters.cameras.length > 0 
-                        ? this.imagingSessionFilters.cameras.join(',') 
-                        : undefined,
-                    telescopes: this.imagingSessionFilters.telescopes.length > 0 
-                        ? this.imagingSessionFilters.telescopes.join(',') 
-                        : undefined
-                };
-                
-                const idsResponse = await ApiService.imagingSessions.getIds(params);
+                const idsResponse = await ApiService.imagingSessions.getIds(this.imagingSessionQueryParams());
                 const allSessionIds = idsResponse.data.session_ids;
                 
                 // Open modal with session IDs for navigation
@@ -377,7 +367,6 @@ createApp({
             const isDropdownButton = e.target.closest('.filter-button');
             if (!isDropdownButton) {
                 this.activeFilter = null;
-                this.activeImagingSessionFilter = null;
             }
         });
 

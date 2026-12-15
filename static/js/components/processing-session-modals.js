@@ -194,6 +194,11 @@ const ProcessingSessionModals = {
                     app.$refs.sessionDetailModal.closeSessionDetails();
                 }
 
+                // Close session search modal if open
+                if (app.$refs.sessionSearchModal && app.$refs.sessionSearchModal.show) {
+                    app.$refs.sessionSearchModal.close();
+                }
+
                 // Open processing session details modal for the newly created session
                 if (app.$refs.processingDetailsModal && sessionId) {
                     await app.$refs.processingDetailsModal.viewProcessingSession(sessionId);
@@ -238,10 +243,20 @@ const ProcessingSessionModals = {
 
                 const sessionId = this.selectedExistingSession;
 
-                await ApiService.processingSessions.addFiles(
-                    sessionId,
-                    app.selectedFiles
-                );
+                // Skip files already in the target session rather than failing the whole add
+                const existing = await ApiService.processingSessions.getFiles(sessionId);
+                const existingIds = new Set((existing.data || []).map(f => f.id));
+                const toAdd = app.selectedFiles.filter(id => !existingIds.has(id));
+                const skipped = app.selectedFiles.length - toAdd.length;
+                if (toAdd.length === 0) {
+                    alert('All selected files are already in this processing session.');
+                    return;
+                }
+
+                await ApiService.processingSessions.addFiles(sessionId, toAdd);
+                if (skipped > 0) {
+                    alert(`Added ${toAdd.length} files (${skipped} were already in this session and were skipped).`);
+                }
 
                 this.showAddToExistingSessionModal = false;
                 app.clearSelection();
@@ -253,6 +268,11 @@ const ProcessingSessionModals = {
                 // Close imaging session modal if open
                 if (app.$refs.sessionDetailModal && app.$refs.sessionDetailModal.showDetailModal) {
                     app.$refs.sessionDetailModal.closeSessionDetails();
+                }
+
+                // Close session search modal if open
+                if (app.$refs.sessionSearchModal && app.$refs.sessionSearchModal.show) {
+                    app.$refs.sessionSearchModal.close();
                 }
 
                 // Open processing session details modal for the updated session
