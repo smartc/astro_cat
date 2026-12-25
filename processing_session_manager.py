@@ -89,6 +89,8 @@ class ProcessingSessionManager:
     
     def validate_file_selection(self, file_ids: List[int], session_id: Optional[str] = None) -> Tuple[List[FitsFile], Dict[str, str]]:
         """Validate file selection and return files with any warnings."""
+        # Callers may repeat an ID (e.g. one flat set matching two groups of nights)
+        file_ids = list(dict.fromkeys(file_ids))
         session = self.db_service.db_manager.get_session()
         warnings = {}
         

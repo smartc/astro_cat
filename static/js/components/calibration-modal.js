@@ -178,7 +178,7 @@ const CalibrationModalComponent = {
         
         async addSelectedCalibrationFiles() {
             try {
-                const fileIds = [];
+                const selectedIds = [];
                 
                 // Extract file IDs from selected calibration types
                 Object.keys(this.selectedCalibrationTypes).forEach(frameType => {
@@ -187,12 +187,15 @@ const CalibrationModalComponent = {
                         if (Array.isArray(matches)) {
                             matches.forEach(match => {
                                 if (match.file_ids && Array.isArray(match.file_ids)) {
-                                    fileIds.push(...match.file_ids);
+                                    selectedIds.push(...match.file_ids);
                                 }
                             });
                         }
                     }
                 });
+                
+                // One calibration set can match several groups of nights; send each file once
+                const fileIds = [...new Set(selectedIds)];
                 
                 if (fileIds.length === 0) {
                     return;
