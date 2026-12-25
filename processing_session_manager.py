@@ -330,7 +330,7 @@ class ProcessingSessionManager:
             
             # Build sets of what calibration combinations are ALREADY COVERED
             covered_darks = set()  # (camera, exposure) tuples
-            covered_flats = set()  # (camera, telescope, filter) tuples
+            session_flats = []     # flats already in the session (covered per night)
             covered_bias = set()   # camera names
             
             light_files = []
@@ -342,10 +342,7 @@ class ProcessingSessionManager:
                     if f.camera and f.camera != 'UNKNOWN' and f.exposure is not None:
                         covered_darks.add((f.camera, f.exposure))
                 elif f.frame_type == 'FLAT':
-                    if (f.camera and f.camera != 'UNKNOWN' and 
-                        f.telescope and f.telescope != 'UNKNOWN' and 
-                        f.filter and f.filter not in ['UNKNOWN', 'NONE']):
-                        covered_flats.add((f.camera, f.telescope, f.filter))
+                    session_flats.append(f)
                 elif f.frame_type == 'BIAS':
                     if f.camera and f.camera != 'UNKNOWN':
                         covered_bias.add(f.camera)
@@ -357,14 +354,14 @@ class ProcessingSessionManager:
                     'bias': [],
                     'already_has': {
                         'darks': len(covered_darks) > 0,
-                        'flats': len(covered_flats) > 0,
+                        'flats': len(session_flats) > 0,
                         'bias': len(covered_bias) > 0
                     }
                 }
             
             # Build sets of what calibration combinations are NEEDED based on lights
             needed_darks = set()
-            needed_flats = set()
+            flat_nights = defaultdict(set)  # (camera, telescope, filter) -> light dates
             needed_bias = set()
             
             light_sessions = set()
@@ -384,26 +381,26 @@ class ProcessingSessionManager:
                         
                     if (f.telescope and f.telescope != 'UNKNOWN' and 
                         f.filter and f.filter not in ['UNKNOWN', 'NONE']):
-                        needed_flats.add((f.camera, f.telescope, f.filter))
+                        if f.obs_date:
+                            flat_nights[(f.camera, f.telescope, f.filter)].add(f.obs_date)
             
             # Calculate GAPS - what's needed but not covered
             gap_darks = needed_darks - covered_darks
-            gap_flats = needed_flats - covered_flats
             gap_bias = needed_bias - covered_bias
             
             logger.info(f"Calibration analysis for session {session_id}:")
-            logger.info(f"  Already covered - Darks: {covered_darks}, Flats: {covered_flats}, Bias: {covered_bias}")
-            logger.info(f"  Needed - Darks: {needed_darks}, Flats: {needed_flats}, Bias: {needed_bias}")
-            logger.info(f"  Gaps to fill - Darks: {gap_darks}, Flats: {gap_flats}, Bias: {gap_bias}")
+            logger.info(f"  Already covered - Darks: {covered_darks}, Bias: {covered_bias}; flat files in session: {len(session_flats)}")
+            logger.info(f"  Needed - Darks: {needed_darks}, Flats: {set(flat_nights)}, Bias: {needed_bias}")
+            logger.info(f"  Gaps to fill - Darks: {gap_darks}, Bias: {gap_bias} (flats are checked per night)")
             
             # Only search for calibration that fills the gaps
             matches = {
                 'darks': self._find_matching_darks(session, light_sessions, gap_darks, light_dates),
-                'flats': self._find_matching_flats(session, light_sessions, gap_flats, light_dates),
+                'flats': self._find_matching_flats(session, flat_nights, session_flats),
                 'bias': self._find_matching_bias(session, light_sessions, gap_bias, light_dates),
                 'already_has': {
                     'darks': len(covered_darks) > 0,
-                    'flats': len(covered_flats) > 0,
+                    'flats': len(session_flats) > 0,
                     'bias': len(covered_bias) > 0
                 }
             }
@@ -414,56 +411,6 @@ class ProcessingSessionManager:
             session.close()
 
 
-    def _cluster_light_dates(self, light_dates: Set[str], max_gap_days: int = 7) -> List[List[str]]:
-        """
-        Cluster light frame dates into groups based on temporal proximity.
-        
-        Dates within max_gap_days of each other are grouped together.
-        This helps identify when a session has frames from multiple distinct time periods.
-        
-        Args:
-            light_dates: Set of observation dates (YYYY-MM-DD format)
-            max_gap_days: Maximum days between dates to consider them in the same cluster
-            
-        Returns:
-            List of date clusters, each cluster is a list of dates
-        """
-        if not light_dates:
-            return []
-        
-        # Convert to datetime objects and sort
-        dates_list = []
-        for date_str in light_dates:
-            try:
-                dates_list.append(datetime.strptime(date_str, '%Y-%m-%d'))
-            except:
-                logger.warning(f"Could not parse date: {date_str}")
-                continue
-        
-        if not dates_list:
-            return []
-        
-        dates_list.sort()
-        
-        # Cluster dates
-        clusters = []
-        current_cluster = [dates_list[0]]
-        
-        for date in dates_list[1:]:
-            days_diff = (date - current_cluster[-1]).days
-            
-            if days_diff <= max_gap_days:
-                current_cluster.append(date)
-            else:
-                # Start a new cluster
-                clusters.append([d.strftime('%Y-%m-%d') for d in current_cluster])
-                current_cluster = [date]
-        
-        # Don't forget the last cluster
-        clusters.append([d.strftime('%Y-%m-%d') for d in current_cluster])
-        
-        return clusters
-    
     def _find_closest_calibration_for_dates(self, calibration_files: List[FitsFile], 
                                            target_dates: List[str],
                                            max_days: Optional[int] = None) -> Optional[Tuple[List[FitsFile], int]]:
@@ -595,92 +542,88 @@ class ProcessingSessionManager:
         return matches
 
 
-    def _find_matching_flats(self, session, light_sessions: set, gap_combinations: set,
-                            light_dates: set) -> List[CalibrationMatch]:
+    def _find_matching_flats(self, session, flat_nights: Dict[Tuple[str, str, str], Set[str]],
+                            session_flats: List[FitsFile],
+                            max_days: int = 90) -> List[CalibrationMatch]:
         """
-        Find flat frames only for camera+telescope+filter combinations that aren't already covered.
-        Returns the CLOSEST match for each date cluster, with cascading time windows:
-        - First try: ±30 days (green - ideal)
-        - Second try: ±60 days (yellow - acceptable)
-        - Third try: ±90 days (red - old but usable)
+        Find the flats each light night should use, night by night.
+
+        A night uses its own flats when it has any, otherwise the closest set
+        within max_days. Only files not already in the processing session are
+        returned, and a set serving several nights is returned once, with
+        days_from_lights giving the furthest of those nights.
+
+        Args:
+            flat_nights: (camera, telescope, filter) -> dates with light frames
+            session_flats: Flats already in the processing session
         """
+        def parse(date_str):
+            try:
+                return datetime.strptime(date_str, '%Y-%m-%d')
+            except (TypeError, ValueError):
+                logger.warning(f"Could not parse date: {date_str}")
+                return None
+
+        session_ids = {f.id for f in session_flats}
         matches = []
-        
-        # Cluster light dates to handle multi-date sessions
-        date_clusters = self._cluster_light_dates(light_dates)
-        
-        for camera, telescope, filter_name in gap_combinations:
-            # Query for ALL matching flats
-            query = session.query(FitsFile).filter(
+
+        for (camera, telescope, filter_name), nights in sorted(flat_nights.items()):
+            available = session.query(FitsFile).filter(
                 FitsFile.frame_type == 'FLAT',
                 FitsFile.camera == camera,
                 FitsFile.telescope == telescope,
                 FitsFile.filter == filter_name,
-                FitsFile.migration_ready == True
-            )
-            
-            all_flats = query.all()
-            
-            if not all_flats:
-                continue
-            
-            # For each date cluster, try cascading time windows
-            for cluster_dates in date_clusters:
-                matched_files = None
-                days_diff = None
-                
-                # Try 30 days first (green - ideal)
-                result = self._find_closest_calibration_for_dates(
-                    all_flats, 
-                    cluster_dates,
-                    max_days=30
-                )
-                
-                if result:
-                    matched_files, days_diff = result
-                else:
-                    # Try 60 days (yellow - acceptable)
-                    result = self._find_closest_calibration_for_dates(
-                        all_flats, 
-                        cluster_dates,
-                        max_days=60
-                    )
-                    
-                    if result:
-                        matched_files, days_diff = result
-                    else:
-                        # Try 90 days (red - old but usable)
-                        result = self._find_closest_calibration_for_dates(
-                            all_flats, 
-                            cluster_dates,
-                            max_days=90
-                        )
-                        
-                        if result:
-                            matched_files, days_diff = result
-                
-                # If we found a match at any tier, add it
-                if matched_files:
-                    # Get the session ID and date from the matched files
-                    sid = matched_files[0].imaging_session_id or 'UNKNOWN'
-                    obs_date = matched_files[0].obs_date if matched_files[0].obs_date else 'Unknown'
-                    
-                    matches.append(CalibrationMatch(
-                        capture_session_id=sid,
-                        camera=camera,
-                        telescope=telescope,
-                        filters=[filter_name],
-                        capture_date=obs_date,
-                        frame_type='FLAT',
-                        file_count=len(matched_files),
-                        exposure_times=[],
-                        files=matched_files,
-                        matched_light_dates=cluster_dates,
-                        days_from_lights=days_diff
-                    ))
-        
+                (FitsFile.migration_ready == True) | FitsFile.id.in_(session_ids)
+            ).all()
+
+            # A flat set is one imaging session's flats from one date
+            flat_sets = defaultdict(list)
+            for f in available:
+                if f.obs_date:
+                    flat_sets[(f.obs_date, f.imaging_session_id or 'UNKNOWN')].append(f)
+            set_dates = {key: parse(key[0]) for key in flat_sets}
+            in_session = {key for key, files in flat_sets.items()
+                          if any(f.id in session_ids for f in files)}
+
+            nights_by_set = defaultdict(list)  # set key -> [(night, days apart)]
+            for night in sorted(nights):
+                own = [key for key in flat_sets if key[0] == night]
+                if own:
+                    for key in own:
+                        nights_by_set[key].append((night, 0))
+                    continue
+
+                night_date = parse(night)
+                if night_date is None:
+                    continue
+                candidates = [(abs((d - night_date).days), key not in in_session, key)
+                              for key, d in set_dates.items() if d is not None]
+                if candidates:
+                    # On a tie, prefer a set the session already has
+                    days, _, key = min(candidates)
+                    if days <= max_days:
+                        nights_by_set[key].append((night, days))
+
+            for key, used_by in sorted(nights_by_set.items()):
+                new_files = [f for f in flat_sets[key] if f.id not in session_ids]
+                if not new_files:
+                    continue
+                obs_date, sid = key
+                matches.append(CalibrationMatch(
+                    capture_session_id=sid,
+                    camera=camera,
+                    telescope=telescope,
+                    filters=[filter_name],
+                    capture_date=obs_date,
+                    frame_type='FLAT',
+                    file_count=len(new_files),
+                    exposure_times=[],
+                    files=new_files,
+                    matched_light_dates=[night for night, _ in used_by],
+                    days_from_lights=max(days for _, days in used_by)
+                ))
+
         return matches
-        
 
     def _find_matching_bias(self, session, light_sessions: set, gap_cameras: set,
                            light_dates: set) -> List[CalibrationMatch]:
