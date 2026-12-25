@@ -444,17 +444,23 @@ const ConfigurationTab = {
         },
 
         async restartServer() {
-            if (!confirm('Restart the server? The page will reload after restart.')) {
+            if (!confirm('Restart the server? This stops any import or S3 backup in progress. The page will reload after restart.')) {
                 return;
             }
             
             try {
                 await axios.post('/api/restart');
                 
-                // Wait and reload page
-                setTimeout(() => {
-                    window.location.reload();
-                }, 3000);
+                // Reload once the new server answers
+                const reloadWhenReady = async () => {
+                    try {
+                        await axios.get('/health', { timeout: 2000 });
+                        window.location.reload();
+                    } catch (e) {
+                        setTimeout(reloadWhenReady, 1000);
+                    }
+                };
+                setTimeout(reloadWhenReady, 3000);
                 
                 this.$root.errorMessage = 'Server restarting... Page will reload shortly.';
             } catch (error) {

@@ -1,5 +1,15 @@
 // Imaging Sessions Component
-// Handles imaging session list, filtering, and pagination
+// Handles imaging session list, faceted filtering, and pagination
+
+const emptyImagingSessionFilters = () => ({
+    date_start: '',
+    date_end: '',
+    objects: [],
+    cameras: [],
+    telescopes: [],
+    filters: [],
+    frame_types: [],
+});
 
 window.ImagingSessionsComponent = {
     data() {
@@ -7,36 +17,18 @@ window.ImagingSessionsComponent = {
             // Imaging Sessions
             imagingSessions: [],
             imagingSessionPagination: { page: 1, limit: 20, total: 0, pages: 0 },
-            imagingSessionFilters: {
-                date_start: '',
-                date_end: '',
-                cameras: [],
-                telescopes: []
-            },
-            activeImagingSessionFilter: null,
+            imagingSessionFilters: emptyImagingSessionFilters(),
+            // Facet options (narrowed by the other selections) from /api/session-search/facets
+            imagingSessionFacets: {},
+            imagingSessionDateRange: { min: null, max: null },
         };
     },
 
     computed: {
-        // Filter text helpers
-        getImagingSessionFilterText() {
-            return (filterType) => {
-                const selected = this.imagingSessionFilters[filterType];
-                if (!selected || selected.length === 0) {
-                    return filterType === 'cameras' ? 'All Cameras' : 'All Telescopes';
-                }
-                if (selected.length === 1) {
-                    return selected[0];
-                }
-                return `${selected.length} selected`;
-            };
-        },
-
         hasActiveImagingSessionFilters() {
-            return this.imagingSessionFilters.date_start !== '' ||
-                   this.imagingSessionFilters.date_end !== '' ||
-                   this.imagingSessionFilters.cameras.length > 0 ||
-                   this.imagingSessionFilters.telescopes.length > 0;
+            const f = this.imagingSessionFilters;
+            return f.date_start !== '' || f.date_end !== '' ||
+                ['objects', 'cameras', 'telescopes', 'filters', 'frame_types'].some(k => f[k].length > 0);
         },
     },
 
@@ -44,30 +36,52 @@ window.ImagingSessionsComponent = {
         // ===================
         // Imaging Sessions Methods
         // ===================
-        
+
+        // Query params shared by the list and the detail-modal navigation id list
+        imagingSessionQueryParams() {
+            const f = this.imagingSessionFilters;
+            const list = (k) => (f[k].length > 0 ? f[k].join(',') : undefined);
+            return {
+                date_start: f.date_start || undefined,
+                date_end: f.date_end || undefined,
+                objects: list('objects'),
+                cameras: list('cameras'),
+                telescopes: list('telescopes'),
+                filters: list('filters'),
+                frame_types: list('frame_types'),
+            };
+        },
+
         async loadImagingSessions() {
             try {
                 const params = {
                     page: this.imagingSessionPagination.page,
                     limit: this.imagingSessionPagination.limit,
-                    date_start: this.imagingSessionFilters.date_start || undefined,
-                    date_end: this.imagingSessionFilters.date_end || undefined,
-                    cameras: this.imagingSessionFilters.cameras.length > 0 
-                        ? this.imagingSessionFilters.cameras.join(',') 
-                        : undefined,
-                    telescopes: this.imagingSessionFilters.telescopes.length > 0 
-                        ? this.imagingSessionFilters.telescopes.join(',') 
-                        : undefined
+                    ...this.imagingSessionQueryParams(),
                 };
+                const f = this.imagingSessionFilters;
+                const facetCriteria = { ...f, date_start: f.date_start || null, date_end: f.date_end || null };
 
-                const response = await ApiService.imagingSessions.getAll(params);  // USE getSessions
+                const [response, facetResponse] = await Promise.all([
+                    ApiService.imagingSessions.getAll(params),
+                    ApiService.sessionSearch.facets(facetCriteria),
+                ]);
                 this.imagingSessions = response.data.sessions;
                 this.imagingSessionPagination = response.data.pagination;
-                
+
+                const { date_range, ...facetLists } = facetResponse.data.facets;
+                this.imagingSessionFacets = facetLists;
+                this.imagingSessionDateRange = date_range || { min: null, max: null };
             } catch (error) {
                 console.error('Error loading imaging sessions:', error);
                 this.errorMessage = 'Failed to load imaging sessions: ' + error.message;
             }
+        },
+
+        // Called whenever a filter changes: back to page 1 and reload
+        applyImagingSessionFilters() {
+            this.imagingSessionPagination.page = 1;
+            this.loadImagingSessions();
         },
 
         prevImagingSessionPage() {
@@ -84,50 +98,17 @@ window.ImagingSessionsComponent = {
             }
         },
 
-        toggleImagingSessionFilter(filterType) {
-            this.activeImagingSessionFilter = 
-                this.activeImagingSessionFilter === filterType ? null : filterType;
-        },
-
-        toggleImagingSessionFilterOption(filterType, option) {
-            const index = this.imagingSessionFilters[filterType].indexOf(option);
-            if (index > -1) {
-                this.imagingSessionFilters[filterType].splice(index, 1);
-            } else {
-                this.imagingSessionFilters[filterType].push(option);
-            }
-            this.imagingSessionPagination.page = 1;
-            this.loadImagingSessions();
-        },
-
         resetImagingSessionFilters() {
-            this.imagingSessionFilters = {
-                date_start: '',
-                date_end: '',
-                cameras: [],
-                telescopes: []
-            };
-            this.imagingSessionPagination.page = 1;
-            this.loadImagingSessions();
+            this.imagingSessionFilters = emptyImagingSessionFilters();
+            this.applyImagingSessionFilters();
         },
 
         async viewSessionDetails(sessionId) {
             // Get all session IDs matching current filters for navigation
             try {
-                const params = {
-                    date_start: this.imagingSessionFilters.date_start || undefined,
-                    date_end: this.imagingSessionFilters.date_end || undefined,
-                    cameras: this.imagingSessionFilters.cameras.length > 0 
-                        ? this.imagingSessionFilters.cameras.join(',') 
-                        : undefined,
-                    telescopes: this.imagingSessionFilters.telescopes.length > 0 
-                        ? this.imagingSessionFilters.telescopes.join(',') 
-                        : undefined
-                };
-                
-                const idsResponse = await ApiService.imagingSessions.getIds(params);
+                const idsResponse = await ApiService.imagingSessions.getIds(this.imagingSessionQueryParams());
                 const allSessionIds = idsResponse.data.session_ids;
-                
+
                 // Open modal with session IDs for navigation
                 this.$refs.sessionDetailModal.viewSessionDetails(sessionId, allSessionIds);
             } catch (error) {

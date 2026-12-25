@@ -286,19 +286,10 @@ If you used the automated setup script, `s3_config.json` was already created for
 
 ## Usage
 
-### Analyze Sessions
-
-Before starting, analyze your sessions to understand sizes:
+### Check What Needs Backing Up
 
 ```bash
-# Run the analysis script
-python analyze_session_sizes.py
-
-# Example output:
-#   YEAR: 2024
-#   Sessions: 45 | Files: 12,543 | Total Size: 234.56 GB
-#   Average session size: 5.21 GB
-#   Upload time estimate: 12h 34m
+python -m s3_backup.cli list-sessions --not-backed-up
 ```
 
 ### Upload Sessions
@@ -323,8 +314,6 @@ python -m s3_backup.cli upload --limit 5
 # Keep local archives (don't delete after upload)
 python -m s3_backup.cli upload --no-cleanup
 
-# Force re-upload existing archives
-python -m s3_backup.cli upload --no-skip-existing
 ```
 
 ### Verify Backups
@@ -521,9 +510,9 @@ When running behind a reverse proxy (Apache/nginx), the S3 backup interface is a
 
 ### Initial Backup
 
-1. **Analyze first**:
+1. **See what needs backing up**:
    ```bash
-   python analyze_session_sizes.py
+   python -m s3_backup.cli list-sessions --not-backed-up
    ```
 
 2. **Test with small batch**:
@@ -555,35 +544,19 @@ When running behind a reverse proxy (Apache/nginx), the S3 backup interface is a
 After migration of new sessions:
 ```bash
 # Upload new sessions
-python -m s3_backup.cli upload --not-backed-up
+python -m s3_backup.cli upload
 
 # Or set up cron job (weekly):
-0 2 * * 0 cd /path/to/fits_cataloger && python -m s3_backup.cli upload --not-backed-up
+0 2 * * 0 cd /path/to/fits_cataloger && python -m s3_backup.cli upload
 ```
 
-## Integration with Main CLI
+## Using main.py
 
-To integrate with `main.py`, add this to your CLI:
+Processed files (`intermediate` and `final`) are backed up from the main CLI:
 
-```python
-# In main.py
-
-@cli.group()
-@click.pass_context
-def s3(ctx):
-    """S3 backup operations."""
-    pass
-
-# Import and register s3 commands
-from s3_backup.cli import cli as s3_cli
-for command in s3_cli.commands.values():
-    s3.add_command(command)
-```
-
-Then use:
 ```bash
-python main.py s3 status
-python main.py s3 upload --year 2024
+python main.py backup processed --all-sessions
+python main.py verify processed --processing-session <id>
 ```
 
 ## Troubleshooting

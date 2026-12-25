@@ -21,6 +21,7 @@ from botocore.exceptions import ClientError
 from tqdm import tqdm
 
 from models import DatabaseService, FitsFile, ImagingSession as SessionModel
+from s3_backup.models import S3BackupArchive
 
 logger = logging.getLogger(__name__)
 
@@ -1008,8 +1009,6 @@ class S3BackupManager:
                         )
                         
                         # Create database record from S3 metadata
-                        from s3_backup.models import S3BackupArchive
-                        
                         backup_archive = S3BackupArchive(
                             session_id=session_id,
                             session_year=year,
@@ -1039,7 +1038,7 @@ class S3BackupManager:
                             session_id=session_id,
                             s3_key=s3_key,
                             compressed_size=response['ContentLength'],
-                            error="Already backed up (synced from S3)"
+                            error="Already backed up (synced from S3, skipped)"
                         )
                         
                     except ClientError as e:
@@ -1139,8 +1138,10 @@ class S3BackupManager:
                     error=f"Verification failed: {verify_result.error}"
                 )
 
-            # Create database record for successful backup
-            from s3_backup.models import S3BackupArchive
+            # Record the backup, replacing the old record if this is a re-upload
+            session_db.query(S3BackupArchive).filter(
+                S3BackupArchive.session_id == session_id
+            ).delete()
 
             backup_archive = S3BackupArchive(
                 session_id=session_id,
@@ -1181,6 +1182,7 @@ class S3BackupManager:
                 session_id=session_id,
                 archive_path=archive_path if not cleanup_archive else None,
                 s3_key=s3_key,
+                s3_etag=etag,
                 original_size=original_size,
                 compressed_size=compressed_size,
                 file_count=len(files)

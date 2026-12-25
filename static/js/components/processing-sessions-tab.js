@@ -13,6 +13,9 @@ const ProcessingSessionsTab = {
                         <button @click="$root.showCreateProcessingSessionModal()" class="btn btn-green">
                             Create Session
                         </button>
+                        <button @click="$root.$refs.sessionSearchModal.open()" class="btn btn-purple">
+                            🔎 Find Imaging Sessions
+                        </button>
                         <button @click="$root.loadProcessingSessions" class="btn btn-blue">Apply Filters</button>
                     </div>
                 </div>

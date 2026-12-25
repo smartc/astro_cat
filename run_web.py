@@ -28,7 +28,7 @@ def check_config():
     config_file = Path("config.json")
     if not config_file.exists():
         print("Configuration file not found!")
-        print("Please run: python main.py init-config")
+        print("Please run: python main.py config init")
         return False
     return True
 

@@ -373,29 +373,6 @@ def upload(ctx, session_id, year, limit, skip_existing, no_cleanup):
                         results['success'] += 1
                         results['total_uploaded_bytes'] += result.compressed_size
 
-                        # Save to database
-                        backup_archive = S3BackupArchive(
-                            session_id=session_model.id,
-                            session_date=session_model.date,
-                            session_year=datetime.strptime(session_model.date, '%Y-%m-%d').year,
-                            s3_bucket=backup_manager.s3_config.bucket,
-                            s3_key=result.s3_key,
-                            s3_region=backup_manager.s3_config.region,
-                            s3_etag=result.s3_etag,
-                            file_count=result.file_count,
-                            original_size_bytes=result.original_size,
-                            compressed_size_bytes=result.compressed_size,
-                            compression_ratio=result.compression_ratio,
-                            uploaded_at=datetime.now(),
-                            verified=True,
-                            verification_method='etag',
-                            camera_name=session_model.camera,
-                            telescope_name=session_model.telescope
-                        )
-                        
-                        session_db.add(backup_archive)
-                        session_db.commit()
-                        
                         tqdm.write(
                             f"✅ {session_model.id}: "
                             f"{result.file_count} files, "

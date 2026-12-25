@@ -15,10 +15,37 @@ from sqlalchemy import desc, func
 from models import ImagingSession as SessionModel, FitsFile
 from web.dependencies import get_db_session, get_config
 from web.utils import generate_imaging_session_default_content
+from web.routes.session_search import SearchCriteria, matching_session_ids_query
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/imaging-sessions")
+
+
+def _split(value: Optional[str]):
+    return [v.strip() for v in value.split(',') if v.strip()] if value else []
+
+
+def _apply_session_filters(query, db: Session, date_start, date_end, cameras,
+                           telescopes, objects, filters, frame_types):
+    """Shared filtering for the session list and the navigation id list.
+
+    Dates apply to the session date. The equipment/target/filter/frame-type
+    criteria are file-level (same semantics as the session search dialog): a
+    session matches if it has at least one usable file satisfying all of them.
+    """
+    if date_start:
+        query = query.filter(SessionModel.date >= date_start)
+    if date_end:
+        query = query.filter(SessionModel.date <= date_end)
+    criteria = SearchCriteria(
+        objects=_split(objects), cameras=_split(cameras), telescopes=_split(telescopes),
+        filters=_split(filters), frame_types=_split(frame_types),
+    )
+    if any([criteria.objects, criteria.cameras, criteria.telescopes,
+            criteria.filters, criteria.frame_types]):
+        query = query.filter(SessionModel.id.in_(matching_session_ids_query(db, criteria)))
+    return query
 
 
 @router.get("")
@@ -29,26 +56,17 @@ async def get_imaging_sessions(
     date_end: Optional[str] = None,
     cameras: Optional[str] = Query(None, description="Comma-separated cameras"),
     telescopes: Optional[str] = Query(None, description="Comma-separated telescopes"),
+    objects: Optional[str] = Query(None, description="Comma-separated targets"),
+    filters: Optional[str] = Query(None, description="Comma-separated filters"),
+    frame_types: Optional[str] = Query(None, description="Comma-separated frame types"),
     session: Session = Depends(get_db_session)
 ):
     """Get imaging sessions with pagination and filtering."""
     try:
         query = session.query(SessionModel).order_by(desc(SessionModel.date))
-        
-        # Apply filters
-        if date_start:
-            query = query.filter(SessionModel.date >= date_start)
-        if date_end:
-            query = query.filter(SessionModel.date <= date_end)
-        if cameras:
-            camera_list = [c.strip() for c in cameras.split(',') if c.strip()]
-            if camera_list:
-                query = query.filter(SessionModel.camera.in_(camera_list))
-        if telescopes:
-            telescope_list = [t.strip() for t in telescopes.split(',') if t.strip()]
-            if telescope_list:
-                query = query.filter(SessionModel.telescope.in_(telescope_list))
-        
+        query = _apply_session_filters(query, session, date_start, date_end, cameras,
+                                       telescopes, objects, filters, frame_types)
+
         total = query.count()
         offset = (page - 1) * limit
         sessions = query.offset(offset).limit(limit).all()
@@ -329,6 +347,9 @@ async def get_imaging_session_ids(
     date_end: Optional[str] = None,
     cameras: Optional[str] = Query(None, description="Comma-separated cameras"),
     telescopes: Optional[str] = Query(None, description="Comma-separated telescopes"),
+    objects: Optional[str] = Query(None, description="Comma-separated targets"),
+    filters: Optional[str] = Query(None, description="Comma-separated filters"),
+    frame_types: Optional[str] = Query(None, description="Comma-separated frame types"),
     session: Session = Depends(get_db_session)
 ):
     """
@@ -338,21 +359,9 @@ async def get_imaging_session_ids(
     """
     try:
         query = session.query(SessionModel.id).order_by(desc(SessionModel.date))
-        
-        # Apply same filters as main list endpoint
-        if date_start:
-            query = query.filter(SessionModel.date >= date_start)
-        if date_end:
-            query = query.filter(SessionModel.date <= date_end)
-        if cameras:
-            camera_list = [c.strip() for c in cameras.split(',') if c.strip()]
-            if camera_list:
-                query = query.filter(SessionModel.camera.in_(camera_list))
-        if telescopes:
-            telescope_list = [t.strip() for t in telescopes.split(',') if t.strip()]
-            if telescope_list:
-                query = query.filter(SessionModel.telescope.in_(telescope_list))
-        
+        query = _apply_session_filters(query, session, date_start, date_end, cameras,
+                                       telescopes, objects, filters, frame_types)
+
         # Get just the session IDs
         session_ids = [row[0] for row in query.all()]
         

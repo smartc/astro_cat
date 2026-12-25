@@ -113,7 +113,8 @@ async def get_processing_session_ids(
 @router.get("/{session_id}")
 async def get_processing_session(
     session_id: str,
-    session: Session = Depends(get_db_session)
+    session: Session = Depends(get_db_session),
+    processing_manager = Depends(get_processing_manager)
 ):
     """Get details for a specific processing session with object-level summaries."""
     try:
@@ -244,6 +245,8 @@ async def get_processing_session(
             "processing_completed": ps.processing_completed.isoformat() if ps.processing_completed else None,
             "updated_at": ps.updated_at.isoformat() if ps.updated_at else None,
             "adopted": bool(ps.adopted),
+            "can_group_flats": (frame_counts['LIGHT'] + frame_counts['FLAT'] > 0
+                                and not processing_manager.is_flat_grouped(session, ps)),
         }
         
     except HTTPException:
@@ -382,6 +385,23 @@ async def add_files_to_processing_session(
     except Exception as e:
         logger.error(f"Error adding files to processing session {session_id}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/{session_id}/group-flats")
+async def group_flats(
+    session_id: str,
+    dry_run: bool = Query(False),
+    processing_manager = Depends(get_processing_manager)
+):
+    """Stage lights with their flats in FLATSET folders for WBPP (dry_run previews it)."""
+    try:
+        result = processing_manager.group_flats(session_id, dry_run=dry_run)
+    except Exception as e:
+        logger.error(f"Error grouping flats for {session_id}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+    if result is None:
+        raise HTTPException(status_code=404, detail="Processing session not found")
+    return result
 
 
 @router.get("/{session_id}/calibration-matches")
@@ -741,7 +761,7 @@ async def remove_object_from_session(
     session_id: str,
     object_name: str,
     session: Session = Depends(get_db_session),
-    config = Depends(get_config)
+    processing_manager = Depends(get_processing_manager)
 ):
     """
     Remove an object from a processing session.
@@ -848,28 +868,17 @@ async def remove_object_from_session(
             ).all()
             files_to_remove_ids = [f[0] for f in all_file_ids]
         
-        # Remove symlinks from staging folder
-        if ps.folder_path:
-            staging_path = Path(ps.folder_path)
-            if staging_path.exists():
-                for file_id in files_to_remove_ids:
-                    # Only load the filename, not all 70+ columns
-                    result = session.query(FitsFile.file).filter(FitsFile.id == file_id).first()
-                    if result:
-                        filename = result[0]
-                        
-                        # Check in raw/lights and raw/calibration subfolders
-                        possible_paths = [
-                            staging_path / "raw" / "lights" / filename,
-                            staging_path / "raw" / "calibration" / "darks" / filename,
-                            staging_path / "raw" / "calibration" / "flats" / filename,
-                            staging_path / "raw" / "calibration" / "bias" / filename,
-                        ]
-                        
-                        for link_path in possible_paths:
-                            if link_path.exists() and link_path.is_symlink():
-                                link_path.unlink()
-                                logger.info(f"Removed symlink: {link_path}")
+        grouped = processing_manager.is_flat_grouped(session, ps)
+
+        # Remove the staged links (never a real file)
+        staged = session.query(ProcessingSessionFile.staged_path).filter(
+            ProcessingSessionFile.processing_session_id == session_id,
+            ProcessingSessionFile.fits_file_id.in_(files_to_remove_ids)
+        ).all()
+        for (staged_path,) in staged:
+            link_path = Path(staged_path)
+            if link_path.is_symlink():
+                link_path.unlink()
         
         # Remove from database
         session.query(ProcessingSessionFile).filter(
@@ -878,6 +887,9 @@ async def remove_object_from_session(
         ).delete(synchronize_session=False)
         
         session.commit()
+        
+        if grouped:
+            processing_manager._regroup_after_change(session_id)
         
         # Check if any objects remain
         remaining_objects = session.query(FitsFile.object).join(ProcessingSessionFile).filter(

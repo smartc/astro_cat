@@ -78,6 +78,19 @@ app.add_middleware(
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
+@app.middleware("http")
+async def revalidate_static_files(request, call_next):
+    """Make browsers revalidate static JS/CSS on each load (cheap 304 via ETag).
+
+    Without this, heuristic caching can serve an old component script alongside
+    a new one after an update, breaking the Vue app until a hard refresh.
+    """
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 def get_globals():
     """Return a dictionary of global application state."""
     return {
@@ -305,6 +318,7 @@ from web.routes import (
     webdav,
     proxy,
     review_queue,
+    session_search,
 )
 
 # Register all routers
@@ -322,5 +336,6 @@ app.include_router(webdav.router)
 app.include_router(processed_files.router)
 app.include_router(proxy.router)
 app.include_router(review_queue.router)
+app.include_router(session_search.router)
 
 logger.info("✓ All routes registered")

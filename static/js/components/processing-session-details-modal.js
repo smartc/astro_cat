@@ -66,6 +66,10 @@ const ProcessingSessionDetailsModal = {
                                         <button @click="openCalibrationScoring" class="btn btn-blue text-sm">
                                             📊 Calibration Scoring
                                         </button>
+                                        <button v-if="currentSessionDetails.can_group_flats" @click="groupFlats" class="btn btn-blue text-sm"
+                                                title="Put each light in a folder with its flats, for WBPP's FLATSET grouping keyword">
+                                            🗂️ Group by Flats
+                                        </button>
                                     </div>
                                     
                                     <!-- S3 Backup Status Badges -->
@@ -359,7 +363,6 @@ const ProcessingSessionDetailsModal = {
                                                         <th class="text-left py-2 px-3 font-semibold text-purple-900">Date</th>
                                                         <th class="text-left py-2 px-3 font-semibold text-purple-900">Camera</th>
                                                         <th class="text-left py-2 px-3 font-semibold text-purple-900">Telescope</th>
-                                                        <th class="text-right py-2 px-3 font-semibold text-purple-900">Lights</th>
                                                         <th class="text-right py-2 px-3 font-semibold text-purple-900">Darks</th>
                                                         <th class="text-right py-2 px-3 font-semibold text-purple-900">Flats</th>
                                                         <th class="text-right py-2 px-3 font-semibold text-purple-900">Bias</th>
@@ -377,7 +380,6 @@ const ProcessingSessionDetailsModal = {
                                                         <td class="py-2 px-3">{{ session.obs_date }}</td>
                                                         <td class="py-2 px-3">{{ session.camera }}</td>
                                                         <td class="py-2 px-3">{{ session.telescope }}</td>
-                                                        <td class="py-2 px-3 text-right">{{ session.lights }}</td>
                                                         <td class="py-2 px-3 text-right">{{ session.darks }}</td>
                                                         <td class="py-2 px-3 text-right">{{ session.flats }}</td>
                                                         <td class="py-2 px-3 text-right">{{ session.bias }}</td>
@@ -699,7 +701,7 @@ const ProcessingSessionDetailsModal = {
                 
                 this.imagingSessions = {
                     light: allSessions.filter(s => s.lights > 0),
-                    calibration: allSessions.filter(s => s.lights === 0 && (s.darks > 0 || s.flats > 0 || s.bias > 0))
+                    calibration: allSessions.filter(s => s.darks > 0 || s.flats > 0 || s.bias > 0)
                 };
                 
             } catch (error) {
@@ -852,6 +854,30 @@ const ProcessingSessionDetailsModal = {
             const app = this.$root;
             app.$refs.calibrationModal.findCalibrationFiles(this.currentSessionDetails.id);
             this.closeSessionDetailsModal();
+        },
+
+        async groupFlats() {
+            const id = this.currentSessionDetails.id;
+            try {
+                const { groups, untracked } = (await ApiService.processingSessions.groupFlats(id, true)).data;
+                const lines = groups.map(g => {
+                    const nights = g.nights.map(n => n.date + (n.days_from_flats ? ` (${n.days_from_flats}d)` : '')).join(', ');
+                    return `${g.folder}: ${g.lights} lights, ${g.flats} flats${nights ? '\n    nights: ' + nights : ''}`;
+                });
+                let message = `Move this session's lights and flats into these folders?\n\n${lines.join('\n')}\n\n`;
+                if (untracked) {
+                    message += `${untracked} files in the session folders aren't part of this session and will stay where they are.\n\n`;
+                }
+                message += 'Original FITS files are not changed. PixInsight projects that point to the current folders will need their paths updated.';
+                if (!confirm(message)) return;
+
+                const result = (await ApiService.processingSessions.groupFlats(id)).data;
+                alert(`Moved ${result.moved} files into ${result.groups.length} folders.\n\nIn WBPP, add the raw folder and use FLATSET as a grouping keyword (Pre only).`);
+                await this.viewProcessingSession(id, this.allSessionIds);
+            } catch (error) {
+                console.error('Error grouping flats:', error);
+                alert(`Failed to group flats: ${error.response?.data?.detail || error.message}`);
+            }
         },
 
         openCalibrationScoring() {

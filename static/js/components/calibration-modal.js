@@ -178,7 +178,7 @@ const CalibrationModalComponent = {
         
         async addSelectedCalibrationFiles() {
             try {
-                const fileIds = [];
+                const selectedIds = [];
                 
                 // Extract file IDs from selected calibration types
                 Object.keys(this.selectedCalibrationTypes).forEach(frameType => {
@@ -187,12 +187,15 @@ const CalibrationModalComponent = {
                         if (Array.isArray(matches)) {
                             matches.forEach(match => {
                                 if (match.file_ids && Array.isArray(match.file_ids)) {
-                                    fileIds.push(...match.file_ids);
+                                    selectedIds.push(...match.file_ids);
                                 }
                             });
                         }
                     }
                 });
+                
+                // One calibration set can match several groups of nights; send each file once
+                const fileIds = [...new Set(selectedIds)];
                 
                 if (fileIds.length === 0) {
                     return;
@@ -275,7 +278,9 @@ const CalibrationModalComponent = {
         
         formatDate(dateString) {
             if (!dateString) return 'N/A';
-            return new Date(dateString).toLocaleDateString();
+            // A bare YYYY-MM-DD parses as UTC, which shows as the day before in the Americas
+            const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(dateString);
+            return new Date(isDateOnly ? `${dateString}T00:00:00` : dateString).toLocaleDateString();
         },
 
         formatDateRange(dates) {

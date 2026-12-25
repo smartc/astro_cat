@@ -1,0 +1,50 @@
+# Changelog
+
+## v1.8.0
+
+Changes since v1.7.0.
+
+### Before you update
+
+- **Python 3.12 or newer is now required** (3.13 recommended). If your virtual environment uses an older version, rename or remove `venv` and create a new one with `python3.13 -m venv venv`.
+- Run `pip install -r requirements.txt`, then restart the service.
+- New database columns are added automatically on startup.
+- Existing processing sessions keep their folders. Converting one to the new layout is optional (see "Flat grouping" below).
+
+### Added
+
+- **Flat grouping for WBPP.** New processing sessions store each light next to its flats in `raw/FLATSET_<date>`, so PixInsight can match them with a `FLATSET` grouping keyword. **Group by Flats** in the session details converts an existing session, with a preview first.
+- **Imaging session search** by target, camera, telescope, filter, frame type and date. Each choice narrows the others.
+- **Learned camera matching.** Identifying a camera in the review queue teaches astro_cat to recognize it in later files.
+- **Adopted sessions.** Processing sessions without files, such as projects that predate astro_cat, can be kept out of orphan cleanup.
+- **Repair links** reconnects processing sessions to catalog records that were re-created.
+- Review queue fixes for exposure and focal length, plus "mark as bad" and "validate now".
+- ToupTek SkyEye26AM Plus camera and ToupTek filters.
+
+### Changed
+
+- Moved to Python 3.13, with Pillow 13 and NumPy 2.5.
+- **Flats are matched night by night.** Each night uses its own flats, or the closest within 90 days. Previously, one set could be chosen for several nights, leaving out flats taken on the others.
+- The calibration table lists every session with calibration frames and no longer has a Lights column.
+- The dashboard and review queue now use the same rules, so their counts agree.
+- Files scoring exactly 95 can now be migrated.
+- WebDAV session details no longer include separate `lights` and `flats` addresses, because grouped sessions have several of each.
+
+### Fixed
+
+- Adding calibration frames failed with "Files not found: set()" when a file was suggested twice.
+- Removing an object from a processing session left its links in the folder.
+- Uploading raw sessions with `s3_backup.cli upload`, or one at a time from the S3 page, crashed before sending anything.
+- Re-uploading a session failed when saving the backup record.
+- The Restart button on the Configuration page did nothing.
+- Files without site coordinates always used UTC-6 to work out the observing night. They now use the computer's time zone.
+- Calibration dates could show one day early.
+- Pages could appear blank after an update because the browser was using old scripts.
+- Cameras that share a sensor size could be mistaken for each other.
+- Mono cameras were scored as color.
+- Deleting bad or duplicate files left their catalog records behind.
+
+### Security
+
+- Updated dependencies with known vulnerabilities, including Pillow.
+- JPEG metadata is now read only from genuine JPEG files.
