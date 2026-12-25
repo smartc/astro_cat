@@ -93,7 +93,8 @@ def extract_jpg_metadata(filepath: Path) -> Dict:
         return metadata
     
     try:
-        with Image.open(filepath) as img:
+        # Pillow detects format by content; only allow its JPEG parser here
+        with Image.open(filepath, formats=["JPEG"]) as img:
             metadata['image_width'] = img.width
             metadata['image_height'] = img.height
             metadata['color_space'] = img.mode
