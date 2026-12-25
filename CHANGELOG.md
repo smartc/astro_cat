@@ -6,6 +6,7 @@ Changes since v1.7.0.
 
 ### Before you update
 
+- **Python 3.12 or newer is now required** (3.13 recommended). If your virtual environment uses an older version, rename or remove `venv` and create a new one with `python3.13 -m venv venv`.
 - Run `pip install -r requirements.txt`, then restart the service.
 - New database columns are added automatically on startup.
 - Existing processing sessions keep their folders. Converting one to the new layout is optional (see "Flat grouping" below).
@@ -22,6 +23,7 @@ Changes since v1.7.0.
 
 ### Changed
 
+- Moved to Python 3.13, with Pillow 13 and NumPy 2.5.
 - **Flats are matched night by night.** Each night uses its own flats, or the closest within 90 days. Previously, one set could be chosen for several nights, leaving out flats taken on the others.
 - The calibration table lists every session with calibration frames and no longer has a Lights column.
 - The dashboard and review queue now use the same rules, so their counts agree.
@@ -40,5 +42,5 @@ Changes since v1.7.0.
 
 ### Security
 
-- Updated dependencies with known vulnerabilities.
+- Updated dependencies with known vulnerabilities, including Pillow.
 - JPEG metadata is now read only from genuine JPEG files.
