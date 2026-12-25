@@ -278,7 +278,9 @@ const CalibrationModalComponent = {
         
         formatDate(dateString) {
             if (!dateString) return 'N/A';
-            return new Date(dateString).toLocaleDateString();
+            // A bare YYYY-MM-DD parses as UTC, which shows as the day before in the Americas
+            const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(dateString);
+            return new Date(isDateOnly ? `${dateString}T00:00:00` : dateString).toLocaleDateString();
         },
 
         formatDateRange(dates) {
