@@ -699,7 +699,7 @@ const ProcessingSessionDetailsModal = {
                 
                 this.imagingSessions = {
                     light: allSessions.filter(s => s.lights > 0),
-                    calibration: allSessions.filter(s => s.lights === 0 && (s.darks > 0 || s.flats > 0 || s.bias > 0))
+                    calibration: allSessions.filter(s => s.darks > 0 || s.flats > 0 || s.bias > 0)
                 };
                 
             } catch (error) {
