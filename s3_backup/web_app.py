@@ -23,6 +23,7 @@ from config import load_config
 # Import all models from main models.py
 from models import DatabaseManager, DatabaseService, ImagingSession as SessionModel, ProcessedFile
 from s3_backup.manager import S3BackupManager, S3BackupConfig
+from s3_backup.progress import BackupProgress
 from s3_backup.processing_file_backup import ProcessingSessionFileBackup
 from s3_backup.models import Base as BackupBase, S3BackupArchive, S3BackupSessionNote, S3BackupProcessingSession, S3BackupProcessedFileRecord, S3BackupProcessingSessionSummary
 
@@ -881,13 +882,34 @@ backup_tasks = {}
 # Structure: {session_id: {"status": "running"|"complete"|"error", "started_at": datetime, ...}}
 backup_tasks_by_session = {}
 
-async def run_backup_task(task_id: str, session_id: str, backup_func, *args, category: str = None, **kwargs):
+# BackupProgress for each bulk backup, by task_id
+backup_progress = {}
+
+
+def is_category_running(category: str) -> bool:
+    """Check if a bulk backup of this category is running."""
+    return any(
+        task["status"] == "running" and task.get("category") == category
+        for task in backup_tasks.values()
+    )
+
+
+def with_progress(task_id: str, task_info: dict) -> dict:
+    """Add the current progress, if tracked, to a task's info."""
+    tracker = backup_progress.get(task_id)
+    return {**task_info, "progress": tracker.snapshot() if tracker else None}
+
+
+async def run_backup_task(task_id: str, session_id: str, backup_func, *args, category: str = None,
+                          progress: BackupProgress = None, **kwargs):
     """Run a backup task in the background."""
+    if progress:
+        backup_progress[task_id] = progress
+
     try:
         # Track by both task_id and session_id
         task_info = {
             "status": "running",
-            "progress": 0,
             "started_at": datetime.now(),
             "task_id": task_id,
             "session_id": session_id,
@@ -933,6 +955,13 @@ async def backup_raw_files(request: BackupRequest):
     if not backup_manager.s3_config.enabled:
         raise HTTPException(status_code=400, detail="S3 backup is disabled")
     
+    # Two runs would write to the same archive files
+    if is_category_running("Imaging Sessions"):
+        return BackupResponse(
+            success=False,
+            message="A backup of imaging sessions is already running"
+        )
+
     session_db = db_service.db_manager.get_session()
     
     try:
@@ -966,29 +995,39 @@ async def backup_raw_files(request: BackupRequest):
         # Start backup in background
         task_id = f"raw_backup_{asyncio.current_task().get_name()}"
 
-        def do_backup():
-            stats = {"uploaded": 0, "failed": 0, "total": len(sessions_to_backup)}
+        # Plain IDs, because the database session closes before the backup runs
+        session_ids = [session.id for session in sessions_to_backup]
+        progress = BackupProgress("sessions")
 
-            for session in sessions_to_backup:
+        def do_backup():
+            stats = {"uploaded": 0, "failed": 0, "total": len(session_ids)}
+
+            for session_id in progress.track(
+                session_ids, name=str, stats=stats, size=backup_manager.session_file_size
+            ):
                 try:
                     result = backup_manager.backup_session(
-                        session.id,
+                        session_id,
                         skip_existing=False,
-                        cleanup_archive=True
+                        cleanup_archive=True,
+                        progress=progress
                     )
 
                     if result.success:
                         stats["uploaded"] += 1
                     else:
+                        logger.error(f"Failed to backup session {session_id}: {result.error}")
                         stats["failed"] += 1
+                        progress.failed(session_id, result.error)
 
                 except Exception as e:
-                    logger.error(f"Failed to backup session {session.id}: {e}")
+                    logger.error(f"Failed to backup session {session_id}: {e}")
                     stats["failed"] += 1
+                    progress.failed(session_id, str(e))
 
             return stats
 
-        asyncio.create_task(run_backup_task(task_id, task_id, do_backup, category="Imaging Sessions"))
+        asyncio.create_task(run_backup_task(task_id, task_id, do_backup, category="Imaging Sessions", progress=progress))
 
         return BackupResponse(
             success=True,
@@ -1126,12 +1165,15 @@ async def backup_session_notes(request: BackupRequest):
                 stats={"uploaded": 0, "skipped": 0, "failed": 0}
             )
         
+        progress = BackupProgress("notes")
+
         def do_backup():
             stats = {"uploaded": 0, "skipped": 0, "failed": 0}
             session_db = db_service.db_manager.get_session()
             
             try:
-                for md_file in markdown_files[:request.limit] if request.limit else markdown_files:
+                notes = markdown_files[:request.limit] if request.limit else markdown_files
+                for md_file in progress.track(notes, name=lambda f: f.stem, stats=stats):
                     try:
                         session_id = md_file.stem
                         year = int(md_file.parent.name)
@@ -1194,7 +1236,7 @@ async def backup_session_notes(request: BackupRequest):
                 session_db.close()
 
         task_id = f"notes_backup_{asyncio.current_task().get_name()}"
-        asyncio.create_task(run_backup_task(task_id, task_id, do_backup, category="Imaging Session Notes"))
+        asyncio.create_task(run_backup_task(task_id, task_id, do_backup, category="Imaging Session Notes", progress=progress))
 
         return BackupResponse(
             success=True,
@@ -1239,12 +1281,15 @@ async def backup_processing_notes(request: BackupRequest):
                 stats={"uploaded": 0, "skipped": 0, "failed": 0}
             )
         
+        progress = BackupProgress("notes")
+
         def do_backup():
             stats = {"uploaded": 0, "skipped": 0, "failed": 0}
             session_db = db_service.db_manager.get_session()
             
             try:
-                for md_file in markdown_files[:request.limit] if request.limit else markdown_files:
+                notes = markdown_files[:request.limit] if request.limit else markdown_files
+                for md_file in progress.track(notes, name=lambda f: f.stem, stats=stats):
                     try:
                         session_id = md_file.stem
                         s3_key = backup_manager._get_processing_note_key(session_id)
@@ -1303,7 +1348,7 @@ async def backup_processing_notes(request: BackupRequest):
                 session_db.close()
 
         task_id = f"proc_notes_backup_{asyncio.current_task().get_name()}"
-        asyncio.create_task(run_backup_task(task_id, task_id, do_backup, category="Processing Session Notes"))
+        asyncio.create_task(run_backup_task(task_id, task_id, do_backup, category="Processing Session Notes", progress=progress))
 
         return BackupResponse(
             success=True,
@@ -1342,13 +1387,17 @@ async def backup_processed_intermediate(request: BackupRequest):
                 stats={"uploaded": 0, "skipped": 0, "failed": 0}
             )
         
+        # Plain IDs, because the database session is already closed
+        session_ids = [ps.id for ps in (sessions[:request.limit] if request.limit else sessions)]
+        progress = BackupProgress("processing sessions")
+
         def do_backup():
             stats = {"uploaded": 0, "skipped": 0, "failed": 0}
 
-            for ps in sessions[:request.limit] if request.limit else sessions:
+            for session_id in progress.track(session_ids, name=str, stats=stats):
                 try:
                     result = processing_file_backup.backup_session_files(
-                        session_id=ps.id,
+                        session_id=session_id,
                         subfolders=['intermediate'],
                         file_types=None,
                         force=request.force
@@ -1359,13 +1408,13 @@ async def backup_processed_intermediate(request: BackupRequest):
                     stats['failed'] += result.get('failed', 0)
 
                 except Exception as e:
-                    logger.error(f"Failed to backup intermediate files for {ps.id}: {e}")
+                    logger.error(f"Failed to backup intermediate files for {session_id}: {e}")
                     stats['failed'] += 1
 
             return stats
 
         task_id = f"intermediate_backup_{asyncio.current_task().get_name()}"
-        asyncio.create_task(run_backup_task(task_id, task_id, do_backup, category="Processing Sessions - Intermediate"))
+        asyncio.create_task(run_backup_task(task_id, task_id, do_backup, category="Processing Sessions - Intermediate", progress=progress))
 
         return BackupResponse(
             success=True,
@@ -1401,13 +1450,17 @@ async def backup_processed_final(request: BackupRequest):
                 stats={"uploaded": 0, "skipped": 0, "failed": 0}
             )
         
+        # Plain IDs, because the database session is already closed
+        session_ids = [ps.id for ps in (sessions[:request.limit] if request.limit else sessions)]
+        progress = BackupProgress("processing sessions")
+
         def do_backup():
             stats = {"uploaded": 0, "skipped": 0, "failed": 0}
 
-            for ps in sessions[:request.limit] if request.limit else sessions:
+            for session_id in progress.track(session_ids, name=str, stats=stats):
                 try:
                     result = processing_file_backup.backup_session_files(
-                        session_id=ps.id,
+                        session_id=session_id,
                         subfolders=['final'],
                         file_types=None,
                         force=request.force
@@ -1418,13 +1471,13 @@ async def backup_processed_final(request: BackupRequest):
                     stats['failed'] += result.get('failed', 0)
 
                 except Exception as e:
-                    logger.error(f"Failed to backup final files for {ps.id}: {e}")
+                    logger.error(f"Failed to backup final files for {session_id}: {e}")
                     stats['failed'] += 1
 
             return stats
 
         task_id = f"final_backup_{asyncio.current_task().get_name()}"
-        asyncio.create_task(run_backup_task(task_id, task_id, do_backup, category="Processing Sessions - Final"))
+        asyncio.create_task(run_backup_task(task_id, task_id, do_backup, category="Processing Sessions - Final", progress=progress))
 
         return BackupResponse(
             success=True,
@@ -1509,14 +1562,14 @@ async def get_backup_task_status(task_id: str):
     if task_id not in backup_tasks:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    return backup_tasks[task_id]
+    return with_progress(task_id, backup_tasks[task_id])
 
 
 @app.get("/api/backup/tasks/active")
 async def get_active_backup_tasks():
     """Get all active backup tasks."""
     active_tasks = {
-        task_id: task_info
+        task_id: with_progress(task_id, task_info)
         for task_id, task_info in backup_tasks.items()
         if task_info.get('status') == 'running'
     }

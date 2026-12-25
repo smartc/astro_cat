@@ -32,6 +32,35 @@
                 </div>
             </div>
 
+            <!-- Backup Progress -->
+            <div v-for="(task, category) in runningTasks" :key="category" class="bg-white rounded-lg shadow-md p-6 mb-6" data-backup-progress>
+                <div class="flex flex-wrap justify-between items-center mb-2">
+                    <h2 class="text-lg font-bold text-gray-800">Backing up {{ category }}</h2>
+                    <span v-if="task.progress && task.progress.seconds_left !== null" class="text-sm text-gray-600">About {{ formatDuration(task.progress.seconds_left) }} left</span>
+                </div>
+                <p v-if="!task.progress || task.progress.total === null" class="text-sm text-gray-600">Preparing…</p>
+                <template v-else>
+                    <div class="w-full bg-gray-200 rounded-full h-3 mb-2">
+                        <div class="bg-blue-600 h-3 rounded-full" :style="{ width: task.progress.percent + '%' }"></div>
+                    </div>
+                    <p class="text-sm text-gray-700">
+                        {{ task.progress.finished }} of {{ task.progress.total }} {{ task.progress.noun }} finished ({{ task.progress.percent }}%)<span v-if="task.progress.failed" class="text-red-600">, {{ task.progress.failed }} failed</span>
+                    </p>
+                    <div v-if="task.progress.item" class="mt-3 text-sm text-gray-600">
+                        <p class="break-all">Now: <span class="font-medium">{{ task.progress.item }}</span></p>
+                        <template v-if="task.progress.stage">
+                            <p v-if="task.progress.stage === 'compressing'">Compressing file {{ task.progress.stage_done }} of {{ task.progress.stage_total }}</p>
+                            <p v-else>Uploading {{ formatBytes(task.progress.stage_done) }} of {{ formatBytes(task.progress.stage_total) }}<span v-if="task.progress.upload_bytes_per_second"> ({{ formatBytes(task.progress.upload_bytes_per_second) }}/s)</span></p>
+                            <div class="w-full bg-gray-200 rounded-full h-2 mt-1">
+                                <div class="bg-green-500 h-2 rounded-full" :style="{ width: task.progress.stage_percent + '%' }"></div>
+                            </div>
+                        </template>
+                    </div>
+                    <p v-if="task.progress.last_error" class="mt-2 text-sm text-red-600 break-words">Last error: {{ task.progress.last_error }}</p>
+                </template>
+                <p v-if="task.connectionLost" class="mt-2 text-sm text-yellow-800">Can't reach the server. Retrying…</p>
+            </div>
+
             <!-- Settings Modal -->
             <div v-if="showSettings" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50" @click.self="showSettings = false">
                 <div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-2xl mx-4">
@@ -334,6 +363,11 @@
 
                             return total;
                         },
+                        runningTasks() {
+                            return Object.fromEntries(
+                                Object.entries(this.backupTasks).filter(([, task]) => task.status === 'running')
+                            );
+                        },
                         hasAnyBackupRunning() {
                             return Object.values(this.backupTasks).some(task => task.status === 'running');
                         }
@@ -394,7 +428,7 @@
                                 // Restore backup state for each active task
                                 for (const [taskId, taskInfo] of Object.entries(activeTasks)) {
                                     if (taskInfo.category) {
-                                        this.backupTasks[taskInfo.category] = { status: 'running' };
+                                        this.backupTasks[taskInfo.category] = { status: 'running', progress: taskInfo.progress };
                                         // Start polling for this task
                                         this.pollBackupTask(taskInfo.category, taskId);
                                     }
@@ -526,35 +560,55 @@
                             }
                         },
                         async pollBackupTask(categoryName, taskId) {
-                            const maxPolls = 120;
-                            let polls = 0;
-                            
+                            // Keeps going until the backup ends, which can take days
                             const poll = async () => {
+                                let task;
                                 try {
                                     const response = await axios.get(`${this.apiBase}/api/backup/task/${taskId}`);
-                                    const taskStatus = response.data;
-                                    
-                                    if (taskStatus.status === 'complete') {
-                                        this.backupTasks[categoryName] = { status: 'complete' };
-                                        await this.refreshData(true);
-                                        alert(`Backup complete for ${categoryName}`);
-                                    } else if (taskStatus.status === 'error') {
-                                        delete this.backupTasks[categoryName];
-                                        alert(`Backup failed: ${taskStatus.error}`);
-                                    } else if (polls < maxPolls) {
-                                        polls++;
-                                        setTimeout(poll, 5000);
-                                    } else {
-                                        delete this.backupTasks[categoryName];
-                                        alert(`Backup timeout for ${categoryName}`);
-                                    }
+                                    task = response.data;
                                 } catch (error) {
+                                    if (error.response?.status === 404) {
+                                        delete this.backupTasks[categoryName];
+                                        await this.refreshData();
+                                        alert(`The backup of ${categoryName} was stopped by a server restart. Start it again to back up the rest.`);
+                                        return;
+                                    }
                                     console.error('Polling error:', error);
+                                    this.backupTasks[categoryName].connectionLost = true;
+                                    setTimeout(poll, 5000);
+                                    return;
+                                }
+
+                                if (task.status === 'complete') {
+                                    this.backupTasks[categoryName] = { status: 'complete' };
+                                    await this.refreshData(true).catch(e => console.error('Refresh error:', e));
+                                    alert(`Backup finished for ${categoryName}: ${this.describeResult(task.result)}`);
+                                } else if (task.status === 'error') {
                                     delete this.backupTasks[categoryName];
+                                    alert(`Backup failed: ${task.error}`);
+                                } else {
+                                    const before = this.backupTasks[categoryName]?.progress?.finished;
+                                    this.backupTasks[categoryName] = { status: 'running', progress: task.progress };
+                                    if (before !== undefined && task.progress?.finished !== before) {
+                                        this.loadStatus().catch(e => console.error('Status error:', e));
+                                    }
+                                    setTimeout(poll, 5000);
                                 }
                             };
-                            
-                            setTimeout(poll, 5000);
+
+                            setTimeout(poll, 1000);
+                        },
+                        formatDuration(seconds) {
+                            const minutes = Math.max(1, Math.round(seconds / 60));
+                            if (minutes < 60) return `${minutes} min`;
+                            const hours = Math.floor(minutes / 60);
+                            return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+                        },
+                        describeResult(result) {
+                            return ['uploaded', 'skipped', 'failed']
+                                .filter(key => result?.[key] !== undefined)
+                                .map(key => `${result[key]} ${key}`)
+                                .join(', ');
                         },
                         formatBytes(bytes) {
                             if (!bytes) return '0 B';

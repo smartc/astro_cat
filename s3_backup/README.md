@@ -9,7 +9,7 @@ The S3 backup system creates uncompressed tar archives of entire imaging session
 ### Key Features
 
 - **Session-based archives**: All FITS files from one imaging session in a single tar file
-- **Uncompressed archives**: Faster archiving with negligible cost increase (~$1.50/year)
+- **Compressed archives**: Uses `pigz` on all CPU cores if it is installed (`sudo apt install pigz`), otherwise single-core gzip, which is several times slower
 - **Year-based organization**: Archives organized by year for easy management
 - **Lifecycle management**: Automatic transition to Glacier Deep Archive
 - **Database tracking**: Full backup status and history in SQLite
@@ -491,6 +491,8 @@ python -m s3_backup.run_web
 ```
 
 By default, it runs on `http://127.0.0.1:8083`. When running through the main AstroCat app, access it via the `/s3-backup` proxy route.
+
+While a backup runs, the page shows how many items are finished, any failures and a rough time left. For imaging sessions it also shows the current session, whether it is compressing or uploading, and the upload speed. The backup runs on the server, so you can close the page and come back. Restarting the server stops it; starting it again backs up the sessions that are left.
 
 ### Environment Variables
 

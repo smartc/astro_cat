@@ -19,6 +19,7 @@ Changes since v1.7.0.
 - **Adopted sessions.** Processing sessions without files, such as projects that predate astro_cat, can be kept out of orphan cleanup.
 - **Repair links** reconnects processing sessions to catalog records that were re-created.
 - Review queue fixes for exposure and focal length, plus "mark as bad" and "validate now".
+- **S3 backup progress.** The S3 page shows sessions finished, failures, the current session, upload speed and a rough time left.
 - ToupTek SkyEye26AM Plus camera and ToupTek filters.
 
 ### Changed
@@ -36,6 +37,7 @@ Changes since v1.7.0.
 - Removing an object from a processing session left its links in the folder.
 - Uploading raw sessions with `s3_backup.cli upload`, or one at a time from the S3 page, crashed before sending anything.
 - Re-uploading a session failed when saving the backup record.
+- The S3 page reported "Backup timeout" after 10 minutes although the backup was still running, and a second backup could be started on top of it.
 - The Restart button on the Configuration page did nothing.
 - Files without site coordinates always used UTC-6 to work out the observing night. They now use the computer's time zone.
 - Calibration dates could show one day early.
