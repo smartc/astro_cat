@@ -37,7 +37,7 @@ python main.py catalog raw           # extract FITS headers into DB
 python main.py validate raw          # score file quality
 python main.py migrate raw           # move files to library (add --dry-run first)
 python main.py list imaging-sessions # query what was imported
-python main.py stats summary         # collection-wide statistics
+python main.py stats raw             # collection-wide statistics
 ```
 
 ## Setup (first time)
@@ -85,14 +85,15 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `config.py` | Pydantic-based config loaded from `config.json`; expands env vars and `~` in paths |
 | `file_organizer.py` | Moves files from quarantine → library with standardized naming |
 | `file_selector.py` | Selects calibration frames for a processing session |
-| `file_monitor.py` | Watchdog-based directory monitoring for auto-intake |
+| `file_monitor.py` | Interval-based quarantine scanning for auto-intake; waits while `.upload_token.*` files are present |
+| `flat_grouping.py` | Groups a session's lights with their flats in `raw/FLATSET_<date>` |
 | `validation.py` | Scores files for metadata completeness |
 | `equipment_manager.py` | Loads camera/telescope/filter definitions from JSON files |
 | `processing_session_manager.py` | Manages processing workflows end-to-end |
 
 ### Database Schema (key tables)
 
-- **`fits_files`** — one row per FITS file; 100+ columns including all FITS header values, `imaging_session_id` FK, `frame_type`, `imgsess` (session stamp in FITS header)
+- **`fits_files`** — one row per FITS file; 100+ columns including all FITS header values, `imaging_session_id` FK, `frame_type`. The session ID is also written to the `IMGSESS` FITS header on migration, not to a DB column
 - **`imaging_sessions`** — grouped capture sessions; primary key is a string ID (not integer)
 - **`processing_sessions`** — processing workflows; linked to imaging sessions
 - **`processing_session_files`** — M2M join between processing sessions and source files
@@ -132,7 +133,7 @@ Do not introduce `Session` aliases or old column names anywhere in new code.
 
 The library organizes files under `image_dir` as:
 - Light frames: `{object}/{camera}/{telescope}/{filter}/{date}/`
-- Calibration: `CALIBRATION/{camera}/{type}/{filter_or_exposure}/{date}/`
+- Calibration: `CALIBRATION/{camera}/{type}/{filter_or_exposure}/{date}/` (flats: `FLAT/{telescope}/{filter}/{date}/`)
 - Processing outputs: `processing/{session_id}/{calibration,intermediate,final}/`
 - Processing session inputs (links): `raw/FLATSET_{flat date}/{lights,flats}/` and `raw/calibration/{darks,bias}/`. WBPP reads `FLATSET` from the path as a grouping keyword (see `flat_grouping.py`). Sessions made before this use `raw/lights` and `raw/calibration/flats` until converted with "Group by Flats".
 

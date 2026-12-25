@@ -73,17 +73,11 @@ nano s3_config.json
 - AWS CLI installed and configured (`aws configure`)
 - S3 bucket already created
 
-## Step 3: Analyze Your Library
+## Step 3: Check What Needs Backing Up
 
 ```bash
-python analyze_session_sizes.py
+python -m s3_backup.cli list-sessions --not-backed-up
 ```
-
-This shows:
-- Sessions by year
-- File counts and sizes
-- Upload time estimates
-- Total storage needed
 
 **Your results:**
 - 248 sessions
