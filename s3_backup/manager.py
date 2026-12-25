@@ -674,33 +674,37 @@ class S3BackupManager:
             if pigz_available:
                 # Use pigz for faster parallel compression
                 logger.info("  Using pigz for parallel compression")
-                # Create uncompressed tar first, then compress with pigz
-                temp_tar = archive_path.with_suffix('')  # Remove .gz
+                # Stream the tar straight into pigz
+                with open(archive_path, 'wb') as out:
+                    pigz = subprocess.Popen(
+                        ['pigz', f'-{compression_level}', '-c'],
+                        stdin=subprocess.PIPE, stdout=out
+                    )
+                    try:
+                        with tarfile.open(fileobj=pigz.stdin, mode='w|') as tar:
+                            for idx, file_record in enumerate(files):
+                                file_path = Path(file_record.folder) / file_record.file
+                        
+                                if not file_path.exists():
+                                    logger.warning(f"File not found (skipping): {file_path}")
+                                    continue
+                        
+                                arcname = f"{session_id}/{file_record.file}"
+                                tar.add(file_path, arcname=arcname)
+                        
+                                file_size = file_path.stat().st_size
+                                total_size += file_size
+                                added_count += 1
+                        
+                                if progress_callback:
+                                    progress_callback(idx + 1, len(files), file_record.file)
+                    finally:
+                        # Closing its input makes pigz finish
+                        pigz.stdin.close()
+                        returncode = pigz.wait()
                 
-                with tarfile.open(temp_tar, 'w') as tar:
-                    for idx, file_record in enumerate(files):
-                        file_path = Path(file_record.folder) / file_record.file
-                        
-                        if not file_path.exists():
-                            logger.warning(f"File not found (skipping): {file_path}")
-                            continue
-                        
-                        arcname = f"{session_id}/{file_record.file}"
-                        tar.add(file_path, arcname=arcname)
-                        
-                        file_size = file_path.stat().st_size
-                        total_size += file_size
-                        added_count += 1
-                        
-                        if progress_callback:
-                            progress_callback(idx + 1, len(files), file_record.file)
-                
-                # Compress with pigz
-                subprocess.run(
-                    ['pigz', f'-{compression_level}', str(temp_tar)],
-                    check=True
-                )
-                # pigz renames file.tar to file.tar.gz automatically
+                if returncode != 0:
+                    raise RuntimeError(f"pigz failed with exit code {returncode}")
                 
             else:
                 # Standard gzip compression (or no compression)
@@ -751,7 +755,8 @@ class S3BackupManager:
         session_id: str,
         year: int,
         archive_policy: str = 'fast',
-        backup_policy: str = 'deep'
+        backup_policy: str = 'deep',
+        progress_callback=None
     ) -> Tuple[bool, Optional[str], Optional[str]]:
         """Upload archive to S3 with progress bar.
         
@@ -761,6 +766,7 @@ class S3BackupManager:
             year: Year for S3 organization
             archive_policy: Archive lifecycle policy ('fast', 'standard', 'delayed')
             backup_policy: Backup lifecycle policy ('deep', 'flexible')
+            progress_callback: Optional callback(bytes_since_last_call, total_bytes)
         
         Returns:
             (success, s3_key, etag)
@@ -793,6 +799,11 @@ class S3BackupManager:
                 
                 def upload_callback(bytes_amount):
                     pbar.update(bytes_amount)
+                    if progress_callback:
+                        progress_callback(bytes_amount, file_size)
+                
+                if progress_callback:
+                    progress_callback(0, file_size)
                 
                 with open(archive_path, 'rb') as f:
                     self.s3_client.upload_fileobj(
@@ -835,6 +846,22 @@ class S3BackupManager:
         except Exception as e:
             logger.error(f"Upload error: {e}")
             return False, None, None
+
+    def session_file_size(self, session_id: str) -> int:
+        """Total size of all of a session's files, of any frame type."""
+        session_db = self.db_service.db_manager.get_session()
+        try:
+            total = 0
+            for folder, name in session_db.query(FitsFile.folder, FitsFile.file).filter(
+                FitsFile.imaging_session_id == session_id
+            ):
+                try:
+                    total += (Path(folder) / name).stat().st_size
+                except OSError:
+                    pass
+            return total
+        finally:
+            session_db.close()
 
     def calculate_session_size(self, session_id: str) -> int:
         """Calculate total size of all LIGHT files in a session."""
@@ -945,7 +972,8 @@ class S3BackupManager:
         self,
         session_id: str,
         skip_existing: bool = True,
-        cleanup_archive: bool = True
+        cleanup_archive: bool = True,
+        progress=None
     ) -> ArchiveResult:
         """Complete backup workflow for a session: create archive, upload, verify.
         
@@ -953,6 +981,7 @@ class S3BackupManager:
             session_id: Imaging session ID
             skip_existing: Skip if already backed up (checks DB first, then syncs from S3)
             cleanup_archive: Delete local archive after successful upload
+            progress: Optional BackupProgress to report compressing and uploading to
         
         Returns:
             ArchiveResult with operation details
@@ -1090,7 +1119,10 @@ class S3BackupManager:
                 )
             
             # Create archive
-            archive_path = self.create_session_archive(session_id)
+            archive_path = self.create_session_archive(
+                session_id,
+                progress_callback=progress.compressing if progress else None
+            )
             if not archive_path:
                 return ArchiveResult(
                     success=False,
@@ -1115,7 +1147,8 @@ class S3BackupManager:
             success, s3_key, etag = self.upload_archive(
                 archive_path, session_id, year,
                 archive_policy=archive_policy,
-                backup_policy=backup_policy
+                backup_policy=backup_policy,
+                progress_callback=progress.uploading if progress else None
             )
             
             if not success:
