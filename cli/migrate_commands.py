@@ -29,10 +29,8 @@ def register_commands(cli):
 
         RAW FILES:
             Moves validated files from quarantine to library organized by:
-            - Date (YYYY/YYYYMMDD/)
-            - Equipment (telescope/camera/)
-            - Object name
-            - Frame type (Light, Dark, Flat, Bias)
+            - Lights: object/camera/telescope/filter/date
+            - Calibration: CALIBRATION/camera/type/.../date
 
             Only migrates files with validation score ≥95 (auto-migrate category).
             Files with lower scores require manual review.

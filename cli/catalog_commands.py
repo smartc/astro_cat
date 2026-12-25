@@ -39,13 +39,13 @@ def register_commands(cli):
 
         Examples:
             # Catalog raw FITS files from quarantine
-            python main_v2.py catalog raw
+            python main.py catalog raw
 
             # Catalog processed files for specific session
-            python main_v2.py catalog processed --processing-session 20251010_022B0AE9
+            python main.py catalog processed --processing-session 20251010_022B0AE9
 
             # Catalog all processed files
-            python main_v2.py catalog processed --all-sessions
+            python main.py catalog processed --all-sessions
         """
         config_path = ctx.obj['config_path']
         verbose = ctx.obj['verbose']
@@ -62,12 +62,12 @@ def register_commands(cli):
                 click.echo("Note: For processed files, 'scan processed' already catalogs files.")
                 click.echo("Use 'scan processed' instead:")
                 if processing_session:
-                    click.echo(f"  python main_v2.py scan processed --processing-session {processing_session}")
+                    click.echo(f"  python main.py scan processed --processing-session {processing_session}")
                 elif all_sessions:
-                    click.echo("  python main_v2.py scan processed --all-sessions")
+                    click.echo("  python main.py scan processed --all-sessions")
                 else:
-                    click.echo("  python main_v2.py scan processed --processing-session <ID>")
-                    click.echo("  python main_v2.py scan processed --all-sessions")
+                    click.echo("  python main.py scan processed --processing-session <ID>")
+                    click.echo("  python main.py scan processed --all-sessions")
 
         except Exception as e:
             handle_error(e, verbose)
