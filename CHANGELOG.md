@@ -34,6 +34,10 @@ Changes since v1.7.0.
 
 - Adding calibration frames failed with "Files not found: set()" when a file was suggested twice.
 - Removing an object from a processing session left its links in the folder.
+- Uploading raw sessions with `s3_backup.cli upload`, or one at a time from the S3 page, crashed before sending anything.
+- Re-uploading a session failed when saving the backup record.
+- The Restart button on the Configuration page did nothing.
+- Files without site coordinates always used UTC-6 to work out the observing night. They now use the computer's time zone.
 - Calibration dates could show one day early.
 - Pages could appear blank after an update because the browser was using old scripts.
 - Cameras that share a sensor size could be mistaken for each other.

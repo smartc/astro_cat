@@ -552,13 +552,11 @@ python -m s3_backup.cli upload
 
 ## Using main.py
 
-The common operations are also available from the main CLI:
+Processed files (`intermediate` and `final`) are backed up from the main CLI:
 
 ```bash
-python main.py backup raw --not-backed-up
 python main.py backup processed --all-sessions
-python main.py backup database
-python main.py verify raw --all
+python main.py verify processed --processing-session <id>
 ```
 
 ## Troubleshooting

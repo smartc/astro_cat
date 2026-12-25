@@ -45,7 +45,7 @@ def get_timezone_offset_from_coords(latitude: float, longitude: float,
             tz = pytz.timezone(tz_name)
             # Get offset at the specific timestamp (handles DST)
             offset = tz.utcoffset(timestamp)
-            if offset:
+            if offset is not None:
                 return int(offset.total_seconds() / 3600)
     
     except Exception as e:
@@ -90,13 +90,13 @@ def get_timezone_offset(latitude: Optional[float] = None,
     
     # Try system local timezone
     try:
-        local_offset = -time.timezone / 3600
-        if time.daylight:
-            local_offset = -time.altzone / 3600
+        # Use the offset in effect at the timestamp (assumed UTC), so DST is handled
+        moment = timestamp.replace(tzinfo=timezone.utc) if timestamp else datetime.now(timezone.utc)
+        local_offset = int(moment.astimezone().utcoffset().total_seconds() / 3600)
         logger.debug(f"Using system timezone offset: UTC{local_offset:+d}")
-        return int(local_offset)
-    except:
-        pass
+        return local_offset
+    except (OSError, OverflowError, ValueError) as e:
+        logger.debug(f"Could not determine system timezone: {e}")
     
     # Default to Mountain Time
     logger.debug("Using default timezone offset: UTC-6 (Mountain)")

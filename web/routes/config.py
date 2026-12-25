@@ -4,6 +4,7 @@ Configuration management API routes.
 
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -165,6 +166,9 @@ async def restart_server():
         import asyncio
         async def delayed_restart():
             await asyncio.sleep(1)
+            # Stop the secondary services first, or the old ones keep their ports
+            from web.app import shutdown_event
+            await shutdown_event()
             os.execv(python, [python] + sys.argv)
         
         asyncio.create_task(delayed_restart())

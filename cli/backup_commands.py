@@ -98,7 +98,7 @@ def _backup_raw_files(not_backed_up, year, imaging_session, verbose):
     """Backup raw FITS files to S3.
 
     Args:
-        not_backed_up: Only backup files not yet in S3
+        not_backed_up: Only backup files not yet in S3 (the S3 CLI already does this)
         year: Backup files from specific year
         imaging_session: Backup specific imaging session
         verbose: Verbose output flag
@@ -108,12 +108,10 @@ def _backup_raw_files(not_backed_up, year, imaging_session, verbose):
 
     cmd = "python -m s3_backup.cli upload"
 
-    if not_backed_up:
-        cmd += " --not-backed-up"
     if year:
         cmd += f" --year {year}"
     if imaging_session:
-        cmd += f" --imaging-session {imaging_session}"
+        cmd += f" --session-id {imaging_session}"
 
     click.echo(f"  {cmd}")
     click.echo("\nFor more options, see: python -m s3_backup.cli upload --help")

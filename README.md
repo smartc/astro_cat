@@ -167,8 +167,8 @@ Add `--help` to any command for its full options.
 | `stats raw\|processed\|storage\|backups` | Show statistics |
 | `imaging-session info\|notes` | View a session or edit its notes |
 | `processing-session create\|add-files\|info\|update-status\|notes\|open\|archive\|delete` | Manage processing sessions |
-| `backup raw\|processed\|database` | Upload to S3 |
-| `verify raw\|processed` | Check S3 backups |
+| `backup processed` | Upload processed files to S3 |
+| `verify processed` | Check processed-file backups |
 | `config init\|show\|test-db` | Create, view or test the configuration |
 
 Examples:
@@ -199,6 +199,8 @@ python -m s3_backup.cli backup-database
 ```
 
 The web version runs on port 8083 alongside the main interface.
+
+Processed files are uploaded with `python main.py backup processed --all-sessions`.
 
 More detail: [Quick start](s3_backup/QUICK_START.md) · [Full guide](s3_backup/README.md) · [Lifecycle rules](s3_backup/LIFECYCLE_POLICY.md)
 
