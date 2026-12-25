@@ -39,7 +39,7 @@
 
 ## 📋 Requirements
 
-- **Python 3.8+**
+- **Python 3.12+** (3.13 recommended)
 - **Operating System**: Linux, macOS, or Windows
 - **Storage**: Local or network-attached storage for FITS files
 - **Optional**: AWS account for S3 backup features
@@ -58,7 +58,7 @@ cd astro_cat
 ### 2. Create Virtual Environment
 
 ```bash
-python3 -m venv venv
+python3.13 -m venv venv
 
 # Activate on Linux/macOS:
 source venv/bin/activate

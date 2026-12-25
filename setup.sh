@@ -116,7 +116,7 @@ show_welcome() {
     echo "  • Optionally sets up S3 cloud backup"
     echo ""
     echo -e "${YELLOW}Prerequisites:${NC}"
-    echo "  • Python 3.8 or higher"
+    echo "  • Python 3.12 or higher (3.13 recommended)"
     echo "  • ~500MB of free disk space for dependencies"
     echo "  • Space for your FITS file storage (varies by usage)"
     echo ""
@@ -134,15 +134,25 @@ show_welcome() {
 check_python() {
     print_header "Step 1: Checking Python Installation"
 
-    if ! command_exists python3; then
+    # Prefer a versioned interpreter; the distro's python3 may be too old
+    PYTHON_BIN=python3
+    local candidate
+    for candidate in python3.13 python3.12; do
+        if command_exists "$candidate"; then
+            PYTHON_BIN=$candidate
+            break
+        fi
+    done
+
+    if ! command_exists "$PYTHON_BIN"; then
         print_error "Python 3 is not installed"
-        print_info "Please install Python 3.8 or higher and run this script again"
+        print_info "Please install Python 3.12 or higher and run this script again"
         print_info "Download from: https://www.python.org/downloads/"
         exit 1
     fi
 
     local python_version
-    python_version=$(python3 --version | cut -d' ' -f2)
+    python_version=$("$PYTHON_BIN" --version | cut -d' ' -f2)
     local major_version
     major_version=$(echo "$python_version" | cut -d'.' -f1)
     local minor_version
@@ -150,8 +160,8 @@ check_python() {
 
     print_success "Found Python $python_version"
 
-    if [[ $major_version -lt 3 ]] || [[ $major_version -eq 3 && $minor_version -lt 8 ]]; then
-        print_error "Python 3.8 or higher is required"
+    if [[ $major_version -lt 3 ]] || [[ $major_version -eq 3 && $minor_version -lt 12 ]]; then
+        print_error "Python 3.12 or higher is required"
         print_error "Current version: $python_version"
         exit 1
     fi
@@ -180,13 +190,13 @@ setup_virtual_environment() {
     fi
 
     print_info "Creating virtual environment..."
-    if python3 -m venv venv 2>/dev/null; then
+    if "$PYTHON_BIN" -m venv venv 2>/dev/null; then
         print_success "Virtual environment created"
     else
         print_warning "Standard venv creation failed (ensurepip not available)"
         print_info "Trying alternative method (creating venv without pip)..."
 
-        if python3 -m venv --without-pip venv; then
+        if "$PYTHON_BIN" -m venv --without-pip venv; then
             print_success "Virtual environment created (without pip)"
 
             # Install pip manually
