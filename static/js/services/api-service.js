@@ -36,6 +36,8 @@ const ApiService = {
             axios.delete(`/api/processing-sessions/${sessionId}?remove_files=${removeFiles}`),
         getCalibrationMatches: (sessionId) => 
             axios.get(`/api/processing-sessions/${sessionId}/calibration-matches`),
+        groupFlats: (sessionId, dryRun = false) =>
+            axios.post(`/api/processing-sessions/${sessionId}/group-flats?dry_run=${dryRun}`),
         removeObject: (sessionId, objectName) =>
             axios.delete(`/api/processing-sessions/${sessionId}/objects/${encodeURIComponent(objectName)}`),
     },

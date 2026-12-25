@@ -134,6 +134,7 @@ The library organizes files under `image_dir` as:
 - Light frames: `{object}/{camera}/{telescope}/{filter}/{date}/`
 - Calibration: `CALIBRATION/{camera}/{type}/{filter_or_exposure}/{date}/`
 - Processing outputs: `processing/{session_id}/{calibration,intermediate,final}/`
+- Processing session inputs (links): `raw/FLATSET_{flat date}/{lights,flats}/` and `raw/calibration/{darks,bias}/`. WBPP reads `FLATSET` from the path as a grouping keyword (see `flat_grouping.py`). Sessions made before this use `raw/lights` and `raw/calibration/flats` until converted with "Group by Flats".
 
 ## Database Migrations
 

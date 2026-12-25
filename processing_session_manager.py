@@ -13,6 +13,7 @@ from collections import defaultdict
 import click
 from sqlalchemy.orm import Session
 
+import flat_grouping
 from models import DatabaseService, FitsFile, ProcessingSession, ProcessingSessionFile
 from config import Config
 
@@ -194,7 +195,7 @@ class ProcessingSessionManager:
             # Only stage files if we have any
             if files:
                 # Stage files and create symbolic links
-                staged_files = self._stage_files(session_folder, files, session_id)
+                staged_files = self._stage_files(session_folder, files, session_id, grouped=True)
                 
                 # Create processing session file records
                 for staged_file in staged_files:
@@ -219,6 +220,7 @@ class ProcessingSessionManager:
             
             if files:
                 logger.info(f"Created processing session {session_id} with {len(files)} files")
+                self._regroup_after_change(session_id)
             else:
                 logger.info(f"Created empty processing session {session_id}")
             
@@ -284,8 +286,9 @@ class ProcessingSessionManager:
                 all_objects = existing_objects + new_objects
                 ps.objects = json.dumps(all_objects)
             
-            # Stage new files
-            staged_files = self._stage_files(session_folder, files, session_id)
+            # Stage new files, keeping the layout the session already uses
+            grouped = self.is_flat_grouped(session, ps)
+            staged_files = self._stage_files(session_folder, files, session_id, grouped)
             
             # Create processing session file records
             for staged_file in staged_files:
@@ -309,6 +312,8 @@ class ProcessingSessionManager:
             self._update_session_info_file(session_folder, ps)
             
             logger.info(f"Added {len(files)} files to processing session {session_id}")
+            if grouped:
+                self._regroup_after_change(session_id)
             return True
             
         except Exception as e:
@@ -318,6 +323,78 @@ class ProcessingSessionManager:
         finally:
             session.close()
     
+    def _flat_group_rows(self, session, session_id: str) -> List[Tuple[ProcessingSessionFile, FitsFile]]:
+        """The session's lights and flats, with their catalog records."""
+        return session.query(ProcessingSessionFile, FitsFile).join(
+            FitsFile, FitsFile.id == ProcessingSessionFile.fits_file_id
+        ).filter(
+            ProcessingSessionFile.processing_session_id == session_id,
+            ProcessingSessionFile.subfolder.in_(['lights', 'flats'])
+        ).order_by(ProcessingSessionFile.id).all()
+
+    def is_flat_grouped(self, session, ps: ProcessingSession) -> bool:
+        """Whether a session's lights and flats are staged in FLATSET folders."""
+        paths = session.query(ProcessingSessionFile.staged_path).filter(
+            ProcessingSessionFile.processing_session_id == ps.id,
+            ProcessingSessionFile.subfolder.in_(['lights', 'flats'])
+        ).all()
+        return flat_grouping.uses_grouping(Path(ps.folder_path), [p for (p,) in paths])
+
+    def group_flats(self, session_id: str, dry_run: bool = False) -> Optional[Dict]:
+        """
+        Stage each light alongside its flats in raw/FLATSET_<date> folders.
+
+        Works on either layout, so it both converts older sessions and re-sorts
+        grouped ones after their files change. Returns None if there is no such
+        session, otherwise the groups and the number of files moved.
+        """
+        session = self.db_service.db_manager.get_session()
+        moves = []
+        try:
+            ps = session.query(ProcessingSession).filter(ProcessingSession.id == session_id).first()
+            if not ps:
+                return None
+
+            folder = Path(ps.folder_path)
+            rows = self._flat_group_rows(session, session_id)
+            assignment, groups = flat_grouping.plan_groups(rows)
+            untracked = flat_grouping.untracked_files(folder, [p.staged_path for p, _ in rows])
+
+            if not dry_run:
+                moves = flat_grouping.move_files(folder, rows, assignment)
+                try:
+                    session.commit()
+                except Exception:
+                    flat_grouping.undo_moves(moves)
+                    raise
+                flat_grouping.remove_empty_folders(folder)
+                self._update_session_info_file(folder, ps)
+                logger.info(f"Grouped flats for {session_id}: {len(groups)} groups, {len(moves)} files moved")
+
+            return {'groups': groups, 'moved': len(moves), 'untracked': len(untracked)}
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    def _regroup_after_change(self, session_id: str) -> None:
+        """Re-sort a grouped session; the files are already saved, so only log failures."""
+        try:
+            self.group_flats(session_id)
+        except Exception as e:
+            logger.error(f"Could not group flats for {session_id}: {e}", exc_info=True)
+
+    def _raw_tree(self, session_id: str) -> str:
+        """Folder diagram for the session notes."""
+        session = self.db_service.db_manager.get_session()
+        try:
+            ps = session.query(ProcessingSession).filter(ProcessingSession.id == session_id).first()
+            grouped = ps is None or self.is_flat_grouped(session, ps)  # new sessions are grouped
+        finally:
+            session.close()
+        return flat_grouping.GROUPED_TREE if grouped else flat_grouping.UNGROUPED_TREE
+
     def find_matching_calibration(self, session_id: str) -> Dict[str, List]:
         """Find matching calibration files for combinations not already covered in the session."""
         session = self.db_service.db_manager.get_session()
@@ -700,9 +777,7 @@ class ProcessingSessionManager:
     def _create_folder_structure(self, session_folder: Path):
         """Create the processing session folder structure."""
         folders = [
-            session_folder / "raw" / "lights",
             session_folder / "raw" / "calibration" / "darks",
-            session_folder / "raw" / "calibration" / "flats", 
             session_folder / "raw" / "calibration" / "bias",
             session_folder / "intermediate",
             session_folder / "final",
@@ -742,9 +817,16 @@ class ProcessingSessionManager:
         return staged_filename
     
     def _stage_files(self, session_folder: Path, files: List[FitsFile], 
-                    session_id: str) -> List[Dict]:
-        """Create symbolic links for files in the processing session."""
+                    session_id: str, grouped: bool = False) -> List[Dict]:
+        """Create symbolic links for files in the processing session.
+
+        In the grouped layout, lights and flats start in the unmatched folder and
+        group_flats() then moves them to the right one.
+        """
         staged_files = []
+        raw = session_folder / "raw"
+        lights_folder = raw / flat_grouping.UNMATCHED / "lights" if grouped else raw / "lights"
+        flats_folder = raw / flat_grouping.UNMATCHED / "flats" if grouped else raw / "calibration" / "flats"
         
         for file_obj in files:
             original_path = Path(file_obj.folder) / file_obj.file
@@ -758,21 +840,22 @@ class ProcessingSessionManager:
             frame_type = (file_obj.frame_type or 'UNKNOWN').upper()
             if frame_type == 'LIGHT':
                 subfolder_name = 'lights'
-                subfolder_path = session_folder / "raw" / "lights"
+                subfolder_path = lights_folder
             elif frame_type in ['DARK', 'FLAT', 'BIAS']:
                 if frame_type == 'BIAS':
                     subfolder_name = 'bias'
                 else:
                     subfolder_name = frame_type.lower() + 's'
-                subfolder_path = session_folder / "raw" / "calibration" / subfolder_name
+                subfolder_path = flats_folder if frame_type == 'FLAT' else raw / "calibration" / subfolder_name
             else:
                 # Unknown frame types go in lights folder with a warning
                 logger.warning(f"Unknown frame type {frame_type} for file {file_obj.file}, placing in lights")
                 subfolder_name = 'lights'
-                subfolder_path = session_folder / "raw" / "lights"
+                subfolder_path = lights_folder
             
             # Generate staged filename using capture session ID
             staged_filename = self._generate_staged_filename(file_obj, file_obj.file)
+            subfolder_path.mkdir(parents=True, exist_ok=True)
             staged_path = subfolder_path / staged_filename
             
             # Handle filename collisions
@@ -842,6 +925,8 @@ class ProcessingSessionManager:
         # NEW: Build calibration frames table
         calibration_table = self._build_calibration_table(session_id, files)
         
+        raw_tree = self._raw_tree(session_id)
+        
         content = f"""# Processing Session: {name}
 
 **Session ID:** `{session_id}`  
@@ -881,11 +966,7 @@ class ProcessingSessionManager:
 ```
 {session_id}/
 ├── raw/
-│   ├── lights/           # Light frames (symbolic links)
-│   └── calibration/      # Calibration frames (symbolic links)
-│       ├── darks/
-│       ├── flats/
-│       └── bias/
+{raw_tree}
 ├── intermediate/         # Intermediate processing files
 └── final/               # Final processed images
     ├── drafts/          # Draft versions
@@ -1084,14 +1165,14 @@ _No processing steps completed yet_
             objects_str = ', '.join(objects) if objects else 'No objects specified'
 
             # Default values for sections (to avoid backslash issues in f-strings)
+            raw_tree = self._raw_tree(ps.id)
+            if raw_tree == flat_grouping.GROUPED_TREE and 'Folder Structure' in preserved_sections:
+                preserved_sections['Folder Structure'] = preserved_sections['Folder Structure'].replace(
+                    flat_grouping.UNGROUPED_TREE, raw_tree)
             default_folder_structure = f'''```
 {ps.id}/
 ├── raw/
-│   ├── lights/           # Light frames (symbolic links)
-│   └── calibration/      # Calibration frames (symbolic links)
-│       ├── darks/
-│       ├── flats/
-│       └── bias/
+{raw_tree}
 ├── intermediate/         # Intermediate processing files
 └── final/               # Final processed images
     ├── drafts/          # Draft versions

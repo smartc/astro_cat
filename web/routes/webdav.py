@@ -61,9 +61,7 @@ async def get_session_webdav_info(session_id: str, request: Request):
                 "webdav_root": f"{base_url}/{session_path}",
                 "folders": {
                     "raw": f"{base_url}/{session_path}/raw",
-                    "lights": f"{base_url}/{session_path}/raw/lights",
                     "darks": f"{base_url}/{session_path}/raw/calibration/darks",
-                    "flats": f"{base_url}/{session_path}/raw/calibration/flats",
                     "bias": f"{base_url}/{session_path}/raw/calibration/bias",
                     "intermediate": f"{base_url}/{session_path}/intermediate",
                     "final": f"{base_url}/{session_path}/final"
@@ -92,9 +90,7 @@ async def get_session_webdav_info(session_id: str, request: Request):
                 "webdav_root": f"{base_url}/{session_path}",
                 "folders": {
                     "raw": f"{base_url}/{session_path}/raw",
-                    "lights": f"{base_url}/{session_path}/raw/lights",
                     "darks": f"{base_url}/{session_path}/raw/calibration/darks",
-                    "flats": f"{base_url}/{session_path}/raw/calibration/flats",
                     "bias": f"{base_url}/{session_path}/raw/calibration/bias",
                     "intermediate": f"{base_url}/{session_path}/intermediate",
                     "final": f"{base_url}/{session_path}/final"
