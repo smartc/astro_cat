@@ -13,6 +13,7 @@ Changes from Phase 2:
 """
 
 import logging
+import os
 import warnings
 from datetime import datetime
 from typing import Optional, List, Dict, Tuple
@@ -549,12 +550,32 @@ class DatabaseManager:
                 cursor.execute("PRAGMA foreign_keys=ON")
                 cursor.close()
 
+            # Create a new database for this user only, as it holds password hashes
+            path = self.engine.url.database
+            if path and path != ':memory:' and not os.path.exists(path) and os.path.isdir(os.path.dirname(path) or '.'):
+                os.close(os.open(path, os.O_CREAT | os.O_RDONLY, 0o600))
+
         self.SessionLocal = sessionmaker(bind=self.engine)
 
     def create_tables(self):
         """Create all tables and add any columns missing from existing tables."""
         Base.metadata.create_all(bind=self.engine)
         self._add_missing_columns()
+
+    def files_open_to_others(self) -> List[str]:
+        """Database files that other users of this computer can read or change."""
+        path = self.engine.url.database
+        if os.name != 'posix' or not path or path == ':memory:':
+            return []
+        open_files = []
+        # SQLite keeps recent changes in the other two
+        for name in (path, f'{path}-wal', f'{path}-shm'):
+            try:
+                if os.stat(name).st_mode & 0o077:
+                    open_files.append(name)
+            except FileNotFoundError:
+                pass
+        return open_files
 
     def _add_missing_columns(self):
         """Add columns present in the model but absent from the database.

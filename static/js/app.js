@@ -36,6 +36,7 @@ createApp({
             menuOpen: false,
             loading: false,
             errorMessage: '',
+            warnings: [],
             appVersion: 'loading...',
             
             // Tab navigation
@@ -370,6 +371,9 @@ createApp({
                 this.activeFilter = null;
             }
         });
+
+        axios.get('/api/warnings').then(response => { this.warnings = response.data; })
+            .catch(error => console.error('Error loading warnings:', error));
 
         await this.loadFilterOptions();
         await this.loadStats();

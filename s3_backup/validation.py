@@ -300,11 +300,14 @@ class BackupValidator:
         copy = self.backup_manager.temp_dir / f"validate_{datetime.now():%Y%m%d_%H%M%S_%f}.db"
         copy.parent.mkdir(parents=True, exist_ok=True)
         try:
-            self.backup_manager.s3_client.download_file(
-                self.backup_manager.s3_config.bucket, newest["s3_key"], str(copy),
-                ExtraArgs={"VersionId": newest["version_id"]},
-                Callback=lambda _: self.progress.check_stopped(),
-            )
+            # Only for this user, as it holds password hashes
+            copy.touch(mode=0o600)
+            with open(copy, "wb") as f:
+                self.backup_manager.s3_client.download_fileobj(
+                    self.backup_manager.s3_config.bucket, newest["s3_key"], f,
+                    ExtraArgs={"VersionId": newest["version_id"]},
+                    Callback=lambda _: self.progress.check_stopped(),
+                )
             live_path = Path(self.config.paths.database_path).resolve().as_uri()
             with closing(sqlite3.connect(copy)) as backup, \
                     closing(sqlite3.connect(f"{live_path}?mode=ro", uri=True, timeout=30)) as live:

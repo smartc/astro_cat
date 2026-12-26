@@ -1264,6 +1264,8 @@ class S3BackupManager:
         self.temp_dir.mkdir(parents=True, exist_ok=True)
         snapshot = self.temp_dir / f"database_{datetime.now():%Y%m%d_%H%M%S_%f}.db"
         try:
+            # Only for this user, as it holds password hashes
+            snapshot.touch(mode=0o600)
             with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=30)) as source, \
                     closing(sqlite3.connect(snapshot)) as copy:
                 source.backup(copy)
@@ -1518,6 +1520,8 @@ class S3BackupManager:
                 download_kwargs['ExtraArgs'] = {'VersionId': version_id}
             
             self.s3_client.download_file(**download_kwargs)
+            # Only for this user, as it holds password hashes
+            output_path.chmod(0o600)
             
             logger.info(f"✅ Database restored to {output_path}")
             

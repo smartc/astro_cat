@@ -4,6 +4,7 @@ Dashboard and static page routes.
 
 import logging
 import re
+import shlex
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -48,6 +49,20 @@ async def dashboard():
     if not dashboard_file.exists():
         raise HTTPException(status_code=404, detail="Dashboard file not found")
     return render_page("dashboard.html")
+
+
+@router.get("/api/warnings")
+def get_warnings():
+    """Problems with the setup, to show at the top of the page."""
+    warnings = []
+    files = sys.modules['web.app'].db_manager.files_open_to_others()
+    if files:
+        warnings.append({
+            "text": "Other users of the AstroCat server can open the database, which holds your password hash. "
+                    "To limit it to your own user, run this on the server:",
+            "command": "chmod 600 " + " ".join(shlex.quote(name) for name in files),
+        })
+    return warnings
 
 
 @router.get("/health")
