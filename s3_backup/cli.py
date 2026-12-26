@@ -1895,9 +1895,11 @@ def restore_list(ctx, search, kind):
 @kind_option
 @click.option('--tier', type=click.Choice(['Bulk', 'Standard']), default='Bulk', show_default=True,
               help='Bulk is cheaper, Standard is faster')
+@click.option('--download/--no-download', 'auto_download', default=True, show_default=True,
+              help='Download when ready, if the web app is running')
 @click.option('--yes', is_flag=True, help="Don't ask for confirmation")
 @click.pass_context
-def restore_thaw(ctx, search, kind, tier, yes):
+def restore_thaw(ctx, search, kind, tier, auto_download, yes):
     """Ask AWS to thaw backups. This costs money."""
     def action(manager):
         items = [
@@ -1914,7 +1916,7 @@ def restore_thaw(ctx, search, kind, tier, yes):
         click.echo(f"Downloading: free for the first 100 GB a month, or up to ${estimate['max_download_cost']:.2f}")
         if not yes and not click.confirm("Request the thaw?"):
             return
-        result = manager.request(items, tier)
+        result = manager.request(items, tier, auto_download)
         click.echo(f"✓ Requested {result['requested']}")
         for error in result['errors']:
             click.echo(f"✗ {error}")

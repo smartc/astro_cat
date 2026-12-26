@@ -2,6 +2,7 @@
 FastAPI application initialization for FITS Cataloger.
 """
 
+import asyncio
 import logging
 import os
 import subprocess
@@ -140,6 +141,19 @@ def start_s3_backup_web(port: int = 8083):
         logger.warning(f"Could not start S3 backup interface: {e}")
         
 
+async def keep_s3_backup_web_running():
+    """Start the S3 backup interface again if it stops.
+
+    It exits if AWS can't be reached when it starts, for example because the
+    network isn't up yet after a reboot.
+    """
+    while True:
+        await asyncio.sleep(60)
+        if s3_backup_process and s3_backup_process.poll() is not None:
+            logger.warning("The S3 backup interface stopped. Starting it again")
+            start_s3_backup_web(port=get_service_ports()['s3_backup'])
+
+
 def restart_s3_backup_web():
     """Restart S3 backup web interface."""
     global s3_backup_process
@@ -244,8 +258,9 @@ async def startup_event():
 
         # Start S3 backup interface
         start_s3_backup_web(port=ports['s3_backup'])
+        # Kept in a variable, or it could be garbage collected
+        app.state.s3_backup_watcher = asyncio.create_task(keep_s3_backup_web_running())
 
-        
         logger.info("=" * 60)
         logger.info("Web interface ready!")
         logger.info("Open your browser to: http://localhost:8000")
@@ -277,6 +292,8 @@ async def shutdown_event():
             logger.warning(f"Error stopping sqlite_web: {e}")
 
     # Stop S3 backup interface
+    if hasattr(app.state, "s3_backup_watcher"):
+        app.state.s3_backup_watcher.cancel()
     if s3_backup_process:
         try:
             s3_backup_process.terminate()

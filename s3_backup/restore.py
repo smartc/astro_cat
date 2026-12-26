@@ -19,7 +19,7 @@ import shutil
 import tarfile
 import threading
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Dict, List, Optional
 
@@ -46,6 +46,8 @@ MAX_WAIT_HOURS = {
 PART_SIZES_MB = (8, 5, 10, 15, 16, 25, 32, 50, 64, 100, 128, 256, 512)
 STATE_FILE = ".restore.json"
 PARTIAL_DIR = ".partial"
+# Downloads that turn out damaged before giving up on downloading automatically
+MAX_DAMAGED_DOWNLOADS = 3
 COPY_NAME = re.compile(r"(.+)__copy\d+(\.[^.]+)")
 
 _state_lock = threading.Lock()
@@ -177,6 +179,8 @@ class RestoreManager:
             item["max_wait_hours"] = MAX_WAIT_HOURS.get(
                 (item["storage_class"], requested["tier"])
             ) if requested else None
+            item["auto_download"] = bool(requested and requested.get("auto", True))
+            item["auto_error"] = requested.get("error") if requested else None
             path = self.folder / item["local"]
             item["downloaded_to"] = str(path) if (
                 downloaded and downloaded["etag"] == item["etag"] and path.exists()
@@ -227,8 +231,11 @@ class RestoreManager:
             "max_download_cost": gb(items) * rates["DOWNLOAD"],
         }
 
-    def request(self, items: List[dict], tier: str = "Bulk") -> dict:
-        """Ask AWS to thaw the items that need it."""
+    def request(self, items: List[dict], tier: str = "Bulk", auto_download: bool = True) -> dict:
+        """Ask AWS to thaw the items that need it.
+
+        With `auto_download`, the web app downloads them when they are ready.
+        """
         if tier not in TIERS:
             raise ValueError(f"Tier must be one of: {', '.join(TIERS)}")
         result = {"requested": 0, "errors": []}
@@ -253,8 +260,61 @@ class RestoreManager:
                     result["errors"].append(f"{item['name']}: {e.response['Error'].get('Message', code)}")
                     continue
             result["requested"] += 1
-            self._save_state("requested", item["id"], {"at": datetime.now(timezone.utc).isoformat(), "tier": tier})
+            self._save_state("requested", item["id"], {
+                "at": datetime.now(timezone.utc).isoformat(), "tier": tier, "auto": auto_download
+            })
         return result
+
+    # ---- Downloading when ready ----
+
+    def set_auto_download(self, items: List[dict], auto_download: bool):
+        """Choose whether requested items are downloaded when they are ready."""
+        for item in items:
+            self._update_request(item["id"], auto=auto_download, error=None, damaged=0)
+
+    def has_pending(self) -> bool:
+        """Whether anything waits to be downloaded automatically. Doesn't contact S3."""
+        return any(r.get("auto", True) for r in self._load_state()["requested"].values())
+
+    def due(self) -> List[dict]:
+        """Items to download automatically now. Gives up on those that can't be anymore."""
+        items = {item["id"]: item for item in self.items()}
+        due = []
+        for item_id, request in self._load_state()["requested"].items():
+            if not request.get("auto", True):
+                continue
+            item = items.get(item_id)
+            if item is None:
+                logger.warning(f"No longer in S3, so not downloading it: {item_id}")
+                self._update_request(item_id, auto=False)
+            elif item["downloaded_to"]:
+                self._update_request(item_id, auto=False, error=None)
+            elif item["status"] == "ready":
+                due.append(item)
+            elif item["status"] == "frozen":
+                # Thawed copies last self.days, so before that it can't have expired
+                age = datetime.now(timezone.utc) - datetime.fromisoformat(request["at"])
+                if age > timedelta(days=self.days):
+                    logger.warning(f"The thawed copy expired before it was downloaded: {item_id}")
+                    self._update_request(
+                        item_id, auto=False, error="The thawed copy expired before it was downloaded"
+                    )
+        return due
+
+    def _update_request(self, item_id: str, **changes):
+        request = self._load_state()["requested"].get(item_id)
+        if request:
+            self._save_state("requested", item_id, {**request, **changes})
+
+    def _download_failed(self, item: dict, error: Exception):
+        """Keep the error to show, and stop retrying if the backup itself seems damaged."""
+        request = self._load_state()["requested"].get(item["id"])
+        if not request:
+            return
+        # Other problems, such as no network or a full disk, can go away
+        damaged = request.get("damaged", 0) + isinstance(error, ValueError)
+        auto = request.get("auto", True) and damaged < MAX_DAMAGED_DOWNLOADS
+        self._update_request(item["id"], error=str(error), damaged=damaged, auto=auto)
 
     # ---- Downloading ----
 
@@ -270,6 +330,7 @@ class RestoreManager:
             try:
                 self._download_one(item, progress)
                 stats["downloaded"] += 1
+                self._update_request(item["id"], auto=False, error=None)
             except Exception as e:
                 if progress.stopping:
                     logger.info(f"Stopped while downloading {item['key']}")
@@ -278,6 +339,11 @@ class RestoreManager:
                 stats["failed"] += 1
                 stats["errors"].append(f"{item['name']}: {e}")
                 progress.failed(item["name"], str(e))
+                self._download_failed(item, e)
+        if progress.stopping:
+            # Or they would start again within the hour
+            for item in items:
+                self._update_request(item["id"], auto=False)
         return stats
 
     def _download_one(self, item: dict, progress: BackupProgress):

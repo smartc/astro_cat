@@ -125,6 +125,32 @@ async def update_storage_cache():
             await asyncio.sleep(3600)  # Retry in 1 hour on error
 
 
+async def download_thawed_backups():
+    """Download requested restores once they have thawed.
+
+    What to wait for is kept in the restore folder, so this carries on after a
+    restart. S3 is only contacted while something is pending.
+    """
+    manager = None
+    next_check = datetime.now()
+    while True:
+        try:
+            manager = manager or _restore_manager()
+            busy = any(task["status"] == "running" for task in backup_tasks.values())
+            if not busy and datetime.now() >= next_check and await asyncio.to_thread(manager.has_pending):
+                items = await asyncio.to_thread(manager.due)
+                logger.info(f"Checked requested restores: {len(items)} ready to download")
+                started = not items or (await _start_restore_task(
+                    lambda progress: {"action": "download", **manager.download(items, progress)}
+                )).success
+                if started:
+                    next_check = datetime.now() + RESTORE_CHECK_INTERVAL
+        except Exception as e:
+            logger.error(f"Could not check requested restores: {e}")
+            next_check = datetime.now() + timedelta(minutes=5)
+        await asyncio.sleep(60)
+
+
 async def _get_storage_categories_internal(session_db):
     """Internal function with all the logic from get_storage_categories."""
     from sqlalchemy import func
@@ -647,6 +673,10 @@ async def startup_event():
         # Start background cache update task
         asyncio.create_task(update_storage_cache())
 
+        if s3_config.enabled:
+            # Kept in a variable, or it could be garbage collected
+            app.state.thaw_watcher = asyncio.create_task(download_thawed_backups())
+
         logger.info("S3 Backup web app initialized successfully")
 
     except Exception as e:
@@ -939,6 +969,7 @@ class RestoreRequest(BaseModel):
     """Backups to restore, by the IDs from /api/restore."""
     ids: List[str]
     tier: str = "Bulk"
+    auto_download: bool = True
     dry_run: bool = False
 
 
@@ -959,6 +990,8 @@ backup_tasks_by_session = {}
 
 VALIDATION = "Backup Validation"
 RESTORE = "Restore"
+# How often to check whether requested restores can be downloaded
+RESTORE_CHECK_INTERVAL = timedelta(hours=1)
 
 # Latest validation report
 last_validation: Optional[dict] = None
@@ -1804,16 +1837,26 @@ def request_restore(request: RestoreRequest):
     """Ask AWS to thaw backups. This costs money."""
     manager = _restore_manager()
     try:
-        return manager.request(_select_for_restore(manager, request.ids), request.tier)
+        return manager.request(
+            _select_for_restore(manager, request.ids), request.tier, request.auto_download
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/restore/auto-download")
+def set_restore_auto_download(request: RestoreRequest):
+    """Choose whether requested backups are downloaded when they are ready."""
+    manager = _restore_manager()
+    manager.set_auto_download(_select_for_restore(manager, request.ids), request.auto_download)
+    return {"success": True}
 
 
 async def _start_restore_task(run) -> BackupResponse:
     if any(task["status"] == "running" for task in backup_tasks.values()):
         return BackupResponse(success=False, message="Wait for the running backup, validation or restore to finish")
     progress = BackupProgress("items", downloading=True)
-    task_id = f"restore_{asyncio.current_task().get_name()}"
+    task_id = f"restore_{datetime.now():%Y%m%d_%H%M%S_%f}"
     asyncio.create_task(
         run_backup_task(task_id, task_id, lambda: run(progress), category=RESTORE, progress=progress)
     )

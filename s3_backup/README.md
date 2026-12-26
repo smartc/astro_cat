@@ -690,7 +690,7 @@ Use **Restore** on the S3 page, or `python -m s3_backup.cli restore`. Your AWS u
 
 1. **Find** what you need by session ID, object, camera or date.
 2. **Thaw** it, if it is in Glacier or Deep Archive. You see the cost first. From Deep Archive, Bulk takes up to 48 hours and Standard up to 12. Thawed copies stay available for 7 days (`default_days` in `s3_config.json`).
-3. **Download** it when it is ready. Files are checked for damage and unpacked into `restore_folder`.
+3. **Download** it. With **Download when ready** (the default), astro_cat checks every hour and downloads it for you, also after a restart. If the network is down or the disk is full, it keeps trying. Files are checked for damage and unpacked into `restore_folder`.
 4. **Put back** (optional) copies files that are missing from your library to where the catalog has them.
 
 ```bash

@@ -4,7 +4,7 @@
 
 ### Added
 
-- **Restore backups from S3**, on the S3 page or with `python -m s3_backup.cli restore`. Find a backup, see the cost and request it from Deep Archive, download it, browse its files, and put missing files back in the library without overwriting anything. Your AWS user needs the `s3:RestoreObject` permission.
+- **Restore backups from S3**, on the S3 page or with `python -m s3_backup.cli restore`. Find a backup, see the cost and request it from Deep Archive, have it downloaded when it is ready, browse its files, and put missing files back in the library without overwriting anything. Your AWS user needs the `s3:RestoreObject` permission.
 - **Stop button for S3 backups.** What is already uploaded is kept, the upload in progress is discarded, and the next backup picks up the rest.
 - **Validate Backups** on the S3 page compares S3, your local files and the database. It finds missing backups, files in S3 without a record, notes and raw sessions that changed since they were backed up, missing FITS files, and an outdated or damaged database backup. Changed raw sessions can be backed up again or ignored from the results. Tick **Save log** to keep a copy of the results in `Validation_Logs`, next to the image library.
 - **Database backup status** on the S3 page, showing when the database was last backed up and whether sessions have been uploaded since.
@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- The S3 page stayed unavailable if AWS could not be reached when astro_cat started, for example right after a reboot. It now starts again by itself.
 - The cost of processed files on the S3 page was several times too high, because it used the price of Standard storage.
 - `estimate-costs` failed unless you gave it a size.
 - PixInsight projects inside other folders are now cataloged and backed up whole. Before, only the small `.xosm` file was backed up, without its `.data` folder.
