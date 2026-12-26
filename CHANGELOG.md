@@ -10,8 +10,8 @@
 
 ### Added
 
-- **Login.** The web interface now needs a username and password, including the database browser, WebDAV and S3 pages. Log out from the menu, and change your password on the Configuration page. If you forget it, run `python main.py user reset-password`.
-- **Passkeys.** Log in with your fingerprint, face, PIN or security key. AstroCat offers to add one when you create your login. Add and remove passkeys later on the Configuration page, or with `python main.py user list-passkeys` and `remove-passkeys`. They need HTTPS.
+- **Login.** The web interface now needs a username and password, including the database browser, WebDAV and S3 pages. The user icon at the top of each page has your account settings and "Log out". If you forget it, run `python main.py user reset-password`.
+- **Passkeys.** Log in with your fingerprint, face, PIN or security key. AstroCat offers to add one when you create your login. Add and remove passkeys later on the Account page, or with `python main.py user list-passkeys` and `remove-passkeys`. They need HTTPS.
 
 ### Security
 
@@ -29,6 +29,7 @@
 - Automatic import now follows the "ignore files newer than" setting, and leaves those files out completely until they are old enough.
 - If a file can't be moved into the library, it stays in quarantine unchanged.
 - Bad or duplicate files with the same name no longer replace each other in the `Bad` and `Duplicates` folders.
+- The main menu closes when you click outside it or press Escape.
 - Ctrl+C now works at once when a command is waiting for an answer. Before, it did nothing until you pressed Enter.
 - A newly installed service waits for its data drives. To add this to an existing service, run `sudo ./install_service.sh` again, then `sudo systemctl restart astro_cat`.
 - Orange text and backgrounds, such as the Quarantine count on the dashboard, were missing their color.

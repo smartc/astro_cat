@@ -18,6 +18,7 @@ createApp({
         'operations-tab': OperationsTab,
         'equipment-tab': EquipmentTab,
         'configuration-tab': ConfigurationTab,
+        'account-tab': AccountTab,
         'imaging-session-detail-modal': ImagingSessionDetailModal,
         'calibration-modal': CalibrationModalComponent,
         'processing-session-details-modal': ProcessingSessionDetailsModal,
@@ -38,7 +39,7 @@ createApp({
             appVersion: 'loading...',
             
             // Tab navigation
-            tabs: ['dashboard', 'files', 'imaging-sessions', 'processing-sessions', 'operations', 'equipment', 'configuration'],
+            tabs: ['dashboard', 'files', 'imaging-sessions', 'processing-sessions', 'operations', 'equipment', 'configuration', 'account'],
             keyboardHandler: null,
             popstateHandler: null,
             

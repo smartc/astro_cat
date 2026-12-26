@@ -19,24 +19,7 @@ const ConfigurationTab = {
             // Monitoring state
             monitoringEnabled: false,
             monitoringStatus: null,
-            statusPolling: null,
-            // Login
-            username: '',
-            minPasswordLength: null,
-            password: { current: '', new: '', repeat: '' },
-            passwordFields: [
-                { name: 'current', label: 'Current password' },
-                { name: 'new', label: 'New password' },
-                { name: 'repeat', label: 'Repeat new password' }
-            ],
-            passwordMessage: '',
-            passwordFailed: false,
-            changingPassword: false,
-            passkeys: [],
-            passkeysSupported: Passkeys.supported(),
-            passkeyName: '',
-            passkeyMessage: '',
-            addingPasskey: false
+            statusPolling: null
         };
     },
     
@@ -335,49 +318,6 @@ const ConfigurationTab = {
                     </p>
                 </div>
             </div>
-
-            <!-- Login Section -->
-            <form class="bg-white rounded-lg shadow p-6" @submit.prevent="changePassword">
-                <h2 class="text-2xl font-bold mb-2">Login</h2>
-                <p class="text-sm text-gray-600 mb-4">Logged in as <strong>{{ username }}</strong>. A new password needs at least {{ minPasswordLength }} characters, and logs you out everywhere else.</p>
-                <input type="text" :value="username" autocomplete="username" hidden>
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div v-for="field in passwordFields" :key="field.name">
-                        <label :for="'password-' + field.name" class="block text-sm font-medium text-gray-700 mb-1">{{ field.label }}</label>
-                        <input
-                            :id="'password-' + field.name"
-                            v-model="password[field.name]"
-                            type="password"
-                            required
-                            :autocomplete="field.name === 'current' ? 'current-password' : 'new-password'"
-                            class="w-full px-3 py-2 border border-gray-300 rounded">
-                    </div>
-                </div>
-                <div class="mt-4 flex items-center">
-                    <button type="submit" :disabled="changingPassword" class="px-4 py-2 rounded font-medium bg-blue-600 text-white hover:bg-blue-700">Change Password</button>
-                    <p v-if="passwordMessage" class="text-sm ml-3" :class="passwordFailed ? 'text-red-600' : 'text-green-700'" role="status">{{ passwordMessage }}</p>
-                </div>
-
-                <h3 class="text-xl font-semibold mt-8 mb-2 pt-4 border-t">Passkeys</h3>
-                <p class="text-sm text-gray-600 mb-4">Log in with your fingerprint, face, PIN or security key. A passkey only works on the address you add it on. Your password keeps working too.</p>
-                <ul v-if="passkeys.length" class="divide-y divide-gray-100 mb-4">
-                    <li v-for="passkey in passkeys" :key="passkey.id" class="py-2 flex justify-between items-center">
-                        <div class="min-w-0">
-                            <p class="font-medium text-gray-800 break-words">{{ passkey.name }}</p>
-                            <p class="text-xs text-gray-500">{{ passkey.hostname }} · Added {{ formatDate(passkey.created_at) }} · {{ passkey.last_used_at ? 'Last used ' + formatDate(passkey.last_used_at) : 'Not used yet' }}</p>
-                        </div>
-                        <button type="button" @click="removePasskey(passkey)" class="text-sm text-red-600 hover:text-red-800 ml-3">Remove</button>
-                    </li>
-                </ul>
-                <div v-if="passkeysSupported" class="flex flex-wrap items-center">
-                    <input v-model="passkeyName" type="text" maxlength="100" aria-label="Name for the new passkey"
-                           placeholder="Name, such as My phone" @keydown.enter.prevent="addPasskey"
-                           class="px-3 py-2 border border-gray-300 rounded mr-3">
-                    <button type="button" @click="addPasskey" :disabled="addingPasskey" class="px-4 py-2 rounded font-medium bg-blue-600 text-white hover:bg-blue-700">Add Passkey</button>
-                </div>
-                <p v-else class="text-sm text-gray-600">To add a passkey, open AstroCat at its HTTPS address.</p>
-                <p v-if="passkeyMessage" class="text-sm mt-2 text-red-600" role="status">{{ passkeyMessage }}</p>
-            </form>
         </div>
     `,
     
@@ -398,65 +338,6 @@ const ConfigurationTab = {
 
     
     methods: {
-        async loadUsername() {
-            const response = await axios.get('/api/auth/status');
-            this.username = response.data.username;
-            this.minPasswordLength = response.data.min_password_length;
-        },
-
-        async loadPasskeys() {
-            this.passkeys = (await axios.get('/api/auth/passkeys')).data;
-        },
-
-        async addPasskey() {
-            this.passkeyMessage = '';
-            this.addingPasskey = true;
-            try {
-                await Passkeys.add(this.passkeyName);
-                this.passkeyName = '';
-                await this.loadPasskeys();
-            } catch (error) {
-                this.passkeyMessage = Passkeys.describe(error);
-            } finally {
-                this.addingPasskey = false;
-            }
-        },
-
-        async removePasskey(passkey) {
-            if (!confirm(`Remove the passkey "${passkey.name}"? You won't be able to log in with it any more.`)) return;
-            this.passkeyMessage = '';
-            try {
-                await axios.delete(`/api/auth/passkeys/${passkey.id}`);
-                await this.loadPasskeys();
-            } catch (error) {
-                this.passkeyMessage = error.response?.data?.detail || 'Failed to remove the passkey';
-            }
-        },
-
-        formatDate(date) {
-            return new Date(date).toLocaleDateString();
-        },
-
-        async changePassword() {
-            this.passwordFailed = this.password.new !== this.password.repeat;
-            this.passwordMessage = this.passwordFailed ? "The new passwords don't match" : '';
-            if (this.passwordFailed) return;
-            this.changingPassword = true;
-            try {
-                const response = await axios.post('/api/auth/password', {
-                    current_password: this.password.current,
-                    new_password: this.password.new
-                });
-                this.passwordMessage = response.data.message;
-                this.password = { current: '', new: '', repeat: '' };
-            } catch (error) {
-                this.passwordFailed = true;
-                this.passwordMessage = error.response?.data?.detail || 'Failed to change the password';
-            } finally {
-                this.changingPassword = false;
-            }
-        },
-
         async loadConfiguration() {
             try {
                 this.loading = true;
@@ -590,8 +471,6 @@ const ConfigurationTab = {
     },
     
     async mounted() {
-        this.loadUsername();
-        this.loadPasskeys();
         await this.loadConfiguration();
         await this.loadMonitoringStatus();
         this.startStatusPolling();
