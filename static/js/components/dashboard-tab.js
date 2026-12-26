@@ -5,31 +5,90 @@
 const DashboardTab = {
     template: `
         <div class="space-y-6">
-            <!-- Main Stats Grid -->
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div class="stats-card">
-                    <h3 class="text-lg font-semibold text-gray-700 mb-2">Total Files</h3>
-                    <p class="text-3xl font-bold text-blue-600">{{ stats.total_files || 0 }}</p>
+            <!-- New sessions and backup health -->
+            <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+                <div class="bg-white rounded-lg shadow-md p-6 lg:col-span-3 min-w-0">
+                    <h2 class="text-xl font-bold text-gray-800 mb-4">New Imaging Sessions</h2>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-right text-sm sm:text-base whitespace-nowrap">
+                            <thead>
+                                <tr class="text-xs font-semibold text-gray-500 border-b border-gray-200">
+                                    <th scope="col" class="pb-2 text-left">Period</th>
+                                    <th scope="col" class="pb-2 px-1 sm:px-3">Sessions</th>
+                                    <th scope="col" class="pb-2 px-1 sm:px-3">Frames</th>
+                                    <th scope="col" class="pb-2 px-1 sm:px-3">Integration</th>
+                                    <th scope="col" class="hidden sm:table-cell pb-2 pl-3">File size</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100">
+                                <tr v-for="period in newSessions" :key="period.label" class="align-top font-semibold text-gray-800">
+                                    <th scope="row" class="py-2 text-left text-xs sm:text-sm font-semibold whitespace-normal sm:whitespace-nowrap" :class="period.color">{{ period.label }}</th>
+                                    <td class="py-2 px-1 sm:px-3">{{ period.sessions.toLocaleString() }}</td>
+                                    <td class="py-2 px-1 sm:px-3">
+                                        {{ (period.frames.total || 0).toLocaleString() }}
+                                        <span class="hidden sm:block text-xs font-normal text-gray-500">L {{ period.frames.light || 0 }} · D {{ period.frames.dark || 0 }} · F {{ period.frames.flat || 0 }} · B {{ period.frames.bias || 0 }}</span>
+                                    </td>
+                                    <td class="py-2 px-1 sm:px-3">
+                                        {{ period.integration }}
+                                        <span class="block sm:hidden text-xs font-normal text-gray-500">{{ period.size }} GB</span>
+                                    </td>
+                                    <td class="hidden sm:table-cell py-2 pl-3">{{ period.size }} GB</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
-                <div class="stats-card">
-                    <h3 class="text-lg font-semibold text-gray-700 mb-2">Registered</h3>
-                    <p class="text-3xl font-bold text-green-600">{{ (stats.validation && stats.validation.registered) || 0 }}</p>
-                    <p class="text-sm text-gray-500">In library</p>
-                </div>
-                <div class="stats-card">
-                    <h3 class="text-lg font-semibold text-gray-700 mb-2">Ready</h3>
-                    <p class="text-3xl font-bold text-green-600">{{ (stats.validation && stats.validation.auto_migrate) || 0 }}</p>
-                    <p class="text-sm text-gray-500">In quarantine, ≥95 points</p>
-                </div>
-                <div class="stats-card cursor-pointer hover:shadow-lg transition" @click="goToOperations" title="Open the review queue">
-                    <h3 class="text-lg font-semibold text-gray-700 mb-2">Needs Review</h3>
-                    <p class="text-3xl font-bold text-yellow-600">{{ (stats.validation && stats.validation.needs_review) || 0 }}</p>
-                    <p class="text-sm text-gray-500">{{ needsReviewBreakdown }}</p>
+
+                <!-- Backup Health Card - Clickable -->
+                <div class="bg-white rounded-lg shadow-md p-6 cursor-pointer hover:shadow-lg transition min-w-0" @click="goToBackups" data-backup-health>
+                    <div class="flex justify-between items-center mb-2">
+                        <h2 class="text-xl font-bold text-gray-800">Backup Health</h2>
+                        <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+                        </svg>
+                    </div>
+                    <p class="text-sm font-semibold mb-3" :class="backupSummary.color">{{ backupSummary.text }}</p>
+                    <ul class="space-y-3 text-sm">
+                        <li v-for="check in backupChecks" :key="check.name" class="flex">
+                            <span class="font-bold w-5 flex-shrink-0" :class="check.ok ? 'text-green-600' : check.ok === false ? 'text-yellow-600' : 'text-gray-400'">{{ check.ok ? '✓' : check.ok === false ? '⚠' : '–' }}</span>
+                            <span class="min-w-0">
+                                <span class="block text-gray-800">{{ check.text }}</span>
+                                <span v-if="check.detail" class="block text-xs text-gray-500 break-words">{{ check.detail }}</span>
+                            </span>
+                        </li>
+                    </ul>
                 </div>
             </div>
 
-            <!-- Session Statistics - Three Column Layout -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Statistics - Four Column Layout -->
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
+                <!-- Files Card - Clickable -->
+                <div class="bg-white rounded-lg shadow-md p-6 cursor-pointer hover:shadow-lg transition" @click="goToFiles">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-xl font-bold text-gray-800">Files</h2>
+                        <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+                        </svg>
+                    </div>
+                    <div class="space-y-3">
+                        <div class="border-l-4 border-blue-500 pl-4 h-20">
+                            <h3 class="text-sm font-semibold text-gray-600 mb-1">Total Files</h3>
+                            <p class="text-2xl font-bold text-blue-600">{{ (stats.total_files || 0).toLocaleString() }}</p>
+                            <p class="text-xs text-gray-500 mt-1">{{ ((stats.validation && stats.validation.registered) || 0).toLocaleString() }} registered in library</p>
+                        </div>
+                        <div class="border-l-4 border-green-500 pl-4 h-20">
+                            <h3 class="text-sm font-semibold text-gray-600 mb-1">Ready</h3>
+                            <p class="text-2xl font-bold text-green-600">{{ ((stats.validation && stats.validation.auto_migrate) || 0).toLocaleString() }}</p>
+                            <p class="text-xs text-gray-500 mt-1">In quarantine, ≥95 points</p>
+                        </div>
+                        <div class="border-l-4 border-yellow-500 pl-4 h-20" @click.stop="goToOperations" title="Open the review queue">
+                            <h3 class="text-sm font-semibold text-gray-600 mb-1">Needs Review</h3>
+                            <p class="text-2xl font-bold text-yellow-600">{{ ((stats.validation && stats.validation.needs_review) || 0).toLocaleString() }}</p>
+                            <p class="text-xs text-gray-500 mt-1">{{ needsReviewBreakdown }}</p>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Imaging Sessions Card - Clickable -->
                 <div class="bg-white rounded-lg shadow-md p-6 cursor-pointer hover:shadow-lg transition" @click="goToImagingSessions">
                     <div class="flex justify-between items-center mb-4">
@@ -95,12 +154,12 @@ const DashboardTab = {
                     <div class="space-y-3">
                         <div class="border-l-4 border-orange-500 pl-4 h-20">
                             <h3 class="text-sm font-semibold text-gray-600 mb-1">Quarantine</h3>
-                            <p class="text-2xl font-bold text-orange-600">{{ stats.quarantine_files || 0 }}</p>
+                            <p class="text-2xl font-bold text-orange-600">{{ (stats.quarantine_files || 0).toLocaleString() }}</p>
                             <p class="text-xs text-gray-500 mt-1">Awaiting processing</p>
                         </div>
                         <div class="border-l-4 border-purple-500 pl-4 h-20">
                             <h3 class="text-sm font-semibold text-gray-600 mb-1">Staged</h3>
-                            <p class="text-2xl font-bold text-purple-600">{{ stats.staged_files || 0 }}</p>
+                            <p class="text-2xl font-bold text-purple-600">{{ (stats.staged_files || 0).toLocaleString() }}</p>
                             <p class="text-xs text-gray-500 mt-1">In processing sessions</p>
                         </div>
                         <div class="border-l-4 border-red-500 pl-4 h-20">
@@ -118,19 +177,19 @@ const DashboardTab = {
                 <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
                     <div class="text-center p-4 bg-blue-50 rounded-lg">
                         <p class="text-sm font-semibold text-gray-600 mb-1">LIGHT</p>
-                        <p class="text-2xl font-bold text-blue-600">{{ (stats.by_frame_type && stats.by_frame_type.LIGHT) || 0 }}</p>
+                        <p class="text-2xl font-bold text-blue-600">{{ ((stats.by_frame_type && stats.by_frame_type.LIGHT) || 0).toLocaleString() }}</p>
                     </div>
                     <div class="text-center p-4 bg-gray-50 rounded-lg">
                         <p class="text-sm font-semibold text-gray-600 mb-1">DARK</p>
-                        <p class="text-2xl font-bold text-gray-600">{{ (stats.by_frame_type && stats.by_frame_type.DARK) || 0 }}</p>
+                        <p class="text-2xl font-bold text-gray-600">{{ ((stats.by_frame_type && stats.by_frame_type.DARK) || 0).toLocaleString() }}</p>
                     </div>
                     <div class="text-center p-4 bg-green-50 rounded-lg">
                         <p class="text-sm font-semibold text-gray-600 mb-1">FLAT</p>
-                        <p class="text-2xl font-bold text-green-600">{{ (stats.by_frame_type && stats.by_frame_type.FLAT) || 0 }}</p>
+                        <p class="text-2xl font-bold text-green-600">{{ ((stats.by_frame_type && stats.by_frame_type.FLAT) || 0).toLocaleString() }}</p>
                     </div>
                     <div class="text-center p-4 bg-purple-50 rounded-lg">
                         <p class="text-sm font-semibold text-gray-600 mb-1">BIAS</p>
-                        <p class="text-2xl font-bold text-purple-600">{{ (stats.by_frame_type && stats.by_frame_type.BIAS) || 0 }}</p>
+                        <p class="text-2xl font-bold text-purple-600">{{ ((stats.by_frame_type && stats.by_frame_type.BIAS) || 0).toLocaleString() }}</p>
                     </div>
                 </div>
             </div>
@@ -214,128 +273,6 @@ const DashboardTab = {
                     <div>
                         <div v-if="objectCountCharts.by_camera" v-html="objectCountCharts.by_camera"></div>
                         <div v-else class="text-gray-500 text-sm italic">No data</div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- New Imaging Sessions Summary -->
-            <div class="bg-white rounded-lg shadow-md p-6">
-                <h2 class="text-xl font-bold text-gray-800 mb-4">New Imaging Sessions</h2>
-                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <!-- Year to Date -->
-                    <div class="border-2 border-green-200 rounded-lg p-4 bg-green-50">
-                        <h3 class="text-lg font-semibold text-green-800 mb-3">Year to Date</h3>
-                        <div class="space-y-2">
-                            <div class="flex justify-between">
-                                <span class="text-sm text-gray-600">Sessions:</span>
-                                <span class="font-bold text-green-700">{{ newSessionsYTD.session_count || 0 }}</span>
-                            </div>
-                            <div class="flex justify-between">
-                                <span class="text-sm text-gray-600">Total Frames:</span>
-                                <span class="font-bold text-green-700">{{ (newSessionsYTD.frame_counts && newSessionsYTD.frame_counts.total) || 0 }}</span>
-                            </div>
-                            <div class="text-xs text-gray-500 mt-2">
-                                L: {{ (newSessionsYTD.frame_counts && newSessionsYTD.frame_counts.light) || 0 }} /
-                                D: {{ (newSessionsYTD.frame_counts && newSessionsYTD.frame_counts.dark) || 0 }} /
-                                F: {{ (newSessionsYTD.frame_counts && newSessionsYTD.frame_counts.flat) || 0 }} /
-                                B: {{ (newSessionsYTD.frame_counts && newSessionsYTD.frame_counts.bias) || 0 }}
-                            </div>
-                            <div class="flex justify-between mt-2">
-                                <span class="text-sm text-gray-600">Integration:</span>
-                                <span class="font-semibold text-green-700 text-xs">{{ (newSessionsYTD.integration_time && newSessionsYTD.integration_time.formatted) || '0h' }}</span>
-                            </div>
-                            <div class="flex justify-between">
-                                <span class="text-sm text-gray-600">File Size:</span>
-                                <span class="font-semibold text-green-700">{{ newSessionsYTD.total_file_size_gb || 0 }} GB</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Past 30 Days -->
-                    <div class="border-2 border-blue-200 rounded-lg p-4 bg-blue-50">
-                        <h3 class="text-lg font-semibold text-blue-800 mb-3">Past 30 Days</h3>
-                        <div class="space-y-2">
-                            <div class="flex justify-between">
-                                <span class="text-sm text-gray-600">Sessions:</span>
-                                <span class="font-bold text-blue-700">{{ newSessions30d.session_count || 0 }}</span>
-                            </div>
-                            <div class="flex justify-between">
-                                <span class="text-sm text-gray-600">Total Frames:</span>
-                                <span class="font-bold text-blue-700">{{ (newSessions30d.frame_counts && newSessions30d.frame_counts.total) || 0 }}</span>
-                            </div>
-                            <div class="text-xs text-gray-500 mt-2">
-                                L: {{ (newSessions30d.frame_counts && newSessions30d.frame_counts.light) || 0 }} /
-                                D: {{ (newSessions30d.frame_counts && newSessions30d.frame_counts.dark) || 0 }} /
-                                F: {{ (newSessions30d.frame_counts && newSessions30d.frame_counts.flat) || 0 }} /
-                                B: {{ (newSessions30d.frame_counts && newSessions30d.frame_counts.bias) || 0 }}
-                            </div>
-                            <div class="flex justify-between mt-2">
-                                <span class="text-sm text-gray-600">Integration:</span>
-                                <span class="font-semibold text-blue-700 text-xs">{{ (newSessions30d.integration_time && newSessions30d.integration_time.formatted) || '0h' }}</span>
-                            </div>
-                            <div class="flex justify-between">
-                                <span class="text-sm text-gray-600">File Size:</span>
-                                <span class="font-semibold text-blue-700">{{ newSessions30d.total_file_size_gb || 0 }} GB</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Past 7 Days -->
-                    <div class="border-2 border-purple-200 rounded-lg p-4 bg-purple-50">
-                        <h3 class="text-lg font-semibold text-purple-800 mb-3">Past 7 Days</h3>
-                        <div class="space-y-2">
-                            <div class="flex justify-between">
-                                <span class="text-sm text-gray-600">Sessions:</span>
-                                <span class="font-bold text-purple-700">{{ newSessions7d.session_count || 0 }}</span>
-                            </div>
-                            <div class="flex justify-between">
-                                <span class="text-sm text-gray-600">Total Frames:</span>
-                                <span class="font-bold text-purple-700">{{ (newSessions7d.frame_counts && newSessions7d.frame_counts.total) || 0 }}</span>
-                            </div>
-                            <div class="text-xs text-gray-500 mt-2">
-                                L: {{ (newSessions7d.frame_counts && newSessions7d.frame_counts.light) || 0 }} /
-                                D: {{ (newSessions7d.frame_counts && newSessions7d.frame_counts.dark) || 0 }} /
-                                F: {{ (newSessions7d.frame_counts && newSessions7d.frame_counts.flat) || 0 }} /
-                                B: {{ (newSessions7d.frame_counts && newSessions7d.frame_counts.bias) || 0 }}
-                            </div>
-                            <div class="flex justify-between mt-2">
-                                <span class="text-sm text-gray-600">Integration:</span>
-                                <span class="font-semibold text-purple-700 text-xs">{{ (newSessions7d.integration_time && newSessions7d.integration_time.formatted) || '0h' }}</span>
-                            </div>
-                            <div class="flex justify-between">
-                                <span class="text-sm text-gray-600">File Size:</span>
-                                <span class="font-semibold text-purple-700">{{ newSessions7d.total_file_size_gb || 0 }} GB</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Past 24 Hours -->
-                    <div class="border-2 border-orange-200 rounded-lg p-4 bg-orange-50">
-                        <h3 class="text-lg font-semibold text-orange-800 mb-3">Past 24 Hours</h3>
-                        <div class="space-y-2">
-                            <div class="flex justify-between">
-                                <span class="text-sm text-gray-600">Sessions:</span>
-                                <span class="font-bold text-orange-700">{{ newSessions24h.session_count || 0 }}</span>
-                            </div>
-                            <div class="flex justify-between">
-                                <span class="text-sm text-gray-600">Total Frames:</span>
-                                <span class="font-bold text-orange-700">{{ (newSessions24h.frame_counts && newSessions24h.frame_counts.total) || 0 }}</span>
-                            </div>
-                            <div class="text-xs text-gray-500 mt-2">
-                                L: {{ (newSessions24h.frame_counts && newSessions24h.frame_counts.light) || 0 }} /
-                                D: {{ (newSessions24h.frame_counts && newSessions24h.frame_counts.dark) || 0 }} /
-                                F: {{ (newSessions24h.frame_counts && newSessions24h.frame_counts.flat) || 0 }} /
-                                B: {{ (newSessions24h.frame_counts && newSessions24h.frame_counts.bias) || 0 }}
-                            </div>
-                            <div class="flex justify-between mt-2">
-                                <span class="text-sm text-gray-600">Integration:</span>
-                                <span class="font-semibold text-orange-700 text-xs">{{ (newSessions24h.integration_time && newSessions24h.integration_time.formatted) || '0h' }}</span>
-                            </div>
-                            <div class="flex justify-between">
-                                <span class="text-sm text-gray-600">File Size:</span>
-                                <span class="font-semibold text-orange-700">{{ newSessions24h.total_file_size_gb || 0 }} GB</span>
-                            </div>
-                        </div>
                     </div>
                 </div>
             </div>
@@ -452,7 +389,9 @@ const DashboardTab = {
             operationType: '',
             monitoringEnabled: false,
             lastScan: null,
-            monitoringPollInterval: null
+            monitoringPollInterval: null,
+            backupHealth: null,
+            backupError: ''
         };
     },
     
@@ -520,17 +459,52 @@ const DashboardTab = {
         },
 
         // New Sessions
-        newSessionsYTD() {
-            return this.stats.new_sessions?.year_to_date || {};
+        newSessions() {
+            const periods = [
+                ['Year to Date', 'year_to_date', 'text-green-800'],
+                ['Past 30 Days', 'past_30_days', 'text-blue-800'],
+                ['Past 7 Days', 'past_7_days', 'text-purple-800'],
+                ['Past 24 Hours', 'past_24_hours', 'text-orange-800']
+            ];
+            return periods.map(([label, key, color]) => {
+                const period = this.stats.new_sessions?.[key] || {};
+                const time = period.integration_time || {};
+                return {
+                    label,
+                    color,
+                    sessions: period.session_count || 0,
+                    frames: period.frame_counts || {},
+                    integration: `${time.hours || 0}h ${time.minutes || 0}m`,
+                    size: period.total_file_size_gb || 0
+                };
+            });
         },
-        newSessions30d() {
-            return this.stats.new_sessions?.past_30_days || {};
+
+        // Backup Health
+        backupChecks() {
+            // Raw, intermediate, final and validation get a line each. The rest
+            // share one, unless something is wrong with them.
+            const own = ['raw', 'final', 'intermediate', 'validation'];
+            const checks = this.backupsOff ? [] : this.backupHealth || [];
+            const rest = checks.filter(check => !own.includes(check.name));
+            const lines = own.map(name => checks.find(check => check.name === name)).filter(Boolean)
+                .concat(rest.filter(check => !check.ok));
+            if (rest.some(check => check.ok)) {
+                const all = rest.every(check => check.ok);
+                lines.push({ name: 'rest', ok: true, text: all ? 'S3, storage rules and space' : 'Other checks passed' });
+            }
+            return lines;
         },
-        newSessions7d() {
-            return this.stats.new_sessions?.past_7_days || {};
+        backupsOff() {
+            return (this.backupHealth || []).some(check => check.off);
         },
-        newSessions24h() {
-            return this.stats.new_sessions?.past_24_hours || {};
+        backupSummary() {
+            if (this.backupError) return { text: this.backupError, color: 'text-gray-500' };
+            if (!this.backupHealth) return { text: 'Checking…', color: 'text-gray-500' };
+            if (this.backupsOff) return { text: 'S3 backup is turned off', color: 'text-gray-500' };
+            const problems = this.backupHealth.filter(check => check.ok === false).length;
+            if (problems) return { text: `${problems} need${problems === 1 ? 's' : ''} attention`, color: 'text-yellow-700' };
+            return { text: 'No problems', color: 'text-green-700' };
         },
 
         // Disk Space
@@ -620,6 +594,27 @@ const DashboardTab = {
             return `${days}d ago`;
         },
         
+        async loadBackupHealth() {
+            try {
+                const response = await fetch('/s3-backup/api/health');
+                if (!response.ok) throw new Error(`Status ${response.status}`);
+                this.backupHealth = (await response.json()).checks;
+                this.backupError = '';
+            } catch (error) {
+                console.error('Error loading backup health:', error);
+                this.backupHealth = null;
+                this.backupError = 'Not available';
+            }
+        },
+
+        goToBackups() {
+            window.location.href = '/s3-backup-viewer';
+        },
+
+        goToFiles() {
+            this.$root.changeTab('files');
+        },
+
         goToOperations() {
             this.$root.changeTab('operations');
         },
@@ -635,7 +630,9 @@ const DashboardTab = {
     
     mounted() {
         this.checkOperationStatus();
-        
+        this.loadBackupHealth();
+        this.backupHealthInterval = setInterval(() => this.loadBackupHealth(), 5 * 60 * 1000);
+
         this.statusInterval = setInterval(() => {
             this.checkOperationStatus();
         }, 5000);
@@ -645,6 +642,7 @@ const DashboardTab = {
         if (this.statusInterval) {
             clearInterval(this.statusInterval);
         }
+        clearInterval(this.backupHealthInterval);
     }
 };
 

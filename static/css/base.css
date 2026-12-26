@@ -236,3 +236,14 @@
     background-color: #fee2e2;
     color: #991b1b;
 }
+
+/* Orange, which the bundled Tailwind build leaves out */
+.bg-orange-50 { background-color: #fff7ed; }
+.bg-orange-100 { background-color: #ffedd5; }
+.border-orange-200 { border-color: #fed7aa; }
+.border-orange-500 { border-color: #f97316; }
+.text-orange-600 { color: #ea580c; }
+.text-orange-700 { color: #c2410c; }
+.text-orange-800 { color: #9a3412; }
+.from-orange-100 { --tw-gradient-from: #ffedd5; --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to, rgba(255, 237, 213, 0)); }
+.to-orange-50 { --tw-gradient-to: #fff7ed; }

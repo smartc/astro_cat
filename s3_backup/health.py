@@ -73,7 +73,7 @@ def _client(manager: S3BackupManager):
 
 def _check_s3(manager) -> dict:
     if not manager.s3_config.enabled:
-        return _result("s3", False, "S3 backup is turned off")
+        return _result("s3", False, "S3 backup is turned off", off=True)
     try:
         _client(manager).head_bucket(Bucket=manager.s3_config.bucket)
     except (BotoCoreError, ClientError) as e:
