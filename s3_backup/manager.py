@@ -4,6 +4,7 @@ UPDATED: Added markdown backup functionality while maintaining full backwards co
 """
 
 import os
+import copy
 import json
 import tarfile
 import tempfile
@@ -17,12 +18,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
 
-import boto3
-from botocore.config import Config as BotoConfig
+from boto3.s3.transfer import TransferConfig
 from botocore.exceptions import ClientError
 from tqdm import tqdm
 
 from models import DatabaseService, FitsFile, ImagingSession as SessionModel
+from s3_backup import aws
 from s3_backup.progress import BackupStopped
 from s3_backup.models import S3BackupArchive
 
@@ -32,6 +33,49 @@ DATABASE_PREFIX = "backups/database/"
 DEFAULT_DATABASE_BACKUPS_TO_KEEP = 10
 # Newer backups than this are never removed, whatever the limit
 DEFAULT_DATABASE_BACKUP_MIN_DAYS = 30
+
+# When uploads move to cheaper storage, as tags that match a rule in
+# lifecycle_policy.json. S3 leaves small files, such as notes, where they are
+DEFAULT_STORAGE = {
+    "raw_lights": ("fast", "deep"),
+    "final_outputs": ("standard", "flexible"),
+}
+DEFAULT_CONNECTIONS = 10
+
+# What the bucket is called in the template and in new settings
+EXAMPLE_BUCKETS = ("your-bucket-name", "your-aws-bucket-id")
+
+# Settings that never did anything, by section
+UNUSED_SETTINGS = {
+    "retry_settings": None,
+    "logging": None,
+    "notifications": None,
+    "upload_settings": (
+        "multipart_threshold_mb", "multipart_chunksize_mb", "max_concurrency", "use_threads", "max_bandwidth_mbps",
+        "_comment",
+    ),
+    "archive_settings": ("use_pigz", "verify_after_upload", "keep_archive_index", "max_archive_size_gb", "_comment"),
+    "restore_settings": ("default_tier", "restore_path", "_comment"),
+    "cost_tracking": ("track_costs",),
+}
+
+
+def remove_unused_settings(config: dict):
+    """Clean up a settings file from before version 1.10."""
+    for section, names in UNUSED_SETTINGS.items():
+        if names is None:
+            config.pop(section, None)
+        for name in names or ():
+            config.get(section, {}).pop(name, None)
+    if not config.get("archive_settings", {}).get("compression_level"):
+        # Otherwise it is part of the names of the archives already in S3
+        config.get("archive_settings", {}).pop("compression_level", None)
+    rules = config.get("backup_rules", {})
+    rules.pop("raw_calibration", None)
+    for rule in rules.values():
+        if isinstance(rule, dict):
+            rule.pop("archive_days", None)
+            rule.pop("storage_class", None)
 
 
 def format_size(bytes_size: int) -> str:
@@ -129,11 +173,19 @@ class S3BackupConfig:
         config = json.loads(self.config_path.read_text())
         for target in (config, self.config):
             change(target)
+            remove_unused_settings(target)
 
         # In one step, so a crash can't leave half a file
         temp_path = self.config_path.with_suffix(".tmp")
         temp_path.write_text(json.dumps(config, indent=2))
         temp_path.replace(self.config_path)
+
+    def changed(self, change) -> "S3BackupConfig":
+        """A copy with change(config) applied, to try out before saving."""
+        new = copy.copy(self)
+        new.config = copy.deepcopy(self.config)
+        change(new.config)
+        return new
 
     def _create_default_config(self) -> dict:
         """Create a default disabled S3 configuration."""
@@ -152,63 +204,19 @@ class S3BackupConfig:
                 "database_backups": "backups/database"
             },
             "backup_rules": {
-                "raw_lights": {
-                    "archive_policy": "fast",
-                    "backup_policy": "deep",
-                    "archive_days": 7,
-                    "storage_class": "STANDARD"
-                },
-                "raw_calibration": {
-                    "archive_policy": "fast",
-                    "backup_policy": "deep",
-                    "archive_days": 7,
-                    "storage_class": "STANDARD"
-                },
-                "imaging_sessions": {
-                    "archive_policy": "standard",
-                    "backup_policy": "deep",
-                    "archive_days": 30,
-                    "storage_class": "STANDARD"
-                },
-                "processing_sessions": {
-                    "archive_policy": "delayed",
-                    "backup_policy": "flexible",
-                    "archive_days": 90,
-                    "storage_class": "STANDARD"
-                }
+                name: {"archive_policy": archive, "backup_policy": backup}
+                for name, (archive, backup) in DEFAULT_STORAGE.items()
             },
             "upload_settings": {
-                "multipart_threshold_mb": 100,
-                "multipart_chunksize_mb": 25,
-                "max_concurrency": 4,
-                "use_threads": True,
-                "max_bandwidth_mbps": None
+                "connections": DEFAULT_CONNECTIONS
             },
             "restore_settings": {
                 "default_days": 7
             },
             "archive_settings": {
-                "compression_level": 0,
-                "use_pigz": False,
-                "verify_after_upload": True,
-                "keep_archive_index": True,
-                "max_archive_size_gb": 50,
                 "temp_dir": ".tmp/backup_archives"
             },
-            "retry_settings": {
-                "max_retries": 3,
-                "initial_backoff_seconds": 2,
-                "max_backoff_seconds": 60,
-                "backoff_multiplier": 2
-            },
-            "logging": {
-                "log_uploads": True,
-                "log_verifications": True,
-                "log_restores": True,
-                "verbose": False
-            },
             "cost_tracking": {
-                "track_costs": True,
                 "storage_cost_per_gb_per_month": {
                     "STANDARD": 0.025,
                     "STANDARD_IA": 0.0138,
@@ -217,14 +225,8 @@ class S3BackupConfig:
                     "DEEP_ARCHIVE": 0.0018
                 },
                 "data_transfer_cost_per_gb": {
-                    "upload": 0.0,
                     "download": 0.09
                 }
-            },
-            "notifications": {
-                "email_on_complete": False,
-                "email_address": None,
-                "email_on_error": True
             }
         }
 
@@ -234,7 +236,7 @@ class S3BackupConfig:
             with open(self.config_path, 'w') as f:
                 json.dump(config, f, indent=2)
             logger.info(f"Created default S3 configuration at {self.config_path}")
-            logger.info("Edit this file and set 'enabled' to true when ready to use S3 backups")
+            logger.info("Set up S3 backups on the S3 page of the web interface")
         except Exception as e:
             logger.error(f"Failed to write default S3 config: {e}")
     
@@ -283,6 +285,25 @@ class S3BackupConfig:
         return self.config['buckets']['primary']
     
     @property
+    def has_bucket(self) -> bool:
+        """Whether a bucket has been chosen."""
+        return bool(self.bucket) and self.bucket not in EXAMPLE_BUCKETS
+    
+    @property
+    def connections(self) -> int:
+        """How many parts of a file are uploaded at the same time."""
+        return int(self.config.get('upload_settings', {}).get('connections', DEFAULT_CONNECTIONS))
+    
+    def transfer_config(self, **sizes) -> TransferConfig:
+        return TransferConfig(max_concurrency=self.connections, **sizes)
+    
+    def storage_policy(self, rule_type: str) -> Tuple[str, str]:
+        """The archive_policy and backup_policy tags for a kind of upload."""
+        rule = self.config.get('backup_rules', {}).get(rule_type, {})
+        archive, backup = DEFAULT_STORAGE.get(rule_type, ("never", "never"))
+        return rule.get('archive_policy', archive), rule.get('backup_policy', backup)
+    
+    @property
     def backup_bucket(self) -> Optional[str]:
         return self.config['buckets'].get('backup')
     
@@ -306,7 +327,8 @@ class S3BackupManager:
     """Main S3 backup manager for session-based archives and markdown files."""
 
     def __init__(self, db_service: DatabaseService, s3_config: S3BackupConfig,
-                 base_dir: Optional[Path] = None, dry_run: bool = False, auto_cleanup=True):
+                 base_dir: Optional[Path] = None, dry_run: bool = False, auto_cleanup=True,
+                 check_access: bool = True):
         self.db_service = db_service
         self.s3_config = s3_config
         self.dry_run = dry_run
@@ -319,19 +341,16 @@ class S3BackupManager:
         if not s3_config.enabled:
             logger.warning("S3 backup is disabled in s3_config.json")
             logger.info("S3 Backup Manager initialized in DISABLED mode")
-            logger.info("Set 'enabled' to true in s3_config.json and restart to enable S3 backups")
+            logger.info("Turn it on on the S3 page of the web interface")
             # Still setup temp dir even when disabled for potential future use
             self._setup_temp_dir()
             return
 
         # Initialize S3 client only if enabled
-        boto_config = BotoConfig(
-            region_name=s3_config.region,
-            retries={'max_attempts': 3, 'mode': 'adaptive'}
-        )
-        self.s3_client = boto3.client('s3', config=boto_config)
+        self.s3_client = aws.client('s3', s3_config.region, retries={'max_attempts': 3, 'mode': 'adaptive'})
 
-        self._verify_bucket_access()
+        if check_access:
+            self._verify_bucket_access()
         self._setup_temp_dir()
 
         if auto_cleanup:
@@ -550,9 +569,7 @@ class S3BackupManager:
                     logger.info(f"Upload needed: {reason} - {local_path.name}")
             
             # Get tags from backup rules
-            rules = self.s3_config.config.get('backup_rules', {}).get(rule_type, {})
-            archive_policy = rules.get('archive_policy', 'never')
-            backup_policy = rules.get('backup_policy', 'never')
+            archive_policy, backup_policy = self.s3_config.storage_policy(rule_type)
             tags = f"archive_policy={archive_policy}&backup_policy={backup_policy}"
             
             # Prepare extra args
@@ -844,6 +861,7 @@ class S3BackupManager:
                                 'created_by': 'astrocat-backup'
                             }
                         },
+                        Config=self.s3_config.transfer_config(),
                         Callback=upload_callback
                     )
             
@@ -1123,14 +1141,7 @@ class S3BackupManager:
             )
             
             # Check available space
-            temp_dir = Path(self.s3_config.config.get('archive_settings', {}).get(
-                'temp_dir', '/tmp/astrocat_archives'
-            ))
-            temp_dir.mkdir(parents=True, exist_ok=True)
-            
-            import shutil
-            stat = shutil.disk_usage(temp_dir)
-            available = stat.free
+            available = shutil.disk_usage(self.temp_dir).free
             
             # Need at least total_size for the archive
             if available < total_size:
@@ -1165,9 +1176,7 @@ class S3BackupManager:
             )
             compressed_size = archive_path.stat().st_size
             
-            # Get archive policies from config - default to 'fast' / 'deep' for raw data
-            archive_policy = self.s3_config.config.get('backup_rules', {}).get('raw_lights', {}).get('archive_policy', 'fast')
-            backup_policy = self.s3_config.config.get('backup_rules', {}).get('raw_lights', {}).get('backup_policy', 'deep')
+            archive_policy, backup_policy = self.s3_config.storage_policy('raw_lights')
             
             success, s3_key, etag = self.upload_archive(
                 archive_path, session_id, year,
@@ -1314,6 +1323,7 @@ class S3BackupManager:
                     f,
                     self.s3_config.bucket,
                     s3_key,
+                    Config=self.s3_config.transfer_config(),
                     ExtraArgs={
                         # Stays in Standard, so it can be restored without waiting
                         'StorageClass': 'STANDARD',

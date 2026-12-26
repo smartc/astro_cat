@@ -10,11 +10,13 @@ from collections import defaultdict
 from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
+from urllib.parse import urlsplit
 import json
 
-from fastapi import FastAPI, HTTPException, Query
+from botocore.exceptions import BotoCoreError, ClientError
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 # Add parent directory to path
 sys.path.append(str(Path(__file__).parent.parent))
@@ -22,8 +24,9 @@ sys.path.append(str(Path(__file__).parent.parent))
 from config import load_config
 # Import all models from main models.py
 from models import DatabaseManager, DatabaseService, ImagingSession as SessionModel, ProcessedFile
+from s3_backup import aws, bucket_setup
 from s3_backup.health import run_checks, set_warn_intermediate
-from s3_backup.manager import S3BackupManager, S3BackupConfig
+from s3_backup.manager import DEFAULT_STORAGE, S3BackupManager, S3BackupConfig
 from s3_backup.pricing import (
     DEFAULT_RATES,
     annual_cost as yearly_cost,
@@ -45,6 +48,9 @@ from s3_backup.models import Base as BackupBase, S3BackupArchive, S3BackupSessio
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+# Held while the settings change
+settings_lock = asyncio.Lock()
 
 # Initialize app
 app = FastAPI(title="S3 Backup Manager", version="1.0.0")
@@ -128,7 +134,11 @@ async def download_thawed_backups():
     restore_check["next"] = datetime.now()
     while True:
         try:
-            manager = manager or _restore_manager()
+            if not backup_manager.s3_config.enabled:
+                await asyncio.sleep(60)
+                continue
+            if not manager or manager.s3_config is not backup_manager.s3_config:
+                manager = _restore_manager()
             busy = any(task["status"] == "running" for task in backup_tasks.values())
             if not busy and datetime.now() >= restore_check["next"] and await asyncio.to_thread(manager.has_pending):
                 items = await asyncio.to_thread(manager.due)
@@ -461,56 +471,257 @@ async def _get_storage_categories_internal(session_db):
         
     pass
 
+def _make_managers(s3_config: S3BackupConfig, auto_cleanup: bool = False):
+    """The backup managers for these settings. Doesn't contact AWS, so the page always works."""
+    config = load_config()[0]
+    base_dir = Path(config.paths.image_dir).parent
+    return (
+        S3BackupManager(db_service, s3_config, base_dir, auto_cleanup=auto_cleanup, check_access=False),
+        ProcessingSessionFileBackup(config, s3_config, db_service, auto_cleanup=auto_cleanup),
+    )
+
+
+def _refuse_if_busy():
+    if any(task["status"] == "running" for task in [*backup_tasks.values(), *backup_tasks_by_session.values()]):
+        raise HTTPException(status_code=409, detail="Something is still running. Wait until it is done, or stop it")
+
+
+async def _apply(change):
+    """Save change(config), and use the new settings from now on."""
+    global backup_manager, processing_file_backup
+    if not backup_manager:
+        raise HTTPException(status_code=503, detail="Backup manager not initialized")
+    async with settings_lock:
+        _refuse_if_busy()
+        old = backup_manager.s3_config
+        new = old.changed(change)
+        try:
+            managers = await asyncio.to_thread(_make_managers, new)
+            _refuse_if_busy()
+            old.update(change)
+        except (OSError, RuntimeError, ValueError) as e:
+            logger.error(f"Could not change the S3 settings: {e}")
+            raise HTTPException(status_code=400, detail=f"Could not change the settings: {e}")
+        backup_manager, processing_file_backup = managers
+
+
+class StorageSettings(BaseModel):
+    """How backups are made. Applies from the next upload."""
+    storage: Dict[str, str]  # Choice from bucket_setup.storage_choices, by backup rule
+    temp_dir: str = Field(min_length=1)
+    thaw_days: int = Field(ge=1, le=60)
+    connections: int = Field(ge=1, le=50)
+    backup_bucket: Optional[str] = None
+
+
+class AccessKey(BaseModel):
+    key_id: str
+    secret: SecretStr
+    same_bucket: bool = False  # Only save it if it can use the bucket in use
+
+
+class BucketChoice(BaseModel):
+    name: str
+    region: str
+    create: bool = False
+    versioning: bool = True
+    add_rules: bool = True
+    confirmed: bool = False
+
+
+def _can_send_key(request: Request) -> bool:
+    """Whether a key can't be read along the way: over HTTPS, or on this computer."""
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
+    local = ("localhost", "127.0.0.1", "::1")
+    return request.url.scheme == "https" or (
+        request.client is not None and request.client.host in local and urlsplit(f"//{host}").hostname in local
+    )
+
+
 @app.get("/api/config")
-async def get_config():
-    """Get current S3 configuration (without sensitive data)."""
-    import json
-
-    config_path = Path('s3_config.json')
-    if not config_path.exists():
-        raise HTTPException(status_code=404, detail="S3 config file not found")
-
-    config = json.loads(config_path.read_text())
-
-    # Return config without sensitive fields
+def get_config(request: Request):
+    """The S3 settings. Of the access key, only the end of its ID."""
+    if not backup_manager:
+        raise HTTPException(status_code=503, detail="Backup manager not initialized")
+    s3_config = backup_manager.s3_config
     return {
-        "enabled": config.get('enabled', False),
-        "aws_region": config.get('aws_region', 'us-east-1'),
-        "bucket": config.get('buckets', {}).get('primary', ''),
-        "backup_bucket": config.get('buckets', {}).get('backup')
+        "enabled": s3_config.enabled,
+        "aws_region": s3_config.region,
+        "bucket": s3_config.bucket if s3_config.has_bucket else "",
+        "backup_bucket": s3_config.backup_bucket,
+        "key": aws.key_in_use(),
+        "can_send_key": _can_send_key(request),
+        "storage": {rule: "/".join(s3_config.storage_policy(rule)) for rule in DEFAULT_STORAGE},
+        "storage_choices": bucket_setup.storage_choices(),
+        "temp_dir": s3_config.config.get("archive_settings", {}).get("temp_dir") or "",
+        "temp_path": str(backup_manager.temp_dir),
+        "thaw_days": int(s3_config.config.get("restore_settings", {}).get("default_days", 7)),
+        "connections": s3_config.connections,
     }
 
 
 @app.post("/api/config")
-async def update_config(config_update: dict):
-    """Update S3 configuration."""
-    import json
+async def update_config(settings: StorageSettings):
+    """Change how backups are made. Applies without a restart."""
+    choices = {choice["id"] for choice in bucket_setup.storage_choices()}
+    if not backup_manager:
+        raise HTTPException(status_code=503, detail="Backup manager not initialized")
+    current = {rule: "/".join(backup_manager.s3_config.storage_policy(rule)) for rule in DEFAULT_STORAGE}
+    if settings.storage.keys() != DEFAULT_STORAGE.keys() or any(
+        choice not in choices and choice != current[rule] for rule, choice in settings.storage.items()
+    ):
+        raise HTTPException(status_code=400, detail="Choose when files move to cheaper storage")
 
-    config_path = Path('s3_config.json')
-    if not config_path.exists():
-        raise HTTPException(status_code=404, detail="S3 config file not found")
+    def change(config):
+        rules = config.setdefault("backup_rules", {})
+        for rule, choice in settings.storage.items():
+            archive, backup = choice.split("/")
+            rules.setdefault(rule, {}).update(archive_policy=archive, backup_policy=backup)
+        config.setdefault("archive_settings", {})["temp_dir"] = settings.temp_dir.strip()
+        config.setdefault("restore_settings", {})["default_days"] = settings.thaw_days
+        config.setdefault("upload_settings", {})["connections"] = settings.connections
+        config.setdefault("buckets", {})["backup"] = (settings.backup_bucket or "").strip() or None
 
-    # Load existing config
-    config = json.loads(config_path.read_text())
+    folder = backup_manager.s3_config.changed(change).resolve_temp_dir()
+    if not folder.exists() and not folder.parent.exists() and str(folder) != str(backup_manager.temp_dir.parent):
+        # Probably a typing mistake, or a drive that isn't there
+        raise HTTPException(status_code=400, detail=f"There is no folder {folder.parent}")
+    await _apply(change)
+    return {"success": True}
 
-    # Update fields
-    if 'enabled' in config_update:
-        config['enabled'] = config_update['enabled']
-    if 'aws_region' in config_update:
-        config['aws_region'] = config_update['aws_region']
-    if 'bucket' in config_update:
-        config['buckets']['primary'] = config_update['bucket']
-    if 'backup_bucket' in config_update:
-        config['buckets']['backup'] = config_update['backup_bucket']
 
-    # Write updated config
-    config_path.write_text(json.dumps(config, indent=2))
-
+@app.get("/api/setup")
+def get_setup(bucket: str = ""):
+    """What is needed to choose a bucket. AWS is only asked for names if there is a key."""
+    region = backup_manager.s3_config.region
     return {
-        "success": True,
-        "message": "Configuration updated. Restart the service to apply changes.",
-        "requires_restart": True
+        "regions": bucket_setup.regions(),
+        "suggested_name": bucket_setup.suggested_name(),
+        "buckets": bucket_setup.list_buckets(region) if aws.key_in_use() else None,
     }
+
+
+@app.get("/api/setup/policy")
+def get_policy(bucket: str):
+    """The AWS permissions to give the access key."""
+    return bucket_setup.policy(bucket)
+
+
+@app.post("/api/setup/key")
+def save_access_key(key: AccessKey, request: Request):
+    """Check an access key with AWS, then keep it for AstroCat."""
+    if not _can_send_key(request):
+        raise HTTPException(status_code=403, detail="Open AstroCat with https:// to enter an access key")
+    _refuse_if_busy()
+    key_id, secret = key.key_id.strip(), key.secret.get_secret_value().strip()
+    try:
+        owner = aws.check_key(key_id, secret)
+        s3_config = backup_manager.s3_config
+        works = not s3_config.has_bucket or bucket_setup.key_works(s3_config.bucket, s3_config.region, (key_id, secret))
+        if key.same_bucket and not works:
+            raise ValueError(f"This key can't use {s3_config.bucket}, so the current key was kept. Check the permissions of its AWS user")
+        aws.save_key(key_id, secret)
+    except (BotoCoreError, ClientError, ValueError) as e:
+        raise HTTPException(status_code=400, detail=aws.explain(e))
+    except OSError as e:
+        logger.error(f"Could not save the access key: {e}")
+        raise HTTPException(status_code=500, detail=f"Could not save the access key: {e}")
+    _use_new_key()
+    logger.info(f"Saved an access key of AWS user {owner['user']}")
+    return {"key": aws.key_in_use(), "works": works, **owner}
+
+
+@app.delete("/api/setup/key")
+def remove_access_key():
+    """Forget AstroCat's own access key. Doesn't change anything at AWS."""
+    _refuse_if_busy()
+    try:
+        aws.remove_key()
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"Could not remove the access key: {e}")
+    _use_new_key()
+    return {"key": aws.key_in_use()}
+
+
+def _use_new_key():
+    """Clients keep the key they were made with, so make new ones."""
+    global backup_manager, processing_file_backup
+    backup_manager, processing_file_backup = _make_managers(backup_manager.s3_config.changed(lambda config: None))
+
+
+@app.post("/api/setup/bucket")
+async def use_bucket(choice: BucketChoice):
+    """Create or connect a bucket, check it, and use it from now on."""
+    _refuse_if_busy()
+    name, region = choice.name.strip(), choice.region
+    if region not in {r["id"] for r in bucket_setup.regions()}:
+        raise HTTPException(status_code=400, detail="Choose a region")
+    if not name:
+        raise HTTPException(status_code=400, detail="Enter the name of the bucket")
+
+    session_db = db_service.db_manager.get_session()
+    try:
+        elsewhere = bucket_setup.recorded_elsewhere(session_db, name)
+    finally:
+        session_db.close()
+    if elsewhere and not choice.confirmed:
+        return {"connected": False, "confirm": elsewhere}
+
+    def prepare():
+        if choice.create:
+            steps = bucket_setup.create_bucket(name, region, choice.versioning)
+            if not steps[0]["ok"]:
+                return steps, region, False
+            return steps + bucket_setup.check_bucket(name, region), region, False
+        try:
+            found = bucket_setup.find_region(name, region)
+        except (BotoCoreError, ClientError) as e:
+            return [{"text": "Find the bucket", "ok": False, "detail": aws.explain(e)}], region, False
+        used_before = bucket_setup.has_backups(name, found)
+        steps = bucket_setup.check_bucket(name, found)
+        if choice.add_rules and all(step["ok"] for step in steps):
+            steps.run("Add the storage rules", lambda: bucket_setup.apply_storage_rules(
+                aws.quick_client("s3", found), name
+            ))
+        return steps, found, used_before
+
+    steps, region, used_before = await asyncio.to_thread(prepare)
+    # Without the rules backups work, but cost more
+    connected = all(step["ok"] or step["text"] == "Add the storage rules" for step in steps)
+    if connected:
+        def change(config):
+            config["enabled"] = True
+            config["aws_region"] = region
+            config.setdefault("buckets", {})["primary"] = name
+
+        await _apply(change)
+        _forget_storage_summary()
+    return {"connected": connected, "steps": steps, "region": region, "used_before": used_before}
+
+
+@app.post("/api/setup/rules")
+def add_storage_rules():
+    """Add AstroCat's storage rules to the bucket in use."""
+    s3_config = backup_manager.s3_config
+    try:
+        bucket_setup.apply_storage_rules(aws.quick_client("s3", s3_config.region), s3_config.bucket)
+    except (BotoCoreError, ClientError) as e:
+        raise HTTPException(status_code=502, detail=aws.explain(e))
+    return {"success": True}
+
+
+@app.post("/api/config/validate")
+def validate_config():
+    """Try everything a backup needs, with a small file that is deleted again."""
+    s3_config = backup_manager.s3_config
+    if not s3_config.has_bucket:
+        raise HTTPException(status_code=400, detail="Choose a bucket first")
+    return {"steps": bucket_setup.check_bucket(s3_config.bucket, s3_config.region)}
+
+
+def _forget_storage_summary():
+    storage_cache.update(data=None, last_updated=None)
+    CACHE_FILE.unlink(missing_ok=True)
 
 
 class PriceSettings(BaseModel):
@@ -560,76 +771,24 @@ def update_prices(settings: PriceSettings):
     return {"success": True}
 
 
-@app.post("/api/config/validate")
-async def validate_config():
-    """Validate S3 configuration by attempting to connect."""
-    import json
-
-    config_path = Path('s3_config.json')
-    if not config_path.exists():
-        return {"valid": False, "error": "S3 config file not found"}
-
-    config = json.loads(config_path.read_text())
-
-    if not config.get('enabled', False):
-        return {"valid": False, "error": "S3 backup is disabled"}
-
-    bucket = config.get('buckets', {}).get('primary', '')
-    if not bucket or bucket == 'your-bucket-name':
-        return {"valid": False, "error": "Bucket name not configured"}
-
-    # Try to connect to S3
-    try:
-        import boto3
-        from botocore.config import Config as BotoConfig
-        from botocore.exceptions import ClientError
-
-        boto_config = BotoConfig(
-            region_name=config.get('aws_region', 'us-east-1'),
-            retries={'max_attempts': 2, 'mode': 'standard'}
-        )
-        s3_client = boto3.client('s3', config=boto_config)
-
-        # Test bucket access
-        s3_client.head_bucket(Bucket=bucket)
-
-        return {
-            "valid": True,
-            "message": f"Successfully connected to bucket '{bucket}'",
-            "bucket": bucket,
-            "region": config.get('aws_region', 'us-east-1')
-        }
-
-    except ClientError as e:
-        error_code = e.response['Error']['Code']
-        if error_code == '404':
-            return {"valid": False, "error": f"Bucket '{bucket}' does not exist"}
-        elif error_code == '403':
-            return {"valid": False, "error": f"Access denied to bucket '{bucket}'. Check AWS credentials."}
-        else:
-            return {"valid": False, "error": f"S3 Error: {error_code} - {e.response['Error'].get('Message', str(e))}"}
-    except Exception as e:
-        return {"valid": False, "error": f"Connection error: {str(e)}"}
-
-
 @app.post("/api/toggle-enabled")
 async def toggle_enabled():
-    """Toggle S3 backup enabled status and update config."""
-    import json
+    """Turn S3 backup on or off. Applies without a restart."""
+    if not backup_manager:
+        raise HTTPException(status_code=503, detail="Backup manager not initialized")
+    s3_config = backup_manager.s3_config
+    enable = not s3_config.enabled
+    if enable:
+        if not s3_config.has_bucket:
+            raise HTTPException(status_code=400, detail="Choose a bucket in the settings first")
+        try:
+            await asyncio.to_thread(aws.quick_client("s3", s3_config.region).head_bucket, Bucket=s3_config.bucket)
+        except (BotoCoreError, ClientError) as e:
+            raise HTTPException(status_code=502, detail=aws.explain(e))
+    await _apply(lambda config: config.update(enabled=enable))
+    _forget_storage_summary()
+    return {"enabled": enable}
 
-    # Toggle in s3_config.json
-    config_path = Path('s3_config.json')
-    config = json.loads(config_path.read_text())
-    new_enabled = not config.get('enabled', False)
-    config['enabled'] = new_enabled
-    config_path.write_text(json.dumps(config, indent=2))
-
-    return {
-        "enabled": new_enabled,
-        "message": "Restart the service to apply changes" if new_enabled else "S3 backup disabled",
-        "requires_restart": new_enabled
-    }
-    
 
 @app.on_event("startup")
 async def startup_event():
@@ -648,11 +807,7 @@ async def startup_event():
         if not s3_config.enabled:
             logger.warning("S3 backup is disabled in s3_config.json")
 
-        base_dir = Path(config.paths.image_dir).parent if hasattr(config.paths, 'image_dir') else None
-        backup_manager = S3BackupManager(db_service, s3_config, base_dir)
-
-        # Initialize processing file backup manager
-        processing_file_backup = ProcessingSessionFileBackup(config, s3_config, db_service)
+        backup_manager, processing_file_backup = _make_managers(s3_config, auto_cleanup=True)
 
         # load S3 data cache
         load_cache()
@@ -660,9 +815,8 @@ async def startup_event():
         # Start background cache update task
         asyncio.create_task(update_storage_cache())
 
-        if s3_config.enabled:
-            # Kept in a variable, or it could be garbage collected
-            app.state.thaw_watcher = asyncio.create_task(download_thawed_backups())
+        # Kept in a variable, or it could be garbage collected
+        app.state.thaw_watcher = asyncio.create_task(download_thawed_backups())
 
         logger.info("S3 Backup web app initialized successfully")
 
@@ -750,7 +904,7 @@ async def get_status():
             "space_saved": total_original - total_compressed,
             "avg_compression": (total_compressed / total_original) if total_original > 0 else 0,
             "storage_classes": storage_classes,
-            "bucket": backup_manager.s3_config.bucket,
+            "bucket": backup_manager.s3_config.bucket if backup_manager.s3_config.has_bucket else "",
             "region": backup_manager.s3_config.region,
             "enabled": backup_manager.s3_config.enabled,
             "raw_images": {

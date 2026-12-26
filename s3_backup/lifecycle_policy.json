@@ -240,7 +240,9 @@
         "ExpiredObjectDeleteMarker": true
       },
       "ID": "Cleanup deleted files and incomplete uploads",
-      "Filter": {},
+      "Filter": {
+        "Prefix": "backups/"
+      },
       "Status": "Enabled",
       "AbortIncompleteMultipartUpload": {
         "DaysAfterInitiation": 3

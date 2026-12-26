@@ -19,7 +19,11 @@ pip install boto3
 
 ## Step 2: Setup AWS S3 and Bucket
 
-### Option A: Automated Setup (Recommended)
+### Option A: Web Interface (Recommended)
+
+Open the S3 page and choose **Set Up**. It creates the bucket, adds the storage rules and tests the connection. Then skip to Step 3.
+
+### Option B: Setup Script
 
 Use the helper script to automatically configure everything:
 
@@ -43,7 +47,7 @@ The script will:
 
 **After running the script, skip to Step 3.**
 
-### Option B: Manual Configuration
+### Option C: Manual Configuration
 
 If you prefer manual setup or already have a bucket:
 
@@ -62,9 +66,6 @@ nano s3_config.json
   "aws_region": "ca-west-1",
   "buckets": {
     "primary": "your-bucket-name"
-  },
-  "archive_settings": {
-    "compression_level": 0
   }
 }
 ```

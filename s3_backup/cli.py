@@ -524,7 +524,7 @@ def list_sessions(ctx, year, not_backed_up):
 @click.pass_context
 def init_config(ctx):
     """Initialize s3_config.json from template."""
-    template_path = Path('s3_config.json.template')
+    template_path = Path(__file__).parent / 's3_config.json.template'
     config_path = Path('s3_config.json')
     
     if config_path.exists():
@@ -542,10 +542,7 @@ def init_config(ctx):
     
     click.echo(f"✅ Created {config_path}")
     click.echo(f"\nNext steps:")
-    click.echo(f"  1. Edit {config_path} with your settings")
-    click.echo(f"  2. Set 'enabled': true")
-    click.echo(f"  3. Configure your bucket name and region")
-    click.echo(f"  4. Run: python -m s3_backup.cli status")
+    click.echo(f"  Choose Settings on the S3 page of the web interface, or edit {config_path}")
 
 
 def format_bytes(bytes_size: int) -> str:
@@ -1615,27 +1612,16 @@ def restore_database(ctx, version_id, output):
         
 
 @cli.command('configure-lifecycle')
-@click.option('--policy-file', type=click.Path(exists=True), help='Path to custom lifecycle policy JSON file')
-@click.option('--raw-days', type=int, default=1, help='Days before raw backups move to Deep Archive (default: 1)')
-@click.option('--processed-days', type=int, default=30, help='Days before processed files move to Glacier (default: 30)')
-@click.option('--database-days', type=int, default=7, help='Days before database backups move to Deep Archive (default: 7)')
-@click.option('--dry-run', is_flag=True, help='Show what would be configured without applying')
+@click.option('--policy-file', type=click.Path(exists=True), help='Your own lifecycle policy JSON file')
+@click.option('--dry-run', is_flag=True, help='Show the rules without adding them')
 @click.pass_context
-def configure_lifecycle(ctx, policy_file, raw_days, processed_days, database_days, dry_run):
+def configure_lifecycle(ctx, policy_file, dry_run):
     """
-    Configure S3 bucket lifecycle rules for automatic storage class transitions.
+    Add the rules that move backups to cheaper storage to the S3 bucket.
 
-    This command sets up lifecycle rules to automatically transition backup files
-    to lower-cost storage classes (Glacier, Deep Archive) after specified periods.
-
-    By default, uses the included lifecycle_policy.json template. You can customize
-    transition periods with --raw-days, --processed-days, etc., or provide a
-    completely custom policy file with --policy-file.
-
-    Example cost savings:
-    - 827 GB in STANDARD: ~$19/month
-    - 827 GB in DEEP_ARCHIVE: ~$0.82/month (saves $18/month!)
+    Rules with the same name are updated, and other rules on the bucket are kept.
     """
+    from s3_backup.bucket_setup import RULES_FILE
     from s3_backup.lifecycle_manager import LifecycleManager
 
     backup_manager, db_manager, db_service = get_backup_manager(
@@ -1643,82 +1629,19 @@ def configure_lifecycle(ctx, policy_file, raw_days, processed_days, database_day
     )
 
     try:
-        bucket_name = backup_manager.s3_config.primary_bucket
-        region = backup_manager.s3_config.aws_region
-
-        lifecycle_mgr = LifecycleManager(bucket_name, region)
-
-        click.echo("\n" + "="*80)
-        click.echo("S3 LIFECYCLE CONFIGURATION")
-        click.echo("="*80)
-        click.echo(f"Bucket: {bucket_name}")
-        click.echo(f"Region: {region}")
-        click.echo()
-
-        if policy_file:
-            click.echo(f"Using custom policy file: {policy_file}")
-            policy_path = Path(policy_file)
-        else:
-            click.echo("Using default lifecycle policy with settings:")
-            click.echo(f"  - Raw backups → Deep Archive after {raw_days} day(s)")
-            click.echo(f"  - Processed files → Glacier after {processed_days} day(s)")
-            click.echo(f"  - Database backups → Deep Archive after {database_days} day(s)")
-            click.echo(f"  - Notes → Standard-IA after 30 days, Glacier after 90 days")
-
-            # Create custom policy if non-default values
-            if raw_days != 1 or processed_days != 30 or database_days != 7:
-                policy = lifecycle_mgr.create_custom_policy(
-                    raw_days=raw_days,
-                    processed_days=processed_days,
-                    database_days=database_days
-                )
-                # Save to temporary file
-                import tempfile
-                temp_file = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
-                json.dump(policy, temp_file, indent=2)
-                temp_file.close()
-                policy_path = Path(temp_file.name)
-            else:
-                policy_path = None
-
-        click.echo()
+        s3_config = backup_manager.s3_config
+        policy_path = Path(policy_file or RULES_FILE)
+        click.echo(f"\nBucket: {s3_config.bucket} ({s3_config.region})")
+        click.echo("Rules to add or update:")
+        for rule in json.loads(policy_path.read_text())['Rules']:
+            click.echo(f"  {rule['ID']}")
 
         if dry_run:
-            click.echo("🔍 DRY RUN MODE - No changes will be made")
-            click.echo()
-
-            # Show what would be configured
-            if policy_path:
-                with open(policy_path, 'r') as f:
-                    policy = json.load(f)
-            else:
-                # Use default
-                default_policy_path = Path(__file__).parent / 'lifecycle_policy.json'
-                with open(default_policy_path, 'r') as f:
-                    policy = json.load(f)
-
-            click.echo("Rules that would be applied:")
-            for rule in policy.get('Rules', []):
-                click.echo(f"  ✓ {rule.get('Id')}")
-        else:
-            if not click.confirm("Apply this lifecycle configuration?"):
-                click.echo("Cancelled.")
-                return
-
-            click.echo("\nApplying lifecycle policy...")
-            success = lifecycle_mgr.apply_lifecycle_policy(policy_path)
-
-            if success:
-                click.echo("\n✅ Lifecycle policy configured successfully!")
-                click.echo("\n💡 Cost Savings:")
-                click.echo("   Files will automatically transition to lower-cost storage")
-                click.echo("   Example: 827 GB saves ~$18/month after transition to Deep Archive")
-            else:
-                click.echo("\n❌ Failed to configure lifecycle policy")
-                click.echo("   Check AWS credentials and bucket permissions")
-
-        click.echo("\n" + "="*80)
-        click.echo()
+            click.echo("\nDry run, so nothing was changed.")
+        elif click.confirm("\nApply these rules?"):
+            if not LifecycleManager(s3_config.bucket, s3_config.region).apply_lifecycle_policy(policy_path):
+                raise click.ClickException("Could not apply the rules. See the error above")
+            click.echo("✅ Storage rules applied")
 
     finally:
         db_manager.close()
@@ -1740,8 +1663,8 @@ def show_lifecycle(ctx):
     )
 
     try:
-        bucket_name = backup_manager.s3_config.primary_bucket
-        region = backup_manager.s3_config.aws_region
+        bucket_name = backup_manager.s3_config.bucket
+        region = backup_manager.s3_config.region
 
         lifecycle_mgr = LifecycleManager(bucket_name, region)
         lifecycle_mgr.show_current_policy()

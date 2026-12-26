@@ -8,14 +8,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import List
 
-import boto3
-from botocore.config import Config as BotoConfig
 from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy import func
 
 from models import FitsFile, ProcessedFile
 from processed_catalog import ProcessedFileCataloger
 from processed_catalog.metadata_extractor import last_modified
+from s3_backup.aws import explain, quick_client
+from s3_backup.bucket_setup import recorded_elsewhere
 from s3_backup.manager import S3BackupManager, format_size
 from s3_backup.models import S3BackupArchive, S3BackupConfig, S3BackupProcessedFileRecord
 from s3_backup.validation import ignored_sessions, last_validation_result
@@ -28,11 +28,10 @@ WARN_INTERMEDIATE_KEY = "health_warn_intermediate"
 # Suggest validating again after this long
 VALIDATION_MAX_DAYS = 90
 
-# Uploads that S3 should move to cheaper storage: backup rule, its default
-# policies, and where the files are
+# Uploads that S3 should move to cheaper storage: backup rule, and where the files are
 ARCHIVED = (
-    ("raw_lights", "fast", "deep", "raw_archives", "backups/raw"),
-    ("final_outputs", "standard", "flexible", None, "backups/processed"),
+    ("raw_lights", "raw_archives", "backups/raw"),
+    ("final_outputs", None, "backups/processed"),
 )
 
 
@@ -45,6 +44,7 @@ def run_checks(manager: S3BackupManager, db_service, database_path: str, busy: b
     """Run every check. busy means a backup is running and using the temp folder."""
     checks = (
         ("s3", lambda: _check_s3(manager)),
+        ("elsewhere", lambda: _check_elsewhere(manager, db_service)),
         ("rules", lambda: _check_rules(manager)),
         ("raw", lambda: _check_raw(db_service)),
         ("intermediate", lambda: _check_processed(db_service, database_path, "intermediate")),
@@ -57,7 +57,9 @@ def run_checks(manager: S3BackupManager, db_service, database_path: str, busy: b
     results = []
     for name, check in checks:
         try:
-            results.append(check())
+            result = check()
+            if result:
+                results.append(result)
         except Exception as e:
             logger.error(f"Health check '{name}' failed: {e}", exc_info=True)
             results.append(_result(name, None, f"Could not check: {name}", str(e)))
@@ -65,10 +67,7 @@ def run_checks(manager: S3BackupManager, db_service, database_path: str, busy: b
 
 
 def _client(manager: S3BackupManager):
-    """An S3 client that gives up quickly, so the page isn't kept waiting."""
-    return boto3.client("s3", config=BotoConfig(
-        region_name=manager.s3_config.region, connect_timeout=5, read_timeout=10, retries={"max_attempts": 1}
-    ))
+    return quick_client("s3", manager.s3_config.region)
 
 
 def _check_s3(manager) -> dict:
@@ -77,8 +76,20 @@ def _check_s3(manager) -> dict:
     try:
         _client(manager).head_bucket(Bucket=manager.s3_config.bucket)
     except (BotoCoreError, ClientError) as e:
-        return _result("s3", False, "Can't reach the S3 bucket", str(e))
+        return _result("s3", False, "Can't use the S3 bucket", explain(e))
     return _result("s3", True, "S3 bucket is reachable")
+
+
+def _check_elsewhere(manager, db_service):
+    """Backups in another bucket count as backed up, so they aren't uploaded to this one."""
+    session = db_service.db_manager.get_session()
+    try:
+        elsewhere = recorded_elsewhere(session, manager.s3_config.bucket)
+    finally:
+        session.close()
+    if elsewhere and manager.s3_config.enabled:
+        return _result("elsewhere", False, "Some backups are in another bucket",
+                       "; ".join(f"{_count(count, 'file')} in {bucket}" for bucket, count in elsewhere.items()))
 
 
 def _check_rules(manager) -> dict:
@@ -97,12 +108,8 @@ def _check_rules(manager) -> dict:
     rules = [rule for rule in rules if rule["Status"] == "Enabled"]
     config = manager.s3_config.config
     problems = []
-    for name, archive_policy, backup_policy, path, prefix in ARCHIVED:
-        policies = config.get("backup_rules", {}).get(name, {})
-        tags = {
-            "archive_policy": policies.get("archive_policy", archive_policy),
-            "backup_policy": policies.get("backup_policy", backup_policy),
-        }
+    for name, path, prefix in ARCHIVED:
+        tags = dict(zip(("archive_policy", "backup_policy"), manager.s3_config.storage_policy(name)))
         if "never" in tags.values():
             continue  # Kept in Standard on purpose
         prefix = config.get("s3_paths", {}).get(path, prefix)
@@ -111,7 +118,7 @@ def _check_rules(manager) -> dict:
     if not any("AbortIncompleteMultipartUpload" in rule for rule in rules):
         problems.append("interrupted uploads are never removed")
     if problems:
-        return _result("rules", False, "Storage rules are missing in S3", "; ".join(problems))
+        return _result("rules", False, "Storage rules are missing in S3", "; ".join(problems), action="add_rules")
     return _result("rules", True, "S3 moves backups to cheaper storage and removes interrupted uploads")
 
 

@@ -90,6 +90,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `validation.py` | Scores files for metadata completeness |
 | `equipment_manager.py` | Loads camera/telescope/filter definitions from JSON files |
 | `auth.py` | Users, password hashing and login sessions; `web/login_gate.py` requires a login for every request except its `PUBLIC_PATHS` |
+| `s3_backup/` | S3 backups. All AWS clients come from `aws.py`, which picks the access key; `bucket_setup.py` creates and checks buckets |
 | `processing_session_manager.py` | Manages processing workflows end-to-end |
 
 ### Database Schema (key tables)

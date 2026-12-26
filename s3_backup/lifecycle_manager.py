@@ -5,8 +5,10 @@ import logging
 from pathlib import Path
 from typing import Dict, Optional
 
-import boto3
 from botocore.exceptions import ClientError
+
+from s3_backup import aws
+from s3_backup.bucket_setup import apply_storage_rules
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +25,7 @@ class LifecycleManager:
         """
         self.bucket_name = bucket_name
         self.region = region
-        self.s3_client = boto3.client('s3', region_name=region)
+        self.s3_client = aws.client('s3', region)
 
     def apply_lifecycle_policy(self, policy_file: Optional[Path] = None) -> bool:
         """Apply lifecycle policy to S3 bucket.
@@ -48,11 +50,8 @@ class LifecycleManager:
             logger.info(f"Bucket: {self.bucket_name}")
             logger.info(f"Rules: {len(policy.get('Rules', []))}")
 
-            # Apply policy to bucket
-            self.s3_client.put_bucket_lifecycle_configuration(
-                Bucket=self.bucket_name,
-                LifecycleConfiguration=policy
-            )
+            # Other rules on the bucket are kept
+            apply_storage_rules(self.s3_client, self.bucket_name, policy['Rules'])
 
             logger.info("✓ Lifecycle policy applied successfully")
             return True
@@ -151,65 +150,6 @@ class LifecycleManager:
 
         print("="*80)
         print()
-
-    def create_custom_policy(
-        self,
-        raw_days: int = 1,
-        processed_days: int = 30,
-        database_days: int = 7,
-        notes_days_ia: int = 30,
-        notes_days_glacier: int = 90
-    ) -> Dict:
-        """Create a custom lifecycle policy with specified transition days.
-
-        Args:
-            raw_days: Days before raw backups move to Deep Archive
-            processed_days: Days before processed files move to Glacier
-            database_days: Days before database backups move to Deep Archive
-            notes_days_ia: Days before notes move to Standard-IA
-            notes_days_glacier: Days before notes move to Glacier
-
-        Returns:
-            Dictionary with lifecycle policy
-        """
-        policy = {
-            "Rules": [
-                {
-                    "Id": "TransitionRawBackupsToDeepArchive",
-                    "Status": "Enabled",
-                    "Filter": {"Prefix": "backups/raw/"},
-                    "Transitions": [
-                        {"Days": raw_days, "StorageClass": "DEEP_ARCHIVE"}
-                    ]
-                },
-                {
-                    "Id": "TransitionProcessedToGlacier",
-                    "Status": "Enabled",
-                    "Filter": {"Prefix": "backups/processed/"},
-                    "Transitions": [
-                        {"Days": processed_days, "StorageClass": "GLACIER_FLEXIBLE_RETRIEVAL"}
-                    ]
-                },
-                {
-                    "Id": "TransitionDatabaseBackupsToDeepArchive",
-                    "Status": "Enabled",
-                    "Filter": {"Prefix": "backups/database/"},
-                    "Transitions": [
-                        {"Days": database_days, "StorageClass": "DEEP_ARCHIVE"}
-                    ]
-                },
-                {
-                    "Id": "TransitionNotesToStandardIA",
-                    "Status": "Enabled",
-                    "Filter": {"Prefix": "backups/notes/"},
-                    "Transitions": [
-                        {"Days": notes_days_ia, "StorageClass": "STANDARD_IA"},
-                        {"Days": notes_days_glacier, "StorageClass": "GLACIER_FLEXIBLE_RETRIEVAL"}
-                    ]
-                }
-            ]
-        }
-        return policy
 
 
 def estimate_costs(total_gb: float, storage_class: str, rates: Dict[str, float]) -> Dict[str, float]:

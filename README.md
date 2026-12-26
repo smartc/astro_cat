@@ -210,15 +210,14 @@ python main.py validate raw --check-files --remove-missing --dry-run
 
 Optional. Backs up raw imaging sessions, processed files, notes and the database, and can move them to cheaper Glacier storage over time.
 
-1. Create a bucket and set up AWS credentials (`aws configure`).
-2. Run `python -m s3_backup.cli init-config`, then set `enabled`, `aws_region` and `buckets.primary` in `s3_config.json`.
-3. Test with one session, then upload the rest:
+Open the **S3 Backup** page and choose **Set Up**. It helps you create an access key at AWS, creates a bucket (or connects one you have), adds the rules that move backups to cheaper storage, and tests everything. You need an AWS account, and HTTPS to enter the key from another computer.
+
+Then use the buttons on the same page, or the command line:
 
 ```bash
 python -m s3_backup.cli upload --session-id <id>
 python -m s3_backup.cli verify --session-id <id>
 python -m s3_backup.cli upload               # everything not yet backed up
-python -m s3_backup.cli configure-lifecycle  # move older backups to Glacier
 python -m s3_backup.cli backup-database
 ```
 

@@ -13,6 +13,10 @@
 - **Login.** The web interface now needs a username and password, including the database browser, WebDAV and S3 pages. The user icon at the top of each page has your account settings and "Log out". The Account page lists the browsers you are logged in on, and can rename them or log them out. A login lasts 30 days after its last use, and at most 60 days. If you forget it, run `python main.py user reset-password`.
 - **Passkeys.** Log in with your fingerprint, face, PIN or security key. AstroCat offers to add one when you create your login. Add and remove passkeys later on the Account page, or with `python main.py user list-passkeys` and `remove-passkeys`. They need HTTPS.
 
+- **S3 setup in the web interface.** **Set Up** on the S3 page helps you create an access key, creates or connects a bucket, adds the storage rules and tests everything. You no longer need the AWS command line or `s3_config.json`. The key is kept in the server's AWS credentials file and never shown again. Existing setups keep working as they are.
+- **S3 settings in the web interface.** Choose when raw and processed files move to cheaper storage, how long thawed copies are kept, the temporary folder and the number of upload connections. Changes, including turning S3 backup on or off, apply without a restart.
+- Backup Health can add missing storage rules, and warns if some backups are in another bucket.
+
 ### Security
 
 - AstroCat warns you if other users of the server can open the database file, which now holds your password hash. New databases, and the temporary copy made for a backup, are only for your own user.
@@ -24,8 +28,15 @@
 
 - **New dashboard layout.** New imaging sessions are at the top, in a compact table, next to a **Backup Health** card that shows whether anything needs backing up or validating. The file counts are now a card beside Imaging Sessions, Processing Sessions and File Management.
 
+### Removed
+
+- S3 settings that never did anything: compression, retries, email, bandwidth limit, archive size and logging. They are removed from `s3_config.json` the next time you save a setting.
+
 ### Fixed
 
+- The S3 page loads even if the bucket can't be reached, so you can fix the settings.
+- `configure-lifecycle`, `show-lifecycle` and `init-config` failed. `configure-lifecycle` now also keeps the bucket's other rules. Its `--raw-days`, `--processed-days` and `--database-days` options are gone.
+- Raw backups checked for free space on the wrong drive if the temporary folder was a relative path.
 - **Importing no longer overwrites library files.** A second batch for the same target, filter and date restarted its numbering at 0001 and replaced the earlier files. Numbering now continues, and an existing file is never overwritten. ([#33](https://github.com/smartc/astro_cat/issues/33))
 - **Automatic import tries again after a failure.** Files from a failed import, or already waiting when the app started, were never picked up. ([#34](https://github.com/smartc/astro_cat/issues/34))
 - Automatic import now follows the "ignore files newer than" setting, and leaves those files out completely until they are old enough.

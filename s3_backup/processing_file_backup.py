@@ -10,13 +10,13 @@ from typing import List, Dict, Optional, Tuple
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-import boto3
 from botocore.exceptions import ClientError
 from tqdm import tqdm
 
 # Import all models from main models.py
 from models import ProcessingSession, ProcessedFile, DatabaseManager
 from processed_catalog.metadata_extractor import get_directory_size, last_modified
+from s3_backup import aws
 from s3_backup.models import S3BackupProcessedFileRecord
 from s3_backup.progress import BackupStopped
 
@@ -57,7 +57,7 @@ class UploadProgressCallback:
 class ProcessingSessionFileBackup:
     """Manages individual file backups for processing sessions to S3."""
     
-    def __init__(self, config, s3_config, db_service):
+    def __init__(self, config, s3_config, db_service, auto_cleanup: bool = True):
         """
         Initialize backup manager.
         
@@ -66,8 +66,6 @@ class ProcessingSessionFileBackup:
             s3_config: S3BackupConfig object (from s3_backup.manager)
             db_service: Database service
         """
-        from boto3.s3.transfer import TransferConfig
-
         self.config = config
         self.s3_config = s3_config
         self.db_service = db_service
@@ -82,21 +80,14 @@ class ProcessingSessionFileBackup:
             self.temp_dir = Path(tempfile.gettempdir()) / "astrocat_processed"
         
         self.temp_dir.mkdir(parents=True, exist_ok=True)
-        self._cleanup_orphaned_tarballs()  # Clean up any leftover files
+        if auto_cleanup:
+            self._cleanup_orphaned_tarballs()  # Clean up any leftover files
 
         # Initialize S3 client only if enabled
         if s3_config.enabled:
-            self.s3_client = boto3.client(
-                's3',
-                region_name=s3_config.region
-            )
-
-            upload_settings = self.s3_config.config.get('upload_settings', {})
-            self.transfer_config = TransferConfig(
-                multipart_threshold=upload_settings.get('multipart_threshold_mb', 100) * 1024 * 1024,
-                multipart_chunksize=upload_settings.get('multipart_chunksize_mb', 25) * 1024 * 1024,
-                max_concurrency=upload_settings.get('max_concurrency', 4),
-                use_threads=upload_settings.get('use_threads', True)
+            self.s3_client = aws.client('s3', s3_config.region)
+            self.transfer_config = s3_config.transfer_config(
+                multipart_threshold=100 * 1024 * 1024, multipart_chunksize=25 * 1024 * 1024
             )
 
             self.bucket = s3_config.bucket
@@ -327,9 +318,7 @@ class ProcessingSessionFileBackup:
         try:
             logger.info(f"Uploading {file_record.filename} to S3...")
             
-            rules = self.s3_config.config.get('backup_rules', {}).get('final_outputs', {})
-            archive_policy = rules.get('archive_policy', 'standard')
-            backup_policy = rules.get('backup_policy', 'flexible')
+            archive_policy, backup_policy = self.s3_config.storage_policy('final_outputs')
             tags = f"archive_policy={archive_policy}&backup_policy={backup_policy}"
             
             content_type = 'application/x-tar' if needs_tarball else {
