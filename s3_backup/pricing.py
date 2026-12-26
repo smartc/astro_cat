@@ -16,6 +16,7 @@ from typing import Dict, Optional, Tuple
 logger = logging.getLogger(__name__)
 
 PRICE_LIST_URL = "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/{service}/current/{region}/index.json"
+PRICING_PAGE_URL = "https://aws.amazon.com/s3/pricing/"
 CACHE_FILE = Path("aws_prices_cache.json")
 MAX_AGE = timedelta(days=7)
 RETRY_SECONDS = 3600
@@ -95,6 +96,24 @@ def _fetch_rates(region: str) -> Dict[str, float]:
         if missing:
             raise ValueError(f"No price for {', '.join(missing)} in {region}")
     return rates
+
+
+def price_sources(region: str) -> dict:
+    """Where to verify AWS's prices for a region.
+
+    Links to the CSV version of the price lists, because it opens in a
+    spreadsheet. It has the same prices as the JSON version read here.
+    """
+    return {
+        "page": PRICING_PAGE_URL,
+        "lists": {
+            service: PRICE_LIST_URL.format(service=service, region=region).replace(".json", ".csv")
+            for service in USAGE_TYPES
+        },
+        "usage_types": {
+            name: usage_type for items in USAGE_TYPES.values() for name, (usage_type, _) in items.items()
+        },
+    }
 
 
 def _load_saved(region: str) -> Optional[dict]:

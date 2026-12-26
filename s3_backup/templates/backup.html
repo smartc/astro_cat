@@ -242,12 +242,18 @@
                     </table>
                 </div>
                 
-                <div v-if="pricing" class="mt-2 text-xs" :class="pricing.outdated || pricing.source === 'config' ? 'text-yellow-800' : 'text-gray-500'">
-                    <span v-if="pricing.source === 'aws'">Costs use AWS prices for {{ pricing.region }} in USD, checked {{ new Date(pricing.checked_at).toLocaleDateString() }}</span>
+                <div class="mt-2 text-xs" :class="pricingError || pricing?.outdated || pricing?.source === 'config' ? 'text-yellow-800' : 'text-gray-500'" data-prices>
+                    <span v-if="!pricing">{{ pricingError ? `Could not load prices: ${pricingError}` : 'Checking prices…' }}</span>
+                    <span v-else-if="pricing.source === 'aws'">Costs use AWS prices for {{ pricing.region }} in USD, checked {{ new Date(pricing.checked_at).toLocaleDateString() }}</span>
                     <span v-else-if="pricing.source === 'manual'">Costs use your own prices</span>
                     <span v-else>⚠️ AWS prices are not available. Costs use your own prices</span>
-                    <span v-if="pricing.outdated">. Newer prices could not be downloaded</span>
+                    <span v-if="pricing?.outdated">. Newer prices could not be downloaded</span>
                     <button @click="editPrices" class="ml-2 text-blue-600">Edit prices</button>
+                    <p v-if="priceSources" class="mt-1 text-gray-500">
+                        Verify at AWS: <a :href="priceSources.page" target="_blank" rel="noopener" class="text-blue-600">pricing page</a>,
+                        or the price lists (CSV downloads):
+                        <template v-for="(label, service, index) in priceListLabels" :key="service">{{ index ? ', ' : '' }}<a :href="priceSources.lists[service]" target="_blank" rel="noopener" class="text-blue-600">{{ label }}</a></template>
+                    </p>
                 </div>
                 <div v-if="priceForm" class="mt-2 p-4 rounded border border-gray-200 text-sm" data-price-form>
                     <label class="flex items-center gap-2 mb-1"><input type="radio" :value="false" v-model="priceForm.own_prices"> Use AWS prices, updated weekly</label>
@@ -263,14 +269,14 @@
                             </thead>
                             <tbody>
                                 <tr v-for="(label, storageClass) in priceLabels" :key="storageClass">
-                                    <td class="pr-4 py-1 text-gray-700">{{ label }}</td>
+                                    <td class="pr-4 py-1 text-gray-700">{{ label }}<span v-if="priceSources" class="block text-xs text-gray-500">{{ priceSources.usage_types[storageClass] }}</span></td>
                                     <td class="pr-4 py-1 text-gray-700">{{ priceForm.aws ? priceForm.aws.rates[storageClass] : '—' }}</td>
                                     <td class="py-1"><input type="number" step="any" min="0" v-model.number="priceForm.rates[storageClass]" :aria-label="'My price for ' + label" class="w-24 px-2 py-1 border border-gray-300 rounded"></td>
                                 </tr>
                             </tbody>
                         </table>
                     </div>
-                    <p class="mt-1 text-xs text-gray-500">Your prices are also used if AWS's are not available.</p>
+                    <p class="mt-1 text-xs text-gray-500">The small names are the usage types in AWS's price lists. Your prices are also used if AWS's are not available.</p>
                     <div class="flex flex-wrap gap-2 mt-3">
                         <button @click="savePrices" class="px-3 py-1 rounded text-xs font-medium transition bg-blue-500 hover:bg-blue-600 text-white">Save</button>
                         <button @click="downloadPrices" class="px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700">Check AWS now</button>
@@ -533,6 +539,13 @@
                             },
                             storageCategories: [],
                             pricing: null,
+                            pricingError: null,
+                            priceSources: null,
+                            priceListLabels: {
+                                AmazonS3: 'S3',
+                                AmazonS3GlacierDeepArchive: 'Deep Archive',
+                                AWSDataTransfer: 'data transfer'
+                            },
                             priceForm: null,
                             priceLabels: {
                                 STANDARD: 'Standard',
@@ -662,7 +675,7 @@
                             const res = await axios.get(url);
                             // The database has its own card
                             this.storageCategories = (res.data.categories || res.data).filter(c => c.name !== 'Database Backups');
-                            this.pricing = res.data.pricing || null;
+                            this.pricing = res.data.pricing || this.pricing;
                             this.lastUpdated = res.data.last_updated;
                         },
                         async loadDatabaseBackup() {
@@ -680,6 +693,15 @@
                                 this.onlyInS3 = res.data.files;
                             } catch (error) {
                                 console.error('Failed to load files only in S3:', error);
+                            }
+                        },
+                        async loadPricing() {
+                            try {
+                                const { data } = await axios.get(`${this.apiBase}/api/prices`);
+                                this.priceSources = data.sources;
+                                this.pricing = this.pricing || data.in_use;
+                            } catch (error) {
+                                this.pricingError = error.response?.data?.detail || error.message;
                             }
                         },
                         async editPrices() {
@@ -1201,6 +1223,7 @@
                     async mounted() {
                         this.refreshData();
                         this.loadConfig();
+                        this.loadPricing();
                         await this.loadActiveBackups();
                     }
                 }).mount('#app');

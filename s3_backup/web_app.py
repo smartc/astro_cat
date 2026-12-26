@@ -30,6 +30,7 @@ from s3_backup.pricing import (
     configured_rates,
     get_aws_prices,
     get_storage_prices,
+    price_sources,
     save_own_prices,
     uses_own_prices,
 )
@@ -514,7 +515,14 @@ def get_prices(refresh: bool = False):
     aws = get_aws_prices(s3_config.region, refresh)
     if refresh and (not aws or aws["outdated"] or not _checked_just_now(aws)):
         raise HTTPException(status_code=502, detail="AWS's price list could not be read. See the server log")
-    return {"own_prices": uses_own_prices(s3_config), "rates": configured_rates(s3_config), "aws": aws}
+    in_use = get_storage_prices(s3_config)
+    return {
+        "own_prices": uses_own_prices(s3_config),
+        "rates": configured_rates(s3_config),
+        "aws": aws,
+        "in_use": {key: in_use[key] for key in ("source", "region", "checked_at", "outdated")},
+        "sources": price_sources(s3_config.region),
+    }
 
 
 def _checked_just_now(prices: dict) -> bool:
