@@ -1,18 +1,20 @@
 # Changelog
 
-## Unreleased
+## v1.10.0
+
+Changes since v1.9.0.
 
 ### Before you update
 
 - Run `pip install -r requirements.txt`, because passkeys need new packages. Then restart the service.
 - Open the web interface right after restarting and create your login.
+- If you open the Database Browser directly on port 8081, its address now ends with `/db-browser/`.
 - Scripts and WebDAV programs that use port 8000 without a browser now get a "Please log in" error.
 
 ### Added
 
 - **Login.** The web interface now needs a username and password, including the database browser, WebDAV and S3 pages. The user icon at the top of each page has your account settings and "Log out". The Account page lists the browsers you are logged in on, and can rename them or log them out. A login lasts 30 days after its last use, and at most 60 days. If you forget it, run `python main.py user reset-password`.
 - **Passkeys.** Log in with your fingerprint, face, PIN or security key. AstroCat offers to add one when you create your login. Add and remove passkeys later on the Account page, or with `python main.py user list-passkeys` and `remove-passkeys`. They need HTTPS.
-
 - **S3 setup in the web interface.** **Set Up** on the S3 page helps you create an access key, creates or connects a bucket, adds the storage rules and tests everything. You no longer need the AWS command line or `s3_config.json`. The key is kept in the server's AWS credentials file and never shown again. Existing setups keep working as they are.
 - **S3 settings in the web interface.** Choose when raw and processed files move to cheaper storage, how long thawed copies are kept, the temporary folder and the number of upload connections. Changes, including turning S3 backup on or off, apply without a restart.
 - Backup Health can add missing storage rules, and warns if some backups are in another bucket.
