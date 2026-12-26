@@ -96,22 +96,23 @@
                             <dt class="text-xs font-medium text-gray-500 uppercase">🪣 Bucket</dt>
                             <dd class="mt-1 font-bold text-gray-800 break-words">{{ config.bucket }}</dd>
                             <dd class="mt-1 text-xs text-gray-500">Region: {{ config.aws_region }}</dd>
+                            <dd class="mt-3"><button @click="startSetup('bucket')" :disabled="!!settingsBusy" class="px-3 py-1 rounded bg-gray-200 hover:bg-gray-300 text-gray-700" data-change>Change Bucket</button></dd>
                         </div>
                         <div class="p-4 rounded border border-gray-200 bg-gray-50">
                             <dt class="text-xs font-medium text-gray-500 uppercase">🔑 Access key</dt>
                             <dd class="mt-1 font-bold" :class="config.key ? 'text-gray-800' : 'text-red-600'">{{ config.key ? `•••• ${config.key.ends_with}` : 'None' }}</dd>
                             <dd v-if="config.key" class="mt-1 text-xs text-gray-500">{{ config.key.own ? 'Entered in AstroCat' : "From this server's AWS settings" }}</dd>
+                            <dd class="mt-3"><button @click="startSetup('key')" :disabled="!!settingsBusy" class="px-3 py-1 rounded bg-gray-200 hover:bg-gray-300 text-gray-700" data-change-key>Change Key</button></dd>
                         </div>
                     </dl>
                     <div class="flex flex-wrap gap-2 mt-3">
                         <button @click="testConnection" :disabled="settingsBusy" class="px-4 py-2 rounded font-medium bg-blue-500 hover:bg-blue-600 text-white" data-test>Test Connection</button>
-                        <button @click="startSetup" class="px-4 py-2 rounded font-medium bg-gray-200 hover:bg-gray-300 text-gray-700" data-change>Change Bucket or Key</button>
                     </div>
                 </div>
 
                 <div v-if="setup" class="mb-6 space-y-6" data-setup>
                     <!-- 1. Bucket -->
-                    <section>
+                    <section v-if="setup.mode !== 'key'">
                         <h3 class="font-bold text-gray-800 mb-2">1. Choose a bucket</h3>
                         <p class="text-gray-500 mb-2">A bucket is the place at AWS where your backups are kept.</p>
                         <div class="flex flex-wrap gap-4 mb-3">
@@ -145,17 +146,21 @@
 
                     <!-- 2. Access key -->
                     <section>
-                        <h3 class="font-bold text-gray-800 mb-2">2. Give AstroCat access</h3>
+                        <h3 class="font-bold text-gray-800 mb-2">{{ { key: 'Change the access key', bucket: '2. Check the access key' }[setup.mode] || '2. Give AstroCat access' }}</h3>
                         <p v-if="config.key" class="mb-2" data-key>{{ keyText }}
                             <button v-if="config.key.own" @click="removeKey" :disabled="settingsBusy" class="ml-2 text-red-600 underline" data-remove-key>Remove</button>
                         </p>
-                        <details :open="!config.key" data-key-help>
+                        <div v-if="setup.mode === 'bucket' && config.key" class="mb-3 p-3 rounded bg-yellow-50 border border-yellow-200 text-yellow-800" data-policy-note>
+                            <p>If this key only has access to the old bucket, change its permissions before you connect. In the <a href="https://console.aws.amazon.com/iam/home#/users" target="_blank" rel="noopener" class="underline">AWS console</a>, open the key's user, edit its policy, and replace it with this. The key then no longer has access to the old bucket.</p>
+                            <button @click="copyPolicy" :disabled="!setup.policy" class="mt-2 px-3 py-1 rounded bg-gray-200 hover:bg-gray-300 text-gray-700" data-copy-new>{{ setup.copied ? '✓ Copied' : setup.name ? `Copy permissions for ${setup.name}` : 'Enter the bucket name first' }}</button>
+                        </div>
+                        <details :open="!config.key || setup.mode === 'key'" data-key-help>
                             <summary class="cursor-pointer text-blue-600">{{ config.key ? 'Use another access key' : 'How to get an access key' }}</summary>
                             <ol class="list-decimal ml-6 mt-2 space-y-2">
                                 <li>Open <a :href="createUserLink" target="_blank" rel="noopener" class="text-blue-600 underline">Create user</a> in the AWS console. Enter a name such as <code>astrocat</code>. Leave console access off, and create the user without permissions. Users work in every region, so it doesn't matter if AWS shows another region or "Global".</li>
-                                <li>Open the new user. Choose <strong>Add permissions → Create inline policy → JSON</strong>, and replace what is there with this. It only gives access to the bucket above.
+                                <li>Open the new user. Choose <strong>Add permissions → Create inline policy → JSON</strong>, and replace what is there with this. It only gives access to {{ setup.mode === 'key' ? 'your bucket' : 'the bucket above' }}.
                                     <div class="mt-2">
-                                        <button @click="copyPolicy" :disabled="!setup.name" class="px-3 py-1 rounded bg-gray-200 hover:bg-gray-300 text-gray-700" data-copy>{{ setup.copied ? '✓ Copied' : 'Copy permissions' }}</button>
+                                        <button @click="copyPolicy" :disabled="!setup.policy" class="px-3 py-1 rounded bg-gray-200 hover:bg-gray-300 text-gray-700" data-copy>{{ setup.copied ? '✓ Copied' : 'Copy permissions' }}</button>
                                         <span v-if="!setup.name" class="ml-2 text-gray-500">Enter the bucket name first</span>
                                         <details v-if="setup.policy" class="mt-2"><summary class="cursor-pointer text-blue-600">Show permissions</summary><pre class="mt-2 p-3 bg-gray-100 rounded text-xs overflow-x-auto" data-policy>{{ setup.policy }}</pre></details>
                                     </div>
@@ -177,7 +182,8 @@
                     </section>
 
                     <!-- 3. Connect -->
-                    <section>
+                    <button v-if="setup.mode === 'key'" @click="setup = null" class="px-4 py-2 rounded font-medium bg-gray-200 hover:bg-gray-300 text-gray-700">Cancel</button>
+                    <section v-else>
                         <h3 class="font-bold text-gray-800 mb-2">3. {{ setup.create ? 'Create the bucket' : 'Connect' }}</h3>
                         <p class="text-gray-500 mb-3">AstroCat tests the bucket with a small file, which it deletes again.</p>
                         <div class="flex flex-wrap gap-2">
@@ -1229,7 +1235,7 @@
                                 return;
                             }
                             this.$refs.settings.showModal();
-                            if (!this.config.bucket) await this.startSetup();
+                            if (!this.config.bucket) await this.startSetup('new');
                         },
                         closeSettings() {
                             const typed = this.setup?.key_id || this.setup?.secret;
@@ -1237,12 +1243,17 @@
                             this.setup = null;  // Don't keep a typed key
                             this.$refs.settings.close();
                         },
-                        async startSetup() {
+                        // mode: 'bucket' or 'key' to change only that, or 'new'
+                        async startSetup(mode) {
                             this.steps = this.settingsMessage = null;
                             const setup = {
-                                create: true, name: '', region: this.config.aws_region, versioning: true, add_rules: true,
+                                mode, create: true, name: '', region: this.config.aws_region, versioning: true, add_rules: true,
                                 regions: [], buckets: null, key_id: '', secret: '', keyMessage: null, policy: '', copied: false
                             };
+                            if (mode === 'key') {
+                                this.setup = { ...setup, create: false, name: this.config.bucket };
+                                return;
+                            }
                             await this.whileBusy('Loading…', async () => {
                                 const { data } = await axios.get(`${this.apiBase}/api/setup`);
                                 // The permissions at AWS are for this name, so keep it if the page is reloaded
@@ -1278,13 +1289,20 @@
                             this.setup.copied = true;
                         },
                         async saveKey() {
+                            const { key_id, secret, mode } = this.setup;
                             this.setup.keyMessage = null;
                             this.settingsBusy = 'Checking the key with AWS…';
                             try {
-                                const { data } = await axios.post(`${this.apiBase}/api/setup/key`, { key_id: this.setup.key_id, secret: this.setup.secret });
+                                const { data } = await axios.post(`${this.apiBase}/api/setup/key`, { key_id, secret, same_bucket: mode === 'key' });
                                 this.config.key = data.key;
                                 this.setup.key_id = this.setup.secret = '';
-                                this.setup.keyMessage = { ok: true, root: data.root, text: `✓ Key saved. It belongs to ${data.root ? 'the account owner' : `user ${data.user}`} of AWS account ${data.account}.` };
+                                const unfinished = this.config.bucket && !data.works ? ` It can't use ${this.config.bucket}, so finish step 3 to keep making backups.` : '';
+                                this.setup.keyMessage = { ok: true, root: data.root, text: `✓ Key saved. It belongs to ${data.root ? 'the account owner' : `user ${data.user}`} of AWS account ${data.account}.${unfinished}` };
+                                if (mode === 'key') {
+                                    this.settingsMessage = this.setup.keyMessage;
+                                    this.setup = null;
+                                    this.loadHealth();
+                                }
                             } catch (error) {
                                 this.setup.keyMessage = { ok: false, text: this.errorText(error) };
                             } finally {
@@ -1585,7 +1603,7 @@
                             if (this.setup?.name === name) this.setup.policy = JSON.stringify(data, null, 2);
                         },
                         'setup.create'(create) {
-                            if (this.setup) this.setup.name = create ? this.setup.suggested : '';
+                            if (this.setup && this.setup.mode !== 'key') this.setup.name = create ? this.setup.suggested : '';
                         },
                         'restore.selected'() {
                             this.restore.estimate = null;

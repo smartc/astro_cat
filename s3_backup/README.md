@@ -124,7 +124,7 @@ Open the S3 page and choose **Set Up**:
 
 **Settings** on the same page changes when backups move to cheaper storage, how long thawed copies are kept, the temporary folder and the number of upload connections. Changes apply without a restart, but not while a backup is running.
 
-**Changing the bucket** leaves existing backups in the old one. They still count as backed up, so they are not uploaded to the new bucket. If you connect a bucket that already has AstroCat backups, `python -m s3_backup.cli sync-database` adds them to your catalog.
+**Changing the bucket** leaves existing backups in the old one. They still count as backed up, so they are not uploaded to the new bucket. If you connect a bucket that already has AstroCat backups, `python -m s3_backup.cli sync-database` adds them to your catalog. If the access key only has access to the old bucket, change its permissions at AWS first. **Change Bucket** gives you the new ones to copy.
 
 ### Setup Script
 

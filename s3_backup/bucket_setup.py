@@ -136,6 +136,16 @@ def find_region(bucket: str, region: str) -> str:
     return found
 
 
+def key_works(bucket: str, region: str, key) -> bool:
+    """Whether a key that isn't saved yet can use this bucket."""
+    try:
+        quick_client("s3", region, key).head_bucket(Bucket=bucket)
+        return True
+    except ClientError as e:
+        logger.info(f"The new key can't use {bucket}: {e}")
+        return False
+
+
 def list_buckets(region: str) -> Optional[List[str]]:
     """The names of the account's buckets, or None if the key may not list them."""
     try:

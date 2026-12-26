@@ -517,6 +517,7 @@ class StorageSettings(BaseModel):
 class AccessKey(BaseModel):
     key_id: str
     secret: SecretStr
+    same_bucket: bool = False  # Only save it if it can use the bucket in use
 
 
 class BucketChoice(BaseModel):
@@ -615,6 +616,10 @@ def save_access_key(key: AccessKey, request: Request):
     key_id, secret = key.key_id.strip(), key.secret.get_secret_value().strip()
     try:
         owner = aws.check_key(key_id, secret)
+        s3_config = backup_manager.s3_config
+        works = not s3_config.has_bucket or bucket_setup.key_works(s3_config.bucket, s3_config.region, (key_id, secret))
+        if key.same_bucket and not works:
+            raise ValueError(f"This key can't use {s3_config.bucket}, so the current key was kept. Check the permissions")
         aws.save_key(key_id, secret)
     except (BotoCoreError, ClientError, ValueError) as e:
         raise HTTPException(status_code=400, detail=aws.explain(e))
@@ -623,7 +628,7 @@ def save_access_key(key: AccessKey, request: Request):
         raise HTTPException(status_code=500, detail=f"Could not save the access key: {e}")
     _use_new_key()
     logger.info(f"Saved an access key of AWS user {owner['user']}")
-    return {"key": aws.key_in_use(), **owner}
+    return {"key": aws.key_in_use(), "works": works, **owner}
 
 
 @app.delete("/api/setup/key")
