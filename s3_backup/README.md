@@ -429,6 +429,7 @@ The **Backup Health** card on the S3 page runs these quick checks each time the 
 
 - the S3 bucket is reachable
 - the bucket has the lifecycle rules that move backups to cheaper storage and remove interrupted uploads (needs the `s3:GetLifecycleConfiguration` permission)
+- raw, intermediate and final files are backed up. It looks in the processing session folders, so new files show up before they are cataloged. Raw sessions you ignored in the validation results don't count. Use **Don't warn** if you don't back up intermediate files
 - the temporary folder has room for the largest session
 - no temporary files are left from interrupted backups
 - `pigz` is installed, for faster compression

@@ -509,7 +509,8 @@
                         <span :class="check.ok ? 'text-green-600' : check.ok === false ? 'text-yellow-600' : 'text-gray-400'" class="font-bold">{{ check.ok ? '✓' : check.ok === false ? '⚠' : '–' }}</span>
                         <span class="min-w-0">
                             <span class="text-gray-900">{{ check.text }}</span>
-                            <button v-if="check.can_clean_up" class="ml-2 text-blue-600 hover:underline" @click="cleanupOrphans">Clean up</button>
+                            <button v-if="check.action && !hasAnyBackupRunning" class="ml-2 text-blue-600 hover:underline" @click="runHealthAction(check)">{{ healthActions[check.action] }}</button>
+                            <button v-if="check.warning !== undefined" class="ml-2 text-gray-500 hover:underline" @click="setWarnIntermediate(!check.warning)">{{ check.warning ? "Don't warn" : 'Warn me' }}</button>
                             <span v-if="check.detail" class="block text-xs text-gray-500 break-words">{{ check.detail }}</span>
                         </span>
                     </li>
@@ -569,6 +570,7 @@
                             },
                             health: [],
                             healthError: null,
+                            healthActions: { clean_up: 'Clean up', validate: 'Validate now', backup: 'Back up' },
                             storageCategories: [],
                             pricing: null,
                             pricingError: null,
@@ -730,6 +732,19 @@
                         async loadStatus() {
                             const res = await axios.get(`${this.apiBase}/api/status`);
                             this.status = res.data;
+                        },
+                        runHealthAction(check) {
+                            if (check.action === 'clean_up') this.cleanupOrphans();
+                            else if (check.action === 'validate') this.validateBackups();
+                            else this.startBackup(check.category);
+                        },
+                        async setWarnIntermediate(warn) {
+                            try {
+                                await axios.post(`${this.apiBase}/api/health/warn-intermediate`, { warn });
+                            } catch (error) {
+                                alert(`Could not save: ${error.response?.data?.detail || error.message}`);
+                            }
+                            await this.loadHealth();
                         },
                         async loadHealth() {
                             try {

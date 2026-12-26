@@ -23,7 +23,7 @@ sys.path.append(str(Path(__file__).parent.parent))
 from config import load_config
 # Import all models from main models.py
 from models import DatabaseManager, DatabaseService, ImagingSession as SessionModel, ProcessedFile
-from s3_backup.health import run_checks
+from s3_backup.health import run_checks, set_warn_intermediate
 from s3_backup.manager import S3BackupManager, S3BackupConfig
 from s3_backup.pricing import (
     DEFAULT_RATES,
@@ -203,19 +203,18 @@ async def _get_storage_categories_internal(session_db):
 
         total_local_size = 0
         backed_up_size = 0
-        sessions_with_local_files = set()
+        local_not_backed_count = 0
 
         for f in all_fits:
             file_path = Path(f.folder) / f.file
             if file_path.exists():
                 size = file_path.stat().st_size
                 total_local_size += size
-                sessions_with_local_files.add(f.imaging_session_id)
                 if f.imaging_session_id in backed_up_sessions:
                     backed_up_size += size
+                else:
+                    local_not_backed_count += 1
 
-        # Count sessions not backed up (not individual files)
-        local_not_backed_count = len(sessions_with_local_files - backed_up_sessions)
 
         raw_path = backup_manager.s3_config.config['s3_paths']['raw_archives']
         s3_files_raw, s3_sizes_raw = get_s3_stats(raw_path)
@@ -299,9 +298,15 @@ async def _get_storage_categories_internal(session_db):
             "annual_cost": annual_cost
         })
         
-        # Get backed up sessions (needed for both categories 4 & 5)
-        backed_up_processed = session_db.query(S3BackupProcessedFileRecord).all()
-        backed_up_ids = {b.processing_session_id for b in backed_up_processed}
+        def count_not_backed_up(subfolder):
+            """Files without a backup, for categories 4 & 5."""
+            return session_db.query(ProcessedFile).outerjoin(
+                S3BackupProcessedFileRecord, S3BackupProcessedFileRecord.processed_file_id == ProcessedFile.id
+            ).filter(
+                ProcessedFile.subfolder == subfolder,
+                ProcessedFile.file_type.in_(['jpg', 'jpeg', 'xisf', 'xosm', 'pxiproject']),
+                S3BackupProcessedFileRecord.id.is_(None)
+            ).count()
 
         # Set up S3 paginator for both categories
         processed_base = "backups/processed/"
@@ -313,12 +318,6 @@ async def _get_storage_categories_internal(session_db):
             ProcessedFile.subfolder == 'intermediate',
             ProcessedFile.file_type.in_(['jpg', 'jpeg', 'xisf', 'xosm', 'pxiproject'])
         ).count()
-
-        sessions_with_intermediate_query = session_db.query(ProcessedFile.processing_session_id).filter(
-            ProcessedFile.subfolder == 'intermediate',
-            ProcessedFile.file_type.in_(['jpg', 'jpeg', 'xisf', 'xosm', 'pxiproject'])
-        ).distinct()
-        sessions_with_intermediate = {row[0] for row in sessions_with_intermediate_query.all()}
 
         total_intermediate_size = session_db.query(func.sum(ProcessedFile.file_size)).filter(
             ProcessedFile.subfolder == 'intermediate',
@@ -339,7 +338,7 @@ async def _get_storage_categories_internal(session_db):
             ProcessedFile.subfolder == 'intermediate'
         ).count()
 
-        intermediate_not_backed_up = len([s for s in sessions_with_intermediate if s not in backed_up_ids])
+        intermediate_not_backed_up = count_not_backed_up('intermediate')
 
         # Get S3 size by checking for /intermediate/ in paths
         s3_intermediate_sizes = defaultdict(int)
@@ -374,12 +373,6 @@ async def _get_storage_categories_internal(session_db):
             ProcessedFile.file_type.in_(['jpg', 'jpeg', 'xisf', 'xosm', 'pxiproject'])
         ).count()
 
-        sessions_with_finals_query = session_db.query(ProcessedFile.processing_session_id).filter(
-            ProcessedFile.subfolder == 'final',
-            ProcessedFile.file_type.in_(['jpg', 'jpeg', 'xisf', 'xosm', 'pxiproject'])
-        ).distinct()
-        sessions_with_finals = {row[0] for row in sessions_with_finals_query.all()}
-
         total_final_size = session_db.query(func.sum(ProcessedFile.file_size)).filter(
             ProcessedFile.subfolder == 'final',
             ProcessedFile.file_type.in_(['jpg', 'jpeg', 'xisf', 'xosm', 'pxiproject'])
@@ -399,7 +392,7 @@ async def _get_storage_categories_internal(session_db):
             ProcessedFile.subfolder == 'final'
         ).count()
 
-        not_backed_up_count = len(sessions_with_finals - backed_up_ids)
+        not_backed_up_count = count_not_backed_up('final')
 
         # Get S3 size by checking for /final/ in paths
         s3_final_sizes = defaultdict(int)
@@ -791,6 +784,11 @@ async def get_status():
     finally:
         session_db.close()
 
+class WarnRequest(BaseModel):
+    """Whether to warn."""
+    warn: bool
+
+
 @app.get("/api/health")
 def get_health():
     """Quick checks of the backup setup."""
@@ -798,7 +796,18 @@ def get_health():
         raise HTTPException(status_code=503, detail="Backup manager not initialized")
 
     busy = any(task["status"] == "running" for task in backup_tasks.values())
-    return {"checks": run_checks(backup_manager, db_service, busy)}
+    return {"checks": run_checks(backup_manager, db_service, load_config()[0].paths.database_path, busy)}
+
+
+@app.post("/api/health/warn-intermediate")
+def warn_intermediate(request: WarnRequest):
+    """Turn the warning about intermediate files without a backup on or off."""
+    session_db = db_service.db_manager.get_session()
+    try:
+        set_warn_intermediate(session_db, request.warn)
+    finally:
+        session_db.close()
+    return {"success": True}
 
 
 @app.get("/api/sessions")
