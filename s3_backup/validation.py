@@ -5,6 +5,7 @@ changes is the catalog of processed files, which it brings up to date first.
 """
 
 import hashlib
+import json
 import logging
 import os
 import re
@@ -21,6 +22,7 @@ from models import FitsFile, ImagingSession
 from s3_backup.manager import DATABASE_PREFIX, S3BackupManager
 from s3_backup.models import (
     S3BackupArchive,
+    S3BackupConfig,
     S3BackupProcessedFileRecord,
     S3BackupProcessingSession,
     S3BackupSessionNote,
@@ -31,6 +33,9 @@ logger = logging.getLogger(__name__)
 
 LOG_NAME = re.compile(r"validation_\d{8}_\d{6}\.txt")
 
+# S3BackupConfig entry with the state of each ignored session when it was ignored
+IGNORED_KEY = "validation_ignored_sessions"
+
 # What to compare between a database backup and the live database
 DATABASE_CONTENTS = {
     "FITS files": "SELECT COUNT(*) FROM fits_files",
@@ -39,6 +44,26 @@ DATABASE_CONTENTS = {
     "processing note backup records": "SELECT COUNT(*), MAX(uploaded_at) FROM s3_backup_processing_sessions",
     "processed file backup records": "SELECT COUNT(*), MAX(uploaded_at) FROM s3_backup_processed_file_records",
 }
+
+
+def ignored_sessions(session) -> Dict[str, str]:
+    """State of each ignored session. It counts as ignored only while that is unchanged."""
+    entry = session.get(S3BackupConfig, IGNORED_KEY)
+    return json.loads(entry.value) if entry else {}
+
+
+def set_ignored(session, states: Dict[str, str], ignored: bool):
+    """Start or stop ignoring changes to sessions, given by ID with their state."""
+    current = ignored_sessions(session)
+    for session_id, state in states.items():
+        if ignored:
+            current[session_id] = state
+        else:
+            current.pop(session_id, None)
+    session.merge(S3BackupConfig(
+        key=IGNORED_KEY, value=json.dumps(current), description="Changed sessions ignored by backup validation"
+    ))
+    session.commit()
 
 
 class BackupValidator:
@@ -198,6 +223,7 @@ class BackupValidator:
 
         archives = session.query(S3BackupArchive).order_by(S3BackupArchive.session_id).all()
         existing = {session_id for session_id, in session.query(ImagingSession.id)}
+        ignored = ignored_sessions(session)
         unknown = 0
         for archive in archives:
             found = files.get(archive.session_id, [])
@@ -217,12 +243,15 @@ class BackupValidator:
                 reason = f"Same number of files, {abs(size_change):,} bytes {'larger' if size_change > 0 else 'smaller'}"
             else:
                 continue
+            state = f"{archive.uploaded_at} {len(found)} {missing} {size_change}"
             result["sessions"].append({
                 "session_id": archive.session_id,
                 "reason": reason,
                 # A new archive replaces the old one, so it has to be complete
                 "can_back_up": bool(found) and not missing and archive.session_id in existing,
                 "fewer_files": bool(archive.file_count) and len(found) < archive.file_count,
+                "state": state,
+                "ignored": ignored.get(archive.session_id) == state,
             })
 
         result["summary"] = f"{len(archives):,} sessions backed up"
@@ -276,7 +305,7 @@ def format_report(report: dict) -> str:
     validated_at = datetime.fromisoformat(report["validated_at"])
     lines = ["astro_cat backup validation", f"{validated_at:%Y-%m-%d %H:%M:%S}, took {report['seconds']} s", ""]
     for check in report["checks"]:
-        problems = check["problems"] + [f"{s['session_id']}: {s['reason']}" for s in check["sessions"]]
+        problems = check["problems"] + [f"{s['session_id']}: {s['reason']}" for s in check["sessions"] if not s["ignored"]]
         if check["error"]:
             status = "COULD NOT CHECK"
         elif problems:
@@ -287,6 +316,7 @@ def format_report(report: dict) -> str:
         if check["error"]:
             lines.append(f"    {check['error']}")
         lines += [f"    {problem}" for problem in problems]
+        lines += [f"    {s['session_id']}: {s['reason']} (ignored)" for s in check["sessions"] if s["ignored"]]
     return "\n".join(lines) + "\n"
 
 

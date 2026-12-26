@@ -414,6 +414,8 @@ PixInsight projects (`.pxiproject` folders, or a `.xosm` file with its `.data` f
 
 It never uploads or deletes backups. If a raw session has changed, **Back up again** replaces its archive in S3. Check the number of files first: if the session has fewer than before, the old archive may be the only copy of the others.
 
+**Ignore** hides a changed session from the results until its files change again. Ignored sessions are still listed under **ignored**, where you can undo it.
+
 Archives are not opened, because files in Deep Archive have to be restored first.
 
 Tick **Save log** to keep the results as a text file in `Validation_Logs`, next to your image library. Saved logs are listed on the page and are not deleted automatically.

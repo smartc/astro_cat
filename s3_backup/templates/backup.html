@@ -293,21 +293,37 @@
                                 <p class="text-gray-900"><span class="font-medium">{{ check.error ? '❌' : toReview(check) ? '⚠️' : '✅' }} {{ check.name }}</span><span v-if="toReview(check)" class="text-yellow-800">, {{ toReview(check) }} to review</span></p>
                                 <p v-if="check.error" class="text-red-600 break-words">Could not check: {{ check.error }}</p>
                                 <p v-else class="text-gray-500">{{ check.summary }}</p>
-                                <details v-if="toReview(check)" class="mt-1">
+                                <details v-if="toReview(check) || check.sessions.length" class="mt-1">
                                     <summary class="cursor-pointer text-blue-600">Show</summary>
+                                    <button v-if="changedSessions(check, false).length > 1" @click="setIgnored(changedSessions(check, false), true)" class="mt-1 px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700">Ignore all {{ changedSessions(check, false).length }} sessions</button>
                                     <div class="overflow-y-auto max-h-64 divide-y divide-gray-200">
                                         <p v-for="problem in check.problems.slice(0, 200)" class="py-1 text-gray-700 break-all">{{ problem }}</p>
                                         <p v-if="check.problems.length > 200" class="py-1 text-gray-500">And {{ check.problems.length - 200 }} more. Save a log to see them all.</p>
-                                        <div v-for="session in check.sessions" :key="session.session_id" class="flex justify-between items-center gap-4 py-2">
+                                        <div v-for="session in changedSessions(check, false)" :key="session.session_id" class="flex justify-between items-center gap-4 py-2">
                                             <div>
                                                 <p class="text-gray-900 break-all">{{ session.session_id }}</p>
                                                 <p class="text-gray-500">{{ session.reason }}</p>
                                             </div>
-                                            <button v-if="session.can_back_up" @click="backUpAgain(session)" :disabled="hasAnyBackupRunning"
-                                                    :class="hasAnyBackupRunning ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-blue-500 hover:bg-blue-600 text-white'"
-                                                    class="px-3 py-1 rounded text-xs font-medium transition whitespace-nowrap">Back up again</button>
+                                            <div class="flex flex-wrap justify-end gap-2">
+                                                <button v-if="session.can_back_up" @click="backUpAgain(session)" :disabled="hasAnyBackupRunning"
+                                                        :class="hasAnyBackupRunning ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-blue-500 hover:bg-blue-600 text-white'"
+                                                        class="px-3 py-1 rounded text-xs font-medium transition whitespace-nowrap">Back up again</button>
+                                                <button @click="setIgnored([session], true)" class="px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700">Ignore</button>
+                                            </div>
                                         </div>
                                     </div>
+                                    <details v-if="changedSessions(check, true).length" class="mt-2">
+                                        <summary class="cursor-pointer text-blue-600">{{ changedSessions(check, true).length }} ignored</summary>
+                                        <div class="overflow-y-auto max-h-64 divide-y divide-gray-200">
+                                            <div v-for="session in changedSessions(check, true)" :key="session.session_id" class="flex justify-between items-center gap-4 py-2">
+                                                <div>
+                                                    <p class="text-gray-900 break-all">{{ session.session_id }}</p>
+                                                    <p class="text-gray-500">{{ session.reason }}</p>
+                                                </div>
+                                                <button @click="setIgnored([session], false)" class="px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700 whitespace-nowrap">Stop ignoring</button>
+                                            </div>
+                                        </div>
+                                    </details>
                                 </details>
                             </div>
                         </div>
@@ -543,7 +559,18 @@
                             }
                         },
                         toReview(check) {
-                            return check.problems.length + check.sessions.length;
+                            return check.problems.length + this.changedSessions(check, false).length;
+                        },
+                        changedSessions(check, ignored) {
+                            return check.sessions.filter(s => Boolean(s.ignored) === ignored);
+                        },
+                        async setIgnored(sessions, ignored) {
+                            try {
+                                await axios.post(`${this.apiBase}/api/validation/ignored`, { session_ids: sessions.map(s => s.session_id), ignored });
+                            } catch (error) {
+                                alert(`Could not save: ${error.response?.data?.detail || error.message}`);
+                            }
+                            await this.loadValidation();
                         },
                         async validateBackups() {
                             const category = 'Backup Validation';

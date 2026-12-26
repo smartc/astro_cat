@@ -8,7 +8,7 @@ import logging
 import sys
 from pathlib import Path
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import List, Optional
 import json
 
 from fastapi import FastAPI, HTTPException, Query
@@ -24,7 +24,7 @@ from config import load_config
 from models import DatabaseManager, DatabaseService, ImagingSession as SessionModel, ProcessedFile
 from s3_backup.manager import S3BackupManager, S3BackupConfig
 from s3_backup.progress import BackupProgress, BackupStopped
-from s3_backup.validation import BackupValidator, save_log, saved_logs
+from s3_backup.validation import BackupValidator, ignored_sessions, save_log, saved_logs, set_ignored
 from processed_catalog import ProcessedFileCataloger
 from s3_backup.processing_file_backup import ProcessingSessionFileBackup
 from s3_backup.models import Base as BackupBase, S3BackupArchive, S3BackupSessionNote, S3BackupProcessingSession, S3BackupProcessedFileRecord, S3BackupProcessingSessionSummary
@@ -875,6 +875,12 @@ class ValidationRequest(BaseModel):
     save_log: bool = False
 
 
+class IgnoreRequest(BaseModel):
+    """Changed sessions to ignore, or stop ignoring, in validations."""
+    session_ids: List[str]
+    ignored: bool = True
+
+
 class BackupResponse(BaseModel):
     """Response model for backup operations."""
     success: bool
@@ -1589,13 +1595,36 @@ def get_validation():
             done = {session_id for session_id, in session_db.query(S3BackupArchive.session_id).filter(
                 S3BackupArchive.uploaded_at > since
             )}
+            ignored = ignored_sessions(session_db)
         finally:
             session_db.close()
         report = {**report, "checks": [
-            {**check, "sessions": [s for s in check["sessions"] if s["session_id"] not in done]}
+            {**check, "sessions": [
+                {**s, "ignored": ignored.get(s["session_id"]) == s["state"]}
+                for s in check["sessions"] if s["session_id"] not in done
+            ]}
             for check in report["checks"]
         ]}
     return {"report": report, "logs": saved_logs(validation_log_dir())}
+
+
+@app.post("/api/validation/ignored")
+def ignore_sessions(request: IgnoreRequest):
+    """Ignore changed sessions from the latest validation until they change again."""
+    states = {
+        s["session_id"]: s["state"]
+        for check in (last_validation or {}).get("checks", []) for s in check["sessions"]
+        if s["session_id"] in request.session_ids
+    }
+    if len(states) != len(set(request.session_ids)):
+        raise HTTPException(status_code=409, detail="Validate again first")
+
+    session_db = db_service.db_manager.get_session()
+    try:
+        set_ignored(session_db, states, request.ignored)
+    finally:
+        session_db.close()
+    return {"success": True}
 
 
 @app.get("/api/validation/logs/{name}", response_class=PlainTextResponse)
