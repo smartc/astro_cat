@@ -23,7 +23,7 @@ ASTROCAT_PORT=8001 python run_web.py
 ```
 
 Secondary services started by the web server:
-- `8081` — sqlite_web database browser
+- `8081` — sqlite_web database browser, started with `--url-prefix /db-browser` to match its proxy path
 - `8082` — WebDAV server
 - `8083` — S3 backup UI
 

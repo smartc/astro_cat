@@ -34,6 +34,7 @@
 
 ### Fixed
 
+- **The Database Browser works again.** Opening a table, running a query and editing a row gave "Not Found". It also no longer stops responding after many pages. ([#53](https://github.com/smartc/astro_cat/issues/53))
 - The S3 page loads even if the bucket can't be reached, so you can fix the settings.
 - `configure-lifecycle`, `show-lifecycle` and `init-config` failed. `configure-lifecycle` now also keeps the bucket's other rules. Its `--raw-days`, `--processed-days` and `--database-days` options are gone.
 - Raw backups checked for free space on the wrong drive if the temporary folder was a relative path.

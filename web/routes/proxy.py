@@ -7,7 +7,6 @@ behind a single Apache/nginx reverse proxy.
 
 import logging
 import os
-import re
 from urllib.parse import urlsplit
 
 import httpx
@@ -27,46 +26,23 @@ def get_services():
         "db-browser": {
             "host": "127.0.0.1",
             "port": int(os.environ.get('ASTROCAT_DB_BROWSER_PORT', '8081')),
-            "rewrite_urls": True
+            # sqlite_web is started with this prefix, so its own links are right
+            "prefix": "/db-browser"
         },
         "s3-backup": {
             "host": "127.0.0.1",
             "port": int(os.environ.get('ASTROCAT_S3_BACKUP_PORT', '8083')),
-            "rewrite_urls": False
+            "prefix": ""
         },
         "webdav": {
             "host": "127.0.0.1",
             "port": int(os.environ.get('ASTROCAT_WEBDAV_PORT', '8082')),
-            "rewrite_urls": False
+            "prefix": ""
         },
     }
 
 # Timeout for proxy requests
 PROXY_TIMEOUT = 30.0
-
-
-def rewrite_html_urls(content: bytes, base_path: str) -> bytes:
-    """Rewrite absolute URLs in HTML to use the proxy base path."""
-    try:
-        html = content.decode('utf-8')
-
-        # Rewrite common absolute URL patterns
-        # /static/ -> /db-browser/static/
-        html = re.sub(r'(href|src|action)="(/static/)', rf'\1="{base_path}\2', html)
-        html = re.sub(r"(href|src|action)='(/static/)", rf"\1='{base_path}\2", html)
-
-        # Rewrite other absolute paths that sqlite_web might use
-        # /query, /table, etc.
-        html = re.sub(r'(href|src|action)="(/(?:query|table|index|row|import|export|sql))', rf'\1="{base_path}\2', html)
-        html = re.sub(r"(href|src|action)='(/(?:query|table|index|row|import|export|sql))", rf"\1='{base_path}\2", html)
-
-        # Rewrite form actions
-        html = re.sub(r'(action)="(/)', rf'\1="{base_path}\2', html)
-
-        return html.encode('utf-8')
-    except Exception as e:
-        logger.warning(f"Failed to rewrite HTML URLs: {e}")
-        return content
 
 
 def is_own_link(request: Request) -> bool:
@@ -89,7 +65,7 @@ async def proxy_request(request: Request, service_name: str, path: str) -> Respo
         raise HTTPException(status_code=403, detail="Queries can't be run from a link")
 
     service = services[service_name]
-    target_url = f"http://{service['host']}:{service['port']}/{path}"
+    target_url = f"http://{service['host']}:{service['port']}{service['prefix']}/{path}"
 
     logger.info(f"Proxying {request.method} {request.url.path} -> {target_url}")
 
@@ -140,9 +116,9 @@ async def proxy_request(request: Request, service_name: str, path: str) -> Respo
                         # Replace internal URL with proxy URL
                         internal_base = f"http://{service['host']}:{service['port']}"
                         if value.startswith(internal_base):
-                            value = f"/{service_name}" + value[len(internal_base):]
-                        elif value.startswith('/'):
-                            # Relative redirect - prepend proxy path
+                            value = value[len(internal_base):]
+                        if value.startswith('/') and not service['prefix']:
+                            # The service doesn't know its proxy path
                             value = f"/{service_name}{value}"
                         logger.info(f"Rewriting Location header: {original_value} -> {value}")
                     response_headers[key] = value
@@ -150,13 +126,6 @@ async def proxy_request(request: Request, service_name: str, path: str) -> Respo
             # Get response content
             content = response.content
             content_type = response.headers.get('content-type', '')
-
-            # Rewrite URLs in HTML responses if enabled for this service
-            if service.get('rewrite_urls') and 'text/html' in content_type:
-                base_path = f"/{service_name}"
-                content = rewrite_html_urls(content, base_path)
-                # Update content-length after rewriting
-                response_headers['content-length'] = str(len(content))
 
             return Response(
                 content=content,
