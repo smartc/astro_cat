@@ -11,7 +11,7 @@
 ### Added
 
 - **Login.** The web interface now needs a username and password, including the database browser, WebDAV and S3 pages. Log out from the menu, and change your password on the Configuration page. If you forget it, run `python main.py user set-password`.
-- **Passkeys.** Log in with your fingerprint, face, PIN or security key. Add and remove passkeys on the Configuration page. They need HTTPS.
+- **Passkeys.** Log in with your fingerprint, face, PIN or security key. Add and remove passkeys on the Configuration page, or with `python main.py user list-passkeys` and `remove-passkeys`. They need HTTPS.
 
 ### Security
 

@@ -10,11 +10,11 @@ import secrets
 import threading
 from base64 import b64decode, b64encode
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import List, Optional
 
 from sqlalchemy import func
 
-from models import LoginSession, User
+from models import LoginSession, Passkey, User
 
 MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_LENGTH = 1024
@@ -101,6 +101,14 @@ def set_password(session, user: User, password: str, keep_token: Optional[str] =
     if keep_token:
         sessions = sessions.filter(LoginSession.token_hash != _token_hash(keep_token))
     sessions.delete(synchronize_session=False)
+    session.commit()
+
+
+def remove_passkeys(session, user: User, passkeys: List[Passkey]) -> None:
+    """Remove some of a user's passkeys and log them out everywhere."""
+    for passkey in passkeys:
+        session.delete(passkey)
+    session.query(LoginSession).filter(LoginSession.user_id == user.id).delete(synchronize_session=False)
     session.commit()
 
 

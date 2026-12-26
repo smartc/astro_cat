@@ -88,6 +88,16 @@ If you forget your password, set a new one on the computer that runs AstroCat:
 python main.py user set-password
 ```
 
+A new password doesn't remove your passkeys. If a device is lost, or someone else may have your passkeys, remove them too:
+
+```bash
+python main.py user list-passkeys
+python main.py user remove-passkeys --name "My phone"  # just this one
+python main.py user remove-passkeys                    # all of them
+```
+
+Setting a password or removing passkeys this way logs you out everywhere, within 30 seconds.
+
 The login protects the web interface on port 8000, including the database browser, WebDAV and S3 pages inside it. It does **not** protect ports 8081 to 8083, so leave `ASTROCAT_BIND_HOST` at `127.0.0.1`. Use HTTPS if you open AstroCat from other computers, so your password isn't sent as plain text. `docs/apache-reverse-proxy.conf` is an example.
 
 ## Importing files
