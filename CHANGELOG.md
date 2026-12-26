@@ -9,7 +9,7 @@
 - **Validate Backups** on the S3 page compares S3, your local files and the database. It finds missing backups, files in S3 without a record, notes and raw sessions that changed since they were backed up, missing FITS files, and an outdated or damaged database backup. Changed raw sessions can be backed up again or ignored from the results. Tick **Save log** to keep a copy of the results in `Validation_Logs`, next to the image library.
 - **Database backup status** on the S3 page, showing when the database was last backed up and whether sessions have been uploaded since.
 - **Processed files are checked for changes** at the start of each processed file backup, or with **Validate Backups** on the S3 page. Moved and renamed files keep their backup, and entries for deleted files are removed. Files deleted locally stay in S3 and are listed on the page, where you can delete them one by one.
-- Old database backups are deleted after each new one, keeping the newest 10 and anything less than 30 days old. Set `keep_backups` in `s3_config.json` to change this.
+- Old database backups are deleted after each new one, keeping the newest 10 and anything less than 30 days old. Click **Change** on the database card of the S3 page to set both limits.
 
 ### Changed
 

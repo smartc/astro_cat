@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 DATABASE_PREFIX = "backups/database/"
 DEFAULT_DATABASE_BACKUPS_TO_KEEP = 10
 # Newer backups than this are never removed, whatever the limit
-DATABASE_BACKUP_MIN_DAYS = 30
+DEFAULT_DATABASE_BACKUP_MIN_DAYS = 30
 
 
 def format_size(bytes_size: int) -> str:
@@ -123,6 +123,17 @@ class S3BackupConfig:
                 section = {k: v for k, v in section.items() if not k.startswith('_')}
 
         return config
+
+    def update(self, change):
+        """Apply change(config) to the settings in use and to the file."""
+        config = json.loads(self.config_path.read_text())
+        for target in (config, self.config):
+            change(target)
+
+        # In one step, so a crash can't leave half a file
+        temp_path = self.config_path.with_suffix(".tmp")
+        temp_path.write_text(json.dumps(config, indent=2))
+        temp_path.replace(self.config_path)
 
     def _create_default_config(self) -> dict:
         """Create a default disabled S3 configuration."""
@@ -1347,6 +1358,20 @@ class S3BackupManager:
         rules = self.s3_config.config.get('backup_rules', {}).get('database_files', {})
         return max(0, int(rules.get('keep_backups', DEFAULT_DATABASE_BACKUPS_TO_KEEP)))
     
+    @property
+    def database_backup_min_days(self) -> int:
+        """Database backups newer than this are never deleted."""
+        rules = self.s3_config.config.get('backup_rules', {}).get('database_files', {})
+        return max(0, int(rules.get('min_age_days', DEFAULT_DATABASE_BACKUP_MIN_DAYS)))
+    
+    def old_database_backups(self, backups: List[dict]) -> List[dict]:
+        """Those that can be deleted: over the limit and old enough."""
+        keep = self.database_backups_to_keep
+        if not keep:
+            return []
+        cutoff = datetime.now(timezone.utc) - timedelta(days=self.database_backup_min_days)
+        return [b for b in backups[keep:] if b['uploaded_at'] < cutoff]
+    
     def database_backups(self) -> List[dict]:
         """All database backups in S3, newest first."""
         backups = []
@@ -1365,18 +1390,13 @@ class S3BackupManager:
     def remove_old_database_backups(self) -> int:
         """Permanently delete the oldest database backups over the limit.
 
-        Backups from the last DATABASE_BACKUP_MIN_DAYS days are always kept, so
-        a burst of new backups can't push out all the older ones.
+        Backups that aren't old enough yet are kept, even over the limit.
         """
-        keep = self.database_backups_to_keep
-        if not keep:
+        if not self.database_backups_to_keep:
             return 0
         
-        cutoff = datetime.now(timezone.utc) - timedelta(days=DATABASE_BACKUP_MIN_DAYS)
         removed = 0
-        for backup in self.database_backups()[keep:]:
-            if backup['uploaded_at'] >= cutoff:
-                continue
+        for backup in self.old_database_backups(self.database_backups()):
             # Without the version ID, S3 would only hide it
             self.s3_client.delete_object(
                 Bucket=self.s3_config.bucket,

@@ -150,18 +150,14 @@ def uses_own_prices(s3_config) -> bool:
 
 def save_own_prices(s3_config, own_prices: bool, rates: Optional[Dict[str, float]] = None):
     """Choose between AWS's prices and your own, and save your own if given."""
-    config = json.loads(s3_config.config_path.read_text())
-    for target in (config, s3_config.config):
-        costs = target.setdefault("cost_tracking", {})
+    def change(config):
+        costs = config.setdefault("cost_tracking", {})
         costs["price_source"] = "manual" if own_prices else "aws"
         for name, rate in (rates or {}).items():
             section, key = _config_place(name)
             costs.setdefault(section, {})[key] = rate
 
-    # In one step, so a crash can't leave half a file
-    temp_path = s3_config.config_path.with_suffix(".tmp")
-    temp_path.write_text(json.dumps(config, indent=2))
-    temp_path.replace(s3_config.config_path)
+    s3_config.update(change)
 
 
 def get_aws_prices(region: str, refresh: bool = False) -> Optional[dict]:

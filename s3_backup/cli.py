@@ -1503,7 +1503,8 @@ def backup_database(ctx, db_path, description):
     Back up the database to S3.
     
     Creates a timestamped copy of the SQLite database in S3, then removes the
-    oldest backups over the limit (keep_backups in s3_config.json).
+    oldest backups over the limits (keep_backups and min_age_days in
+    s3_config.json).
     """
     backup_manager, db_manager, db_service = get_backup_manager(
         ctx.obj['config'], ctx.obj['s3_config']

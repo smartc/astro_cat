@@ -15,7 +15,7 @@ import json
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # Add parent directory to path
 sys.path.append(str(Path(__file__).parent.parent))
@@ -964,6 +964,12 @@ class IgnoreRequest(BaseModel):
     """Changed sessions to ignore, or stop ignoring, in validations."""
     session_ids: List[str]
     ignored: bool = True
+
+
+class DatabaseBackupSettings(BaseModel):
+    """Which old database backups to delete."""
+    keep: int = Field(ge=0, le=10000)
+    min_age_days: int = Field(ge=0, le=36500)
 
 
 class RestoreRequest(BaseModel):
@@ -1941,8 +1947,32 @@ def get_database_backups():
         "count": len(backups),
         "oldest_backup": backups[-1]["uploaded_at"].isoformat() if backups else None,
         "keep": backup_manager.database_backups_to_keep,
+        "min_age_days": backup_manager.database_backup_min_days,
+        # The next backup counts towards the limit too
+        "next_removes": len(backup_manager.old_database_backups(
+            [{"uploaded_at": datetime.now().astimezone()}, *backups]
+        )),
         "sessions_since": sessions_since
     }
+
+
+@app.post("/api/database-backups/settings")
+def update_database_backup_settings(settings: DatabaseBackupSettings):
+    """Change which old database backups are deleted. Applies from the next backup."""
+    if not backup_manager:
+        raise HTTPException(status_code=503, detail="Backup manager not initialized")
+
+    def change(config):
+        config.setdefault("backup_rules", {}).setdefault("database_files", {}).update(
+            keep_backups=settings.keep, min_age_days=settings.min_age_days
+        )
+
+    try:
+        backup_manager.s3_config.update(change)
+    except (OSError, ValueError) as e:
+        logger.error(f"Could not save the database backup settings: {e}")
+        raise HTTPException(status_code=500, detail=f"Could not save: {e}")
+    return {"success": True}
 
 
 @app.post("/api/backup/database", response_model=BackupResponse)

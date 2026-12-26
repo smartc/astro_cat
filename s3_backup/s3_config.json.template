@@ -21,7 +21,8 @@
   "backup_rules": {
     "database_files": {
       "keep_backups": 10,
-      "_comment": "Older database backups are deleted after each new one. 0 keeps them all"
+      "min_age_days": 30,
+      "_comment": "After each new database backup, those beyond keep_backups and older than min_age_days are deleted. keep_backups 0 keeps them all"
     },
     "raw_lights": {
       "archive_policy": "fast",

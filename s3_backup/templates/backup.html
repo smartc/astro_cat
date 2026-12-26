@@ -303,8 +303,22 @@
                                 <p v-if="databaseBackupState.reason" class="text-sm text-yellow-800">{{ databaseBackupState.reason }}</p>
                                 <p v-if="databaseBackup.last_backup" class="text-sm text-gray-600">
                                     {{ new Date(databaseBackup.last_backup).toLocaleString() }}, {{ formatBytes(databaseBackup.last_size) }}.
-                                    {{ databaseBackup.count }} in S3{{ databaseBackup.keep ? `, keeping the newest ${databaseBackup.keep}` : '' }}.
+                                    {{ databaseBackup.count }} in S3.
                                 </p>
+                                <p class="text-sm text-gray-600">
+                                    {{ databaseBackup.keep ? `Keeps the newest ${databaseBackup.keep}${databaseBackup.min_age_days ? `, and any less than ${databaseBackup.min_age_days} days old` : ''}.` : 'Keeps all backups.' }}
+                                    <span v-if="databaseBackup.next_removes">The next backup will delete the oldest{{ databaseBackup.next_removes > 1 ? ` ${databaseBackup.next_removes}` : '' }}.</span>
+                                    <button @click="databaseForm = { keep: databaseBackup.keep, min_age_days: databaseBackup.min_age_days }" class="ml-2 text-blue-600">Change</button>
+                                </p>
+                                <div v-if="databaseForm" class="mt-2 p-4 rounded border border-gray-200 text-sm" data-database-form>
+                                    <label class="flex flex-wrap items-center gap-2 mb-2">Always keep the newest <input type="number" min="0" step="1" v-model.number="databaseForm.keep" class="w-24 px-2 py-1 border border-gray-300 rounded"> backups</label>
+                                    <label class="flex flex-wrap items-center gap-2">Never delete backups less than <input type="number" min="0" step="1" v-model.number="databaseForm.min_age_days" class="w-24 px-2 py-1 border border-gray-300 rounded"> days old</label>
+                                    <p class="mt-2 text-xs text-gray-500">A backup is deleted only if neither applies, after the next database backup. To keep them all, set the number of backups to 0.</p>
+                                    <div class="flex gap-2 mt-3">
+                                        <button @click="saveDatabaseSettings" class="px-3 py-1 rounded text-xs font-medium transition bg-blue-500 hover:bg-blue-600 text-white">Save</button>
+                                        <button @click="databaseForm = null" class="px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700">Cancel</button>
+                                    </div>
+                                </div>
                             </template>
                         </div>
                         <button @click="startBackup('Database Backups')"
@@ -583,6 +597,7 @@
                             },
                             lastUpdated: null,
                             databaseBackup: null,
+                            databaseForm: null,
                             databaseBackupError: null,
                             onlyInS3: [],
                             restore: { items: null, browsing: false, check: null, folder: '', loading: false, search: '', kind: '', selected: [], estimate: null, tier: 'Bulk', autoDownload: true, requesting: false },
@@ -714,6 +729,17 @@
                             this.storageCategories = (res.data.categories || res.data).filter(c => c.name !== 'Database Backups');
                             this.pricing = res.data.pricing || this.pricing;
                             this.lastUpdated = res.data.last_updated;
+                        },
+                        async saveDatabaseSettings() {
+                            try {
+                                await axios.post(`${this.apiBase}/api/database-backups/settings`, this.databaseForm);
+                            } catch (error) {
+                                const detail = error.response?.data?.detail;
+                                alert(typeof detail === 'string' ? detail : 'Enter whole numbers, 0 or higher');
+                                return;
+                            }
+                            this.databaseForm = null;
+                            await this.loadDatabaseBackup();
                         },
                         async loadDatabaseBackup() {
                             try {
