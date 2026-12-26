@@ -276,6 +276,16 @@ class RestoreManager:
         """Whether anything waits to be downloaded automatically. Doesn't contact S3."""
         return any(r.get("auto", True) for r in self._load_state()["requested"].values())
 
+    def has_restores(self) -> bool:
+        """Whether there are restores to show the status of. Doesn't contact S3."""
+        state = self._load_state()
+        # The longest thaw takes two days
+        oldest = datetime.now(timezone.utc) - timedelta(days=self.days + 2)
+        return bool(state["downloaded"]) or any(
+            r.get("auto", True) or r.get("error") or datetime.fromisoformat(r["at"]) > oldest
+            for r in state["requested"].values()
+        )
+
     def due(self) -> List[dict]:
         """Items to download automatically now. Gives up on those that can't be anymore."""
         items = {item["id"]: item for item in self.items()}

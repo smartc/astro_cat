@@ -397,18 +397,20 @@
             <div v-if="status.enabled" class="bg-white rounded-lg shadow-md p-6 mb-6" data-restore>
                 <h2 class="text-xl font-bold text-gray-800 mb-1">Restore</h2>
                 <p class="text-sm text-gray-600">Get backups back from S3. Older ones have to be thawed first, which takes hours. Existing files are never overwritten.</p>
-                <button v-if="!restore.items" @click="loadRestore()" :disabled="restore.loading" class="mt-3 px-4 py-2 rounded font-medium transition text-sm bg-blue-500 hover:bg-blue-600 text-white">{{ restore.loading ? 'Loading…' : 'Browse backups' }}</button>
-                <template v-else>
+                <template v-if="restore.items">
                     <div v-if="activeRestores.length" class="mt-4 text-sm" data-active-restores>
                         <div class="flex flex-wrap justify-between items-center gap-2">
                             <p class="font-medium text-gray-800">Your restores</p>
-                            <button @click="loadRestore()" class="text-blue-600 text-xs">Check again</button>
+                            <span class="text-xs text-gray-500">
+                                <span v-if="nextRestoreCheck">{{ nextRestoreCheck }}</span>
+                                <button @click="loadRestore()" class="ml-2 text-blue-600">Check again</button>
+                            </span>
                         </div>
                         <div class="overflow-y-auto max-h-64 divide-y divide-gray-200">
                             <div v-for="item in activeRestores" :key="item.id" class="flex flex-wrap justify-between items-center gap-2 py-2">
                                 <div>
                                     <p class="text-gray-900 break-all"><span :class="restoreKindColors[item.kind]" class="inline-block mr-2 px-2 rounded text-xs font-medium whitespace-nowrap">{{ restoreKinds[item.kind] }}</span>{{ item.name }}</p>
-                                    <p class="text-gray-500 break-all">{{ restoreStatus(item) }}</p>
+                                    <p class="text-gray-500 break-words" data-restore-state><span class="font-medium" :class="restoreState(item).color">{{ restoreState(item).label }}</span> <span :class="item.downloaded_to ? 'break-all' : ''">{{ restoreState(item).text }}</span></p>
                                     <p v-if="item.auto_error && !item.downloaded_to" class="text-red-600 break-words">{{ item.auto_error }}{{ item.auto_download ? '. Trying again within the hour' : '' }}</p>
                                     <label v-if="item.requested_at && !item.downloaded_to" class="flex items-center gap-2 text-xs text-gray-700">
                                         <input type="checkbox" :checked="item.auto_download" @change="setAutoDownload(item, $event.target.checked)"> Download when ready
@@ -423,7 +425,9 @@
                             </div>
                         </div>
                     </div>
-
+                </template>
+                <button v-if="!restore.items || !restore.browsing" @click="browseRestore" :disabled="restore.loading" class="mt-3 px-4 py-2 rounded font-medium transition text-sm bg-blue-500 hover:bg-blue-600 text-white">{{ restore.loading ? 'Loading…' : 'Browse backups' }}</button>
+                <template v-else>
                     <div class="flex flex-wrap gap-2 mt-4 text-sm">
                         <input v-model="restore.search" type="search" placeholder="Session, object, camera, date…" aria-label="Search backups" class="flex-1 px-3 py-2 border border-gray-300 rounded">
                         <select v-model="restore.kind" aria-label="Kind of backup" class="px-3 py-2 border border-gray-300 rounded">
@@ -581,7 +585,7 @@
                             databaseBackup: null,
                             databaseBackupError: null,
                             onlyInS3: [],
-                            restore: { items: null, folder: '', loading: false, search: '', kind: '', selected: [], estimate: null, tier: 'Bulk', autoDownload: true, requesting: false },
+                            restore: { items: null, browsing: false, check: null, folder: '', loading: false, search: '', kind: '', selected: [], estimate: null, tier: 'Bulk', autoDownload: true, requesting: false },
                             restoreKinds: {
                                 raw: 'Raw session',
                                 processed: 'Processed file',
@@ -617,6 +621,13 @@
                     computed: {
                         activeRestores() {
                             return this.restore.items.filter(i => i.status === 'thawing' || i.expires_at || i.downloaded_to || i.auto_error);
+                        },
+                        nextRestoreCheck() {
+                            const check = this.restore.check;
+                            if (!check?.pending || !check.next_check || this.isBackingUp('Restore')) return '';
+                            const next = new Date(check.next_check);
+                            if (next < new Date()) return this.hasAnyBackupRunning ? 'Checking when the running task is done' : 'Checking soon';
+                            return `Next automatic check at ${next.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
                         },
                         restoreMatches() {
                             const words = this.restore.search.toLowerCase().split(/\s+/).filter(Boolean);
@@ -758,11 +769,45 @@
                             this.loadPricing();
                             await this.loadStorageCategories(true);
                         },
-                        async refreshPendingRestores() {
-                            const pending = this.restore.items?.some(i => i.auto_download && !i.downloaded_to);
-                            if (!pending || this.hasAnyBackupRunning) return;
-                            await this.loadRestore(true);
-                            await this.loadActiveBackups();
+                        async browseRestore() {
+                            if (!this.restore.items) await this.loadRestore();
+                            this.restore.browsing = !!this.restore.items;
+                        },
+                        async refreshRestoreStatus() {
+                            // Cheap: this only asks S3 again after astro_cat has checked it
+                            let check;
+                            try {
+                                check = (await axios.get(`${this.apiBase}/api/restore/status`)).data;
+                            } catch (error) {
+                                console.error('Failed to load the restore status:', error);
+                                return;
+                            }
+                            const checked = check.last_check !== this.restore.check?.last_check;
+                            this.restore.check = check;
+                            if (!check.active || this.hasAnyBackupRunning) return;
+                            if (!this.restore.items || checked) await this.loadRestore(true);
+                            if (!this.hasAnyBackupRunning) await this.loadActiveBackups();
+                        },
+                        restoreState(item) {
+                            const progress = this.backupTasks['Restore']?.progress;
+                            if (item.downloaded_to) return { label: 'Downloaded', color: 'text-green-600', text: `to ${item.downloaded_to}` };
+                            // Whatever the list says, because it can be older than the download
+                            if (this.isBackingUp('Restore') && progress?.item === item.name) {
+                                const percent = progress.stage_total ? ` ${Math.floor(progress.stage_done / progress.stage_total * 100)}%` : '';
+                                const label = { checking: 'Checking for damage', unpacking: 'Unpacking' }[progress.stage] || 'Downloading';
+                                return { label: label + percent, color: 'text-blue-600', text: '' };
+                            }
+                            if (item.status === 'thawing') {
+                                if (!item.requested_at) return { label: 'Thawing', color: 'text-yellow-600', text: '' };
+                                const latest = new Date(new Date(item.requested_at).getTime() + item.max_wait_hours * 3600000);
+                                const by = latest.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+                                return { label: 'Thawing,', color: 'text-yellow-600', text: `requested ${this.formatTimestamp(item.requested_at)}, should be ready by ${by}` };
+                            }
+                            if (item.status === 'frozen') return { label: 'Not downloaded', color: 'text-red-600', text: '' };
+                            const until = item.expires_at ? `Available until ${new Date(item.expires_at).toLocaleDateString()}` : '';
+                            return item.auto_download
+                                ? { label: 'Thawed, waiting to download', color: 'text-blue-600', text: until }
+                                : { label: 'Ready to download', color: 'text-blue-600', text: until };
                         },
                         async setAutoDownload(item, autoDownload) {
                             try {
@@ -829,6 +874,7 @@
                             }
                             this.restore.requesting = false;
                             await this.loadRestore();
+                            await this.refreshRestoreStatus();
                         },
                         async startRestoreTask(action, items) {
                             const category = 'Restore';
@@ -887,6 +933,8 @@
                             return lines.slice(0, 10).join('\n') + (lines.length > 10 ? `\nand ${lines.length - 10} more` : '');
                         },
                         showRestoreResult(result) {
+                            // Nobody is waiting for it, and the list shows how it went
+                            if (result.automatic) return;
                             const stopped = result.stopped ? 'Stopped. ' : '';
                             if (result.action === 'put_back') {
                                 alert(`${stopped}${result.copied} put back.\n\n${this.describePutBack(result)}`);
@@ -1160,6 +1208,11 @@
                                     if (error.response?.status === 404) {
                                         delete this.backupTasks[categoryName];
                                         await this.refreshData();
+                                        if (categoryName === 'Restore') {
+                                            alert('The restore was interrupted by a server restart. Automatic downloads start again by themselves.');
+                                            await this.refreshRestoreStatus();
+                                            return;
+                                        }
                                         alert(`The backup of ${categoryName} was stopped by a server restart. Start it again to back up the rest.`);
                                         return;
                                     }
@@ -1282,7 +1335,8 @@
                         this.loadConfig();
                         this.loadPricing();
                         await this.loadActiveBackups();
-                        setInterval(() => this.refreshPendingRestores(), 15 * 60 * 1000);
+                        this.refreshRestoreStatus();
+                        setInterval(() => this.refreshRestoreStatus(), 60 * 1000);
                     }
                 }).mount('#app');
             });

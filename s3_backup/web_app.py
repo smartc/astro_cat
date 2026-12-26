@@ -132,22 +132,23 @@ async def download_thawed_backups():
     restart. S3 is only contacted while something is pending.
     """
     manager = None
-    next_check = datetime.now()
+    restore_check["next"] = datetime.now()
     while True:
         try:
             manager = manager or _restore_manager()
             busy = any(task["status"] == "running" for task in backup_tasks.values())
-            if not busy and datetime.now() >= next_check and await asyncio.to_thread(manager.has_pending):
+            if not busy and datetime.now() >= restore_check["next"] and await asyncio.to_thread(manager.has_pending):
                 items = await asyncio.to_thread(manager.due)
+                restore_check["last"] = datetime.now()
                 logger.info(f"Checked requested restores: {len(items)} ready to download")
                 started = not items or (await _start_restore_task(
-                    lambda progress: {"action": "download", **manager.download(items, progress)}
+                    lambda progress: {"action": "download", "automatic": True, **manager.download(items, progress)}
                 )).success
                 if started:
-                    next_check = datetime.now() + RESTORE_CHECK_INTERVAL
+                    restore_check["next"] = datetime.now() + RESTORE_CHECK_INTERVAL
         except Exception as e:
             logger.error(f"Could not check requested restores: {e}")
-            next_check = datetime.now() + timedelta(minutes=5)
+            restore_check["next"] = datetime.now() + timedelta(minutes=5)
         await asyncio.sleep(60)
 
 
@@ -992,6 +993,7 @@ VALIDATION = "Backup Validation"
 RESTORE = "Restore"
 # How often to check whether requested restores can be downloaded
 RESTORE_CHECK_INTERVAL = timedelta(hours=1)
+restore_check = {"last": None, "next": None}
 
 # Latest validation report
 last_validation: Optional[dict] = None
@@ -1823,6 +1825,17 @@ def get_restore_items():
     except Exception as e:
         logger.error(f"Error listing backups to restore: {e}")
         raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.get("/api/restore/status")
+def get_restore_status():
+    """Whether there are restores, and when they are checked. Doesn't contact S3."""
+    manager = _restore_manager()
+    return {
+        "active": manager.has_restores(),
+        "pending": manager.has_pending(),
+        **{f"{key}_check": time.astimezone().isoformat() if time else None for key, time in restore_check.items()},
+    }
 
 
 @app.post("/api/restore/estimate")
