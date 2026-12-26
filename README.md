@@ -76,7 +76,19 @@ Files are matched to your gear using three JSON files. Edit them directly or use
 | `ASTROCAT_WEBDAV_PORT` | `8082` | WebDAV access to processing sessions, and to restored files under `/restored` |
 | `ASTROCAT_S3_BACKUP_PORT` | `8083` | S3 backup interface |
 
-**There is no login.** Anyone who can reach these ports can change or delete your data, so keep them on a trusted network or behind a proxy that handles authentication.
+### Login
+
+The first time you open the web interface, it asks you to create a username and password. Do this right after installing, because anyone who can reach the page can do it until then. A login lasts 30 days after its last use. Change your password on the **Configuration** page.
+
+You can also log in with a **passkey** (fingerprint, face, PIN or security key). Add one on the Configuration page. Browsers only allow passkeys over HTTPS or on `localhost`, and each one only works on the address it was added on.
+
+If you forget your password, set a new one on the computer that runs AstroCat:
+
+```bash
+python main.py user set-password
+```
+
+The login protects the web interface on port 8000, including the database browser, WebDAV and S3 pages inside it. It does **not** protect ports 8081 to 8083, so leave `ASTROCAT_BIND_HOST` at `127.0.0.1`. Use HTTPS if you open AstroCat from other computers, so your password isn't sent as plain text. `docs/apache-reverse-proxy.conf` is an example.
 
 ## Importing files
 
@@ -271,7 +283,7 @@ Check [CHANGELOG.md](CHANGELOG.md) for database migrations or other steps.
 | "Frontend libraries not installed" | `python install_frontend_libs.py` |
 | "Configuration file not found" | `cp config.json.template config.json` |
 | Port already in use | `ASTROCAT_PORT=8001 python run_web.py` |
-| Can't connect from another computer | Set `ASTROCAT_HOST=0.0.0.0` (see the note on logins above) |
+| Can't connect from another computer | Set `ASTROCAT_HOST=0.0.0.0` (see [Login](#login) above) |
 | Files won't migrate | Check the review queue; they scored below 95 |
 | Database problems | `python main.py config test-db` |
 | Slow or oversized database | `python scripts/diagnose_performance.py` or `python scripts/diagnose_db_size.py` |

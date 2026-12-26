@@ -1,0 +1,153 @@
+"""User accounts and login sessions.
+
+There is one user for now. Users and login sessions have their own tables, so
+more users can be added later.
+"""
+
+import hashlib
+import hmac
+import secrets
+import threading
+from base64 import b64decode, b64encode
+from datetime import datetime, timedelta
+from typing import Optional
+
+from sqlalchemy import func
+
+from models import LoginSession, User
+
+MIN_PASSWORD_LENGTH = 8
+MAX_PASSWORD_LENGTH = 1024
+
+# A login lasts this long after its last use
+SESSION_LIFETIME = timedelta(days=30)
+# How often using a session moves its end date
+SESSION_RENEW_INTERVAL = timedelta(days=1)
+
+# scrypt settings. Each hash stores the ones it was made with, so they can change.
+SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 15, 8, 3
+
+# scrypt needs about 32 MB a time, so check one password at a time
+_hash_lock = threading.Lock()
+
+
+class AuthError(ValueError):
+    """A problem to show to the user."""
+
+
+def _scrypt(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
+    with _hash_lock:
+        return hashlib.scrypt(password.encode(), salt=salt, n=n, r=r, p=p, maxmem=256 * n * r, dklen=32)
+
+
+def hash_password(password: str) -> str:
+    """Hash a password for storage."""
+    salt = secrets.token_bytes(16)
+    digest = _scrypt(password, salt, SCRYPT_N, SCRYPT_R, SCRYPT_P)
+    return "$".join(["scrypt", str(SCRYPT_N), str(SCRYPT_R), str(SCRYPT_P),
+                     b64encode(salt).decode(), b64encode(digest).decode()])
+
+
+def verify_password(password: str, password_hash: str) -> bool:
+    """Check a password against its stored hash."""
+    try:
+        _, n, r, p, salt, digest = password_hash.split("$")
+        expected = b64decode(digest)
+        return hmac.compare_digest(_scrypt(password, b64decode(salt), int(n), int(r), int(p)), expected)
+    except ValueError:
+        return False
+
+
+# Checked when the username is unknown, so that takes as long as a wrong password
+_UNKNOWN_USER_HASH = "$".join(["scrypt", str(SCRYPT_N), str(SCRYPT_R), str(SCRYPT_P),
+                               b64encode(bytes(16)).decode(), b64encode(bytes(32)).decode()])
+
+
+def _check_password_rules(password: str) -> None:
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise AuthError(f"Use a password of at least {MIN_PASSWORD_LENGTH} characters")
+    if len(password) > MAX_PASSWORD_LENGTH:
+        raise AuthError(f"Use a password of at most {MAX_PASSWORD_LENGTH} characters")
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def find_user(session, username: str) -> Optional[User]:
+    """Find a user by name, ignoring upper and lower case."""
+    return session.query(User).filter(func.lower(User.username) == username.strip().lower()).first()
+
+
+def create_user(session, username: str, password: str) -> User:
+    """Add a user."""
+    username = username.strip()
+    if not username or len(username) > 50:
+        raise AuthError("Enter a username of up to 50 characters")
+    _check_password_rules(password)
+    if find_user(session, username):
+        raise AuthError(f"There is already a user called {username}")
+    user = User(username=username, password_hash=hash_password(password))
+    session.add(user)
+    session.commit()
+    return user
+
+
+def set_password(session, user: User, password: str, keep_token: Optional[str] = None) -> None:
+    """Change a user's password and log them out everywhere, except for the session of keep_token."""
+    _check_password_rules(password)
+    user.password_hash = hash_password(password)
+    sessions = session.query(LoginSession).filter(LoginSession.user_id == user.id)
+    if keep_token:
+        sessions = sessions.filter(LoginSession.token_hash != _token_hash(keep_token))
+    sessions.delete(synchronize_session=False)
+    session.commit()
+
+
+def check_login(session, username: str, password: str) -> Optional[User]:
+    """Return the user if the username and password are right."""
+    user = find_user(session, username)
+    password_ok = verify_password(password[:MAX_PASSWORD_LENGTH + 1], user.password_hash if user else _UNKNOWN_USER_HASH)
+    return user if user and password_ok else None
+
+
+def start_session(session, user: User) -> str:
+    """Log a user in. Returns the token for their browser; only its hash is stored."""
+    now = datetime.utcnow()
+    token = secrets.token_urlsafe(32)
+    session.query(LoginSession).filter(LoginSession.expires_at < now).delete(synchronize_session=False)
+    session.add(LoginSession(token_hash=_token_hash(token), user_id=user.id, renewed_at=now,
+                             expires_at=now + SESSION_LIFETIME))
+    user.last_login_at = now
+    session.commit()
+    return token
+
+
+def use_session(session, token: str) -> Optional[dict]:
+    """
+    Get the user a token belongs to.
+
+    Returns:
+        Dict with id, username and renewed (True if the end date moved, so the
+        browser's cookie needs a new one too), or None if the token isn't valid
+    """
+    now = datetime.utcnow()
+    row = session.query(LoginSession, User).join(User, User.id == LoginSession.user_id).filter(
+        LoginSession.token_hash == _token_hash(token), LoginSession.expires_at > now
+    ).first()
+    if not row:
+        return None
+    login, user = row
+    result = {"id": user.id, "username": user.username, "renewed": False}
+    if now - login.renewed_at > SESSION_RENEW_INTERVAL:
+        login.renewed_at = now
+        login.expires_at = now + SESSION_LIFETIME
+        session.commit()
+        result["renewed"] = True
+    return result
+
+
+def end_session(session, token: str) -> None:
+    """Log out."""
+    session.query(LoginSession).filter(LoginSession.token_hash == _token_hash(token)).delete(synchronize_session=False)
+    session.commit()

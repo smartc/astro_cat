@@ -14,7 +14,6 @@ import json
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, PlainTextResponse
-from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 # Add parent directory to path
@@ -49,15 +48,6 @@ logger = logging.getLogger(__name__)
 
 # Initialize app
 app = FastAPI(title="S3 Backup Manager", version="1.0.0")
-
-# CORS
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 # Global services
 backup_manager: Optional[S3BackupManager] = None

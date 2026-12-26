@@ -7,6 +7,7 @@
 
     <link rel="icon" type="image/png" href="/static/assets/favicon.png">
     
+    <script src="/static/js/services/login.js"></script>
     <script src="/static/js/lib/vue.global.prod.js"></script>
     <script src="/static/js/components/icons.js"></script>
     <script src="/static/js/components/starfield-background.js"></script> 
@@ -53,10 +54,8 @@
                 'app-footer': AppFooter
             },
             mounted() {
-                const iframe = document.getElementById('backup-frame');
                 // Use proxy path to access S3 backup through main app
-                const mainOrigin = window.location.origin;
-                iframe.src = `/s3-backup?mainOrigin=${encodeURIComponent(mainOrigin)}`;
+                document.getElementById('backup-frame').src = '/s3-backup';
             }
         }).mount('#app');
     </script>

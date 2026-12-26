@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Before you update
+
+- Run `pip install -r requirements.txt`, because passkeys need new packages. Then restart the service.
+- Open the web interface right after restarting and create your login.
+- Scripts and WebDAV programs that use port 8000 without a browser now get a "Please log in" error.
+
+### Added
+
+- **Login.** The web interface now needs a username and password, including the database browser, WebDAV and S3 pages. Log out from the menu, and change your password on the Configuration page. If you forget it, run `python main.py user set-password`.
+- **Passkeys.** Log in with your fingerprint, face, PIN or security key. Add and remove passkeys on the Configuration page. They need HTTPS.
+
+### Security
+
+- Other websites open in your browser can no longer read from AstroCat or send it commands.
+- A crafted link to the S3 page could run scripts from another website. The page now only loads its own.
+
 ### Changed
 
 - **New dashboard layout.** New imaging sessions are at the top, in a compact table, next to a **Backup Health** card that shows whether anything needs backing up or validating. The file counts are now a card beside Imaging Sessions, Processing Sessions and File Management.

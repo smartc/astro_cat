@@ -56,6 +56,7 @@ def register_all_commands():
         stats_commands,
         imaging_session_commands,
         processing_session_commands,
+        user_commands,
     )
 
     # Register commands from each module
@@ -70,6 +71,7 @@ def register_all_commands():
     stats_commands.register_commands(cli)
     imaging_session_commands.register_commands(cli)
     processing_session_commands.register_commands(cli)
+    user_commands.register_commands(cli)
 
 
 # Register all commands when module is imported

@@ -11,7 +11,6 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from fastapi.middleware.cors import CORSMiddleware
 
 
 def get_service_bind_host():
@@ -42,6 +41,7 @@ from config import load_config
 from models import DatabaseManager, DatabaseService
 from processing_session_manager import ProcessingSessionManager
 from webdav_server import start_webdav_server, stop_webdav_server
+from web.login_gate import LoginGate
 from web.routes import processed_files
 
 # Setup logging (will be reconfigured after loading config)
@@ -66,15 +66,6 @@ app = FastAPI(
     version=__version__
 )
 
-# CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
-)
-
 # Static files
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
@@ -90,6 +81,10 @@ async def revalidate_static_files(request, call_next):
     if request.url.path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-cache"
     return response
+
+
+# Added last, so it runs before everything else
+app.add_middleware(LoginGate)
 
 
 def get_globals():
@@ -231,6 +226,12 @@ async def startup_event():
         # Get service ports from environment
         ports = get_service_ports()
 
+        if get_service_bind_host() not in ('127.0.0.1', 'localhost', '::1'):
+            logger.warning(
+                "ASTROCAT_BIND_HOST opens the database browser, WebDAV and S3 backup ports to "
+                "other computers. The login does not protect those ports."
+            )
+
         # Start WebDAV server (add this near the end, before the final success message)
         if config and config.paths.processing_dir:
             try:
@@ -338,6 +339,8 @@ from web.routes import (
     proxy,
     review_queue,
     session_search,
+    login,
+    passkeys,
 )
 
 # Register all routers
@@ -356,5 +359,7 @@ app.include_router(processed_files.router)
 app.include_router(proxy.router)
 app.include_router(review_queue.router)
 app.include_router(session_search.router)
+app.include_router(login.router)
+app.include_router(passkeys.router)
 
 logger.info("✓ All routes registered")

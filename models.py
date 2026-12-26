@@ -18,7 +18,7 @@ from datetime import datetime
 from typing import Optional, List, Dict, Tuple
 
 from sqlalchemy import (
-    Boolean, DateTime, Float, Integer, String, Text,
+    Boolean, DateTime, Float, Integer, LargeBinary, String, Text,
     create_engine, Column, Index, ForeignKey, event, inspect, or_, text
 )
 from sqlalchemy.ext.declarative import declarative_base
@@ -471,6 +471,45 @@ class SystemSettings(Base):
 
     def __repr__(self):
         return f"<SystemSettings(key='{self.key}', value='{self.value}')>"
+
+
+class User(Base):
+    """Someone who can log in to the web interface."""
+    __tablename__ = 'users'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    username = Column(String(50), unique=True, nullable=False)
+    password_hash = Column(String(255), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    last_login_at = Column(DateTime)
+
+    def __repr__(self):
+        return f"<User(username='{self.username}')>"
+
+
+class LoginSession(Base):
+    """A browser that is logged in. Only a hash of its token is stored."""
+    __tablename__ = 'login_sessions'
+
+    token_hash = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    renewed_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+
+
+class Passkey(Base):
+    """A passkey a user can log in with. Only its public key is stored."""
+    __tablename__ = 'passkeys'
+
+    id = Column(String(1400), primary_key=True)  # Credential ID, base64url
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    name = Column(String(100), nullable=False)
+    hostname = Column(String(255), nullable=False)  # A passkey only works on the address it was made on
+    public_key = Column(LargeBinary, nullable=False)
+    sign_count = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    last_used_at = Column(DateTime)
 
 
 class SchemaVersion(Base):

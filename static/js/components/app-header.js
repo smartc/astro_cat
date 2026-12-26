@@ -74,6 +74,13 @@ const AppHeader = {
                             <span v-html="icons.settings"></span>
                             Configuration
                         </a>
+
+                        <div class="border-t border-gray-200 my-2"></div>
+
+                        <a @click="logOut" class="menu-item">
+                            <span v-html="icons.logout"></span>
+                            Log out
+                        </a>
                     </div>
                 </div>
             </div>
@@ -101,6 +108,10 @@ const AppHeader = {
     },
 
     methods: {
+        logOut() {
+            window.logOut();
+        },
+
         goToDashboard() {
             window.location.href = '/';
         },
