@@ -140,7 +140,7 @@ class BackupValidator:
             if key.startswith("backups/") and not key.startswith(DATABASE_PREFIX) and not key.endswith("/")
         ]
         result["problems"] = [key for key in backups if key not in recorded]
-        result["summary"] = f"{len(backups):,} files in S3"
+        result["summary"] = f"{len(result['problems']):,} of {len(backups):,} files"
 
     def _check_notes(self, session, result):
         objects = self._s3_objects()

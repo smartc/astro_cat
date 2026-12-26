@@ -286,29 +286,32 @@
                                     class="px-4 py-2 rounded font-medium transition text-sm">🔍 Validate Backups</button>
                         </div>
                     </div>
-                    <div v-if="validation" class="mt-4 divide-y divide-gray-200" data-validation-results>
-                        <div v-for="check in validation.checks" :key="check.name" class="py-2 text-sm">
-                            <p class="text-gray-900"><span class="font-medium">{{ check.error ? '❌' : toReview(check) ? '⚠️' : '✅' }} {{ check.name }}</span><span v-if="toReview(check)" class="text-yellow-800">, {{ toReview(check) }} to review</span></p>
-                            <p v-if="check.error" class="text-red-600 break-words">Could not check: {{ check.error }}</p>
-                            <p v-else class="text-gray-500">{{ check.summary }}</p>
-                            <details v-if="toReview(check)" class="mt-1">
-                                <summary class="cursor-pointer text-blue-600">Show</summary>
-                                <div class="overflow-y-auto max-h-64 divide-y divide-gray-200">
-                                    <p v-for="problem in check.problems.slice(0, 200)" class="py-1 text-gray-700 break-all">{{ problem }}</p>
-                                    <p v-if="check.problems.length > 200" class="py-1 text-gray-500">And {{ check.problems.length - 200 }} more. Save a log to see them all.</p>
-                                    <div v-for="session in check.sessions" :key="session.session_id" class="flex justify-between items-center gap-4 py-2">
-                                        <div>
-                                            <p class="text-gray-900 break-all">{{ session.session_id }}</p>
-                                            <p class="text-gray-500">{{ session.reason }}</p>
+                    <details v-if="validation" class="mt-4 text-sm" :open="showValidation" @toggle="showValidation = $event.target.open" data-validation-results>
+                        <summary class="cursor-pointer text-blue-600">Results: {{ validationSummary }}</summary>
+                        <div class="mt-2 divide-y divide-gray-200">
+                            <div v-for="check in validation.checks" :key="check.name" class="py-2 text-sm">
+                                <p class="text-gray-900"><span class="font-medium">{{ check.error ? '❌' : toReview(check) ? '⚠️' : '✅' }} {{ check.name }}</span><span v-if="toReview(check)" class="text-yellow-800">, {{ toReview(check) }} to review</span></p>
+                                <p v-if="check.error" class="text-red-600 break-words">Could not check: {{ check.error }}</p>
+                                <p v-else class="text-gray-500">{{ check.summary }}</p>
+                                <details v-if="toReview(check)" class="mt-1">
+                                    <summary class="cursor-pointer text-blue-600">Show</summary>
+                                    <div class="overflow-y-auto max-h-64 divide-y divide-gray-200">
+                                        <p v-for="problem in check.problems.slice(0, 200)" class="py-1 text-gray-700 break-all">{{ problem }}</p>
+                                        <p v-if="check.problems.length > 200" class="py-1 text-gray-500">And {{ check.problems.length - 200 }} more. Save a log to see them all.</p>
+                                        <div v-for="session in check.sessions" :key="session.session_id" class="flex justify-between items-center gap-4 py-2">
+                                            <div>
+                                                <p class="text-gray-900 break-all">{{ session.session_id }}</p>
+                                                <p class="text-gray-500">{{ session.reason }}</p>
+                                            </div>
+                                            <button v-if="session.can_back_up" @click="backUpAgain(session)" :disabled="hasAnyBackupRunning"
+                                                    :class="hasAnyBackupRunning ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-blue-500 hover:bg-blue-600 text-white'"
+                                                    class="px-3 py-1 rounded text-xs font-medium transition whitespace-nowrap">Back up again</button>
                                         </div>
-                                        <button v-if="session.can_back_up" @click="backUpAgain(session)" :disabled="hasAnyBackupRunning"
-                                                :class="hasAnyBackupRunning ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-blue-500 hover:bg-blue-600 text-white'"
-                                                class="px-3 py-1 rounded text-xs font-medium transition whitespace-nowrap">Back up again</button>
                                     </div>
-                                </div>
-                            </details>
+                                </details>
+                            </div>
                         </div>
-                    </div>
+                    </details>
                     <details v-if="validationLogs.length" class="mt-2 text-sm">
                         <summary class="cursor-pointer text-blue-600">Saved logs ({{ validationLogs.length }})</summary>
                         <div class="overflow-y-auto max-h-64">
@@ -420,6 +423,7 @@
                             databaseBackupError: null,
                             onlyInS3: [],
                             validation: null,
+                            showValidation: false,
                             validationLogs: [],
                             saveValidationLog: localStorage.getItem('saveValidationLog') !== 'false',
                             backupTasks: {},
@@ -437,6 +441,15 @@
                         };
                     },
                     computed: {
+                        validationSummary() {
+                            const checks = this.validation.checks;
+                            const failed = checks.filter(c => c.error).length;
+                            const review = checks.reduce((sum, c) => sum + this.toReview(c), 0);
+                            const parts = [];
+                            if (failed) parts.push(`❌ ${failed} could not be checked`);
+                            if (review) parts.push(`⚠️ ${review} to review`);
+                            return parts.length ? parts.join(', ') : '✅ all OK';
+                        },
                         totalStats() {
                             const total = {
                                 local_files: 0,
@@ -788,6 +801,7 @@
                                     await this.refreshData(true).catch(e => console.error('Refresh error:', e));
                                     if (categoryName === 'Backup Validation') {
                                         if (task.result?.stopped) alert('Validation stopped');
+                                        else this.showValidation = true;
                                         if (task.result?.log_error) alert(`The log could not be saved: ${task.result.log_error}`);
                                         return;
                                     }
