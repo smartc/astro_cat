@@ -6,12 +6,15 @@ import asyncio
 import logging
 import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Body
 from pydantic import BaseModel
 
 import web.routes.operations as operations
+from file_monitor import FileMonitor, IGNORE_NEWER_DEFAULT, IGNORE_NEWER_SETTING
+from models import FitsFile
 
 logger = logging.getLogger(__name__)
 
@@ -31,47 +34,106 @@ class MonitoringConfigModel(BaseModel):
     ignore_files_newer_than_minutes: int
 
 
-async def monitoring_callback(filepaths: list):
-    """Callback when new files are detected."""
+class ImportFailed(Exception):
+    """A step of the automatic import failed."""
+
+
+async def _run_step(name: str, operation, *args) -> dict:
+    """Run one import step and return its task status. Raises ImportFailed if it failed."""
+    task_id = f"auto_{name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    await operation(task_id, *args)
+    status = operations.bg_tasks.get_task_status(task_id)
+    # Migration reports a failure when every file scored 0. Trying again won't help.
+    if status.get('status') != 'completed' and not status.get('nothing_validated'):
+        raise ImportFailed(status.get('message', f'{name} failed'))
+    return status
+
+
+async def import_new_files(file_monitor, unfinished: bool = False) -> bool:
+    """
+    Run scan → validate → migrate for the new files in quarantine.
+
+    Files only stop being new once they have been scanned. If a step fails, the
+    next check tries again.
+
+    Args:
+        file_monitor: FileMonitor that keeps track of the files already handled
+        unfinished: True if files from an earlier import still need validating
+            and migrating
+
+    Returns:
+        True if the import has to be finished on the next check
+    """
     global files_detected
-    
+
+    if operations.bg_tasks.is_operation_in_progress():
+        logger.info("Another operation is running, checking quarantine again next time")
+        return unfinished
+
+    new_files = file_monitor.scan_for_new_files()
+    if unfinished and file_monitor.upload_in_progress():
+        return True
+    if not new_files and not unfinished:
+        logger.info("No new raw files")
+        return False
+
     try:
-        files_detected = len(filepaths)
-        logger.info(f"Monitoring detected {len(filepaths)} new files, starting auto-chain...")
-        
-        # Chain: scan → validate → migrate
-        scan_task_id = f"auto_scan_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-        await operations.run_scan_operation(scan_task_id)
-        
-        scan_status = operations.bg_tasks.get_task_status(scan_task_id)
-        new_files = scan_status.get('results', {}).get('added', 0)
-        
-        if new_files > 0:
-            validate_task_id = f"auto_validate_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-            await operations.run_validation_operation(validate_task_id, check_files=True)
-            
-            migrate_task_id = f"auto_migrate_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-            await operations.run_migration_operation(migrate_task_id)
-            
-            logger.info("Auto-chain complete: scan → validate → migrate")
-            
+        if new_files:
+            files_detected = len(new_files)
+            logger.info(f"{len(new_files)} new file(s) detected, starting scan → validate → migrate")
+            scan = await _run_step('scan', operations.run_scan_operation, new_files)
+            read_files = scan.get('read_files', [])
+            file_monitor.mark_handled(read_files)
+
+            unread = len(new_files) - len(read_files)
+            if unread:
+                logger.warning(f"{unread} new file(s) could not be read, trying again next time")
+
+            unfinished = unfinished or scan.get('results', {}).get('added', 0) > 0
+
+        if unfinished:
+            await _run_step('validate', operations.run_validation_operation, True)
+            await _run_step('migrate', operations.run_migration_operation)
+            logger.info("Automatic import complete: scan → validate → migrate")
+        return False
+
     except Exception as e:
-        logger.error(f"Error in monitoring callback: {e}", exc_info=True)
+        logger.error(f"Automatic import failed, trying again next time: {e}")
+        if any(text in str(e) for text in ('disk I/O error', 'malformed', 'readonly database')):
+            logger.error(
+                "The database could not be read or written. If its drive was disconnected or "
+                "remounted, check the drive and restart astro_cat."
+            )
+        return True
+
+
+def get_catalog_state(db_service, quarantine_dir: str):
+    """
+    Get what an earlier run already did with the files in quarantine.
+
+    Returns:
+        Tuple of (paths of cataloged files, True if any still need validating)
+    """
+    session = db_service.db_manager.get_session()
+    try:
+        rows = session.query(FitsFile.folder, FitsFile.file, FitsFile.validation_score).filter(
+            FitsFile.folder.startswith(str(quarantine_dir), autoescape=True)
+        ).all()
+        return {str(Path(row.folder) / row.file) for row in rows}, any(row.validation_score is None for row in rows)
+    finally:
+        session.close()
 
 
 async def periodic_scan_task(interval_minutes: int, initial_delay_minutes: int = 0):
     """
     Periodic scanning task with optional initial delay.
 
-    Each iteration uses FileMonitor.scan_for_new_files() to detect only files
-    that arrived since the previous check.  The full scan → validate → migrate
-    chain is only triggered when genuinely new files are present, preventing the
-    double-scan that occurred when the old code counted all quarantine files
-    (including already-catalogued ones) as a trigger condition.
+    Each check imports the files in quarantine that aren't cataloged yet.
+    Files left over from before the start count as new.
 
     Upload tokens (.upload_token.<machine>) are respected automatically via
-    FileMonitor — if any token is present the check is skipped and the baseline
-    set is not updated, so those files are still detected when the upload finishes.
+    FileMonitor: if any token is present, the files are picked up by the first
+    check after the upload finishes.
 
     Args:
         interval_minutes: Minutes between checks
@@ -90,39 +152,23 @@ async def periodic_scan_task(interval_minutes: int, initial_delay_minutes: int =
 
     logger.info(f"Periodic scanning active (interval: {interval_minutes} minutes)")
 
-    # Create a single FileMonitor instance whose last_scan_files set persists
-    # across iterations, so only files that are NEW since the previous cycle
-    # trigger the catalog chain.
-    from file_monitor import FileMonitor
+    # One FileMonitor for all checks, because it remembers the files it has handled
     file_monitor = FileMonitor(config, lambda files: None, db_service)
-
-    # Seed the baseline (skip files modified very recently so they are picked
-    # up properly once they stop changing).
-    file_monitor.last_scan_files = set(
-        file_monitor.find_fits_files(config.paths.quarantine_dir, skip_recent=True)
-    )
-    logger.info(f"Periodic scan baseline: {len(file_monitor.last_scan_files)} existing file(s)")
+    unfinished = None
 
     while monitoring_enabled:
         try:
             last_scan = datetime.now().isoformat()
             logger.info("Checking quarantine for new files...")
 
-            # Returns only files added since last check; respects upload tokens.
-            new_files = file_monitor.scan_for_new_files()
+            if unfinished is None:
+                cataloged, unfinished = get_catalog_state(db_service, config.paths.quarantine_dir)
+                file_monitor.mark_handled(cataloged)
 
-            if new_files:
-                logger.info(
-                    f"{len(new_files)} new file(s) detected — "
-                    "starting scan → validate → migrate chain"
-                )
-                await monitoring_callback(new_files)
-            else:
-                logger.info("No new raw files; cataloging processed outputs...")
+            unfinished = await import_new_files(file_monitor, unfinished)
 
             # Catalog processed files on every cycle regardless of raw files.
             try:
-                from pathlib import Path
                 from processed_catalog.cataloger import ProcessedFileCataloger
                 processed_cataloger = ProcessedFileCataloger(config.paths.database_path)
                 processing_dir = Path(config.paths.processing_dir)
@@ -156,7 +202,7 @@ async def get_monitoring_status():
     # Load settings from database
     enabled_db = db_service.get_setting('monitoring.enabled', False)
     interval = db_service.get_setting('monitoring.interval_minutes', 5)
-    ignore_newer = db_service.get_setting('monitoring.ignore_newer_than_minutes', 2)
+    ignore_newer = db_service.get_setting(IGNORE_NEWER_SETTING, IGNORE_NEWER_DEFAULT)
     
     # Update global state from database
     monitoring_enabled = enabled_db
@@ -185,7 +231,7 @@ async def start_monitoring(config: MonitoringConfigModel = Body(...)):
     # Save settings to database
     db_service.set_setting('monitoring.enabled', True)
     db_service.set_setting('monitoring.interval_minutes', config.interval_minutes)
-    db_service.set_setting('monitoring.ignore_newer_than_minutes', config.ignore_files_newer_than_minutes)
+    db_service.set_setting(IGNORE_NEWER_SETTING, config.ignore_files_newer_than_minutes)
     
     monitoring_enabled = True
     
@@ -233,7 +279,7 @@ async def update_monitoring_config(config: MonitoringConfigModel = Body(...)):
     
     # Save to database
     db_service.set_setting('monitoring.interval_minutes', config.interval_minutes)
-    db_service.set_setting('monitoring.ignore_newer_than_minutes', config.ignore_files_newer_than_minutes)
+    db_service.set_setting(IGNORE_NEWER_SETTING, config.ignore_files_newer_than_minutes)
     
     # If monitoring is running and interval changed, restart it
     global monitoring_task, monitoring_enabled
@@ -264,7 +310,7 @@ async def auto_start_monitoring():
         
         if enabled:
             interval = db_service.get_setting('monitoring.interval_minutes', 5)
-            ignore_newer = db_service.get_setting('monitoring.ignore_newer_than_minutes', 2)
+            ignore_newer = db_service.get_setting(IGNORE_NEWER_SETTING, IGNORE_NEWER_DEFAULT)
             
             config = MonitoringConfigModel(
                 enabled=True,
@@ -311,7 +357,7 @@ async def start_monitoring_with_delay(config: MonitoringConfigModel, delay_secon
         
         db_service.set_setting('monitoring.enabled', True)
         db_service.set_setting('monitoring.interval_minutes', config.interval_minutes)
-        db_service.set_setting('monitoring.ignore_newer_than_minutes', config.ignore_files_newer_than_minutes)
+        db_service.set_setting(IGNORE_NEWER_SETTING, config.ignore_files_newer_than_minutes)
         
         monitoring_enabled = True
 

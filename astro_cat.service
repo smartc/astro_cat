@@ -1,6 +1,7 @@
 [Unit]
 Description=Astro Cat - Astrophotography Data Management Web Interface
 After=network.target
+RequiresMountsFor=__DATA_DIRS__
 
 [Service]
 Type=simple

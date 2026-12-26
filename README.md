@@ -97,6 +97,8 @@ python main.py migrate raw --dry-run  # preview, then run again without --dry-ru
 
 Turn on monitoring from the Configuration page to check quarantine at a set interval and run the whole import when new files arrive. It also catalogs new processing outputs.
 
+Files changed in the last 30 minutes are left for a later check; you can change that in the settings. If an import fails, the next check tries again.
+
 If another machine copies files into quarantine, create `.upload_token.<machine>` there before the transfer and remove it afterwards. Monitoring waits until it is gone:
 
 ```bash
@@ -247,6 +249,8 @@ sudo systemctl restart astro_cat     # after updating
 journalctl -u astro_cat -f           # view logs
 sudo ./uninstall_service.sh
 ```
+
+The service waits for the drives in `config.json` to be mounted. If a drive disconnects while the service is running, restart the service once the drive is back.
 
 To use HTTPS, put a reverse proxy in front of port 8000. The other three services are reached through the main app, so only that port needs proxying. See [docs/apache-reverse-proxy.conf](docs/apache-reverse-proxy.conf).
 

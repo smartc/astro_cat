@@ -168,6 +168,23 @@ class FileOrganizer:
         
         return groups
     
+    def _last_sequence(self, session, dest_path: str) -> int:
+        """Highest sequence number already used in a library folder, on disk or in the database."""
+        names = [row[0] for row in session.query(FitsFile.file).filter(FitsFile.folder == dest_path)]
+        names += os.listdir(dest_path)
+        matches = (re.search(r'_(\d{4,})\.fits$', name or '', re.IGNORECASE) for name in names)
+        return max((int(match.group(1)) for match in matches if match), default=0)
+
+    @staticmethod
+    def _free_path(folder: Path, filename: str) -> Path:
+        """A path in folder that doesn't exist yet, adding _2, _3... to the name if needed."""
+        path = folder / filename
+        number = 2
+        while path.exists():
+            path = folder / f"{Path(filename).stem}_{number}{Path(filename).suffix}"
+            number += 1
+        return path
+
     def _stamp_fits_header(
         self,
         fits_path: Path,
@@ -439,7 +456,11 @@ class FileOrganizer:
                         for dest_path, group_files in file_groups.items():
                             os.makedirs(dest_path, exist_ok=True)
                             
-                            for seq_num, file_record in enumerate(group_files, 1):
+                            # Continue after the files already in this folder. Starting
+                            # again at 1 would overwrite them.
+                            seq_num = self._last_sequence(session, dest_path)
+
+                            for file_record in group_files:
                                 try:
                                     stats['processed'] += 1
                                     files_processed += 1
@@ -452,29 +473,45 @@ class FileOrganizer:
                                         pbar.update(1)
                                         continue
                                     
+                                    db_record = session.query(FitsFile).filter_by(id=file_record['id']).first()
+                                    if not db_record:
+                                        logger.warning(f"No longer in the database, left in quarantine: {old_filepath}")
+                                        stats['skipped'] += 1
+                                        pbar.update(1)
+                                        continue
+
+                                    seq_num += 1
                                     new_filename = self.generate_standardized_filename(file_record, seq_num)
                                     new_filepath = Path(dest_path) / new_filename
+                                    if new_filepath.exists():
+                                        raise FileExistsError(f"{new_filepath} already exists, not overwriting it")
                                     orig_filename = self.strip_catalog_prefix(file_record['file'])
 
-                                    # Stamp IMGSESS header before move (MD5 already stored in DB).
-                                    # Dark and bias frames are excluded: they are reusable across
-                                    # sessions and don't need session matching in WBPP.
-                                    img_sess = file_record.get('imaging_session_id')
-                                    ft = (file_record.get('frame_type') or '').upper()
-                                    if img_sess and ft not in ('DARK', 'BIAS'):
-                                        self._stamp_fits_header(old_filepath, img_sess)
-
                                     shutil.move(str(old_filepath), str(new_filepath))
-                                    
-                                    db_record = session.query(FitsFile).filter_by(id=file_record['id']).first()
-                                    if db_record:
+
+                                    # Commit each file so the database always matches the disk
+                                    try:
                                         db_record.id = current_catalog_id
                                         db_record.file = new_filename
                                         db_record.folder = dest_path
                                         db_record.orig_file = orig_filename
                                         db_record.orig_folder = file_record['folder']
-                                        current_catalog_id += 1
-                                    
+                                        session.commit()
+                                    except Exception:
+                                        session.rollback()
+                                        shutil.move(str(new_filepath), str(old_filepath))
+                                        raise
+                                    current_catalog_id += 1
+
+                                    # Stamp IMGSESS header once the move is recorded. A file that
+                                    # stays in quarantine must keep matching its MD5 in the database.
+                                    # Dark and bias frames are excluded: they are reusable across
+                                    # sessions and don't need session matching in WBPP.
+                                    img_sess = file_record.get('imaging_session_id')
+                                    ft = (file_record.get('frame_type') or '').upper()
+                                    if img_sess and ft not in ('DARK', 'BIAS'):
+                                        self._stamp_fits_header(new_filepath, img_sess)
+
                                     stats['moved'] += 1
                                     
                                     # Update progress every 10 files or at completion
@@ -488,7 +525,6 @@ class FileOrganizer:
                                 
                                 pbar.update(1)
                     
-                    session.commit()
                     click.echo(f"Database migration complete: {stats['moved']} files moved")
                 
                 current_progress += 70  # Stage 1 complete
@@ -561,7 +597,7 @@ class FileOrganizer:
                         with tqdm(total=len(bad_files_to_move), desc="Moving bad files") as pbar:
                             for bad_file in bad_files_to_move:
                                 try:
-                                    bad_dest = bad_files_folder / bad_file.name
+                                    bad_dest = self._free_path(bad_files_folder, bad_file.name)
                                     old_folder = str(bad_file.parent)
 
                                     # Move physical file
@@ -577,6 +613,7 @@ class FileOrganizer:
 
                                         if db_record:
                                             db_record.folder = str(bad_files_folder)
+                                            db_record.file = bad_dest.name
                                             db_session.commit()
                                     finally:
                                         db_session.close()
@@ -593,7 +630,7 @@ class FileOrganizer:
                         with tqdm(total=len(duplicates_to_move), desc="Moving duplicates") as pbar:
                             for duplicate_file in duplicates_to_move:
                                 try:
-                                    duplicate_dest = duplicates_folder / duplicate_file.name
+                                    duplicate_dest = self._free_path(duplicates_folder, duplicate_file.name)
                                     old_folder = str(duplicate_file.parent)
 
                                     # Move physical file
@@ -609,6 +646,7 @@ class FileOrganizer:
 
                                         if db_record:
                                             db_record.folder = str(duplicates_folder)
+                                            db_record.file = duplicate_dest.name
                                             db_session.commit()
                                     finally:
                                         db_session.close()

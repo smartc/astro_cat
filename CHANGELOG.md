@@ -8,6 +8,12 @@
 
 ### Fixed
 
+- **Importing no longer overwrites library files.** A second batch for the same target, filter and date restarted its numbering at 0001 and replaced the earlier files. Numbering now continues, and an existing file is never overwritten. ([#33](https://github.com/smartc/astro_cat/issues/33))
+- **Automatic import tries again after a failure.** Files from a failed import, or already waiting when the app started, were never picked up. ([#34](https://github.com/smartc/astro_cat/issues/34))
+- Automatic import now follows the "ignore files newer than" setting, and leaves those files out completely until they are old enough.
+- If a file can't be moved into the library, it stays in quarantine unchanged.
+- Bad or duplicate files with the same name no longer replace each other in the `Bad` and `Duplicates` folders.
+- A newly installed service waits for its data drives. To add this to an existing service, run `sudo ./install_service.sh` again, then `sudo systemctl restart astro_cat`.
 - Orange text and backgrounds, such as the Quarantine count on the dashboard, were missing their color.
 
 ## v1.9.0
