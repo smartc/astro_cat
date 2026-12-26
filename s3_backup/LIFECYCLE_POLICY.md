@@ -156,11 +156,10 @@ python generate_lifecycle_policy.py --show-defaults
 ### Apply Custom Policy
 
 ```bash
-aws s3api put-bucket-lifecycle-configuration \
-  --bucket YOUR_BUCKET_NAME \
-  --region YOUR_REGION \
-  --lifecycle-configuration file://my_custom_policy.json
+python -m s3_backup.cli configure-lifecycle --policy-file my_custom_policy.json
 ```
+
+Rules with the same name are updated, and other rules on the bucket are kept.
 
 ## How s3_backup Uses Tags
 
@@ -173,19 +172,15 @@ The s3_backup module automatically applies tags based on your `s3_config.json` c
       "archive_policy": "fast",
       "backup_policy": "deep"
     },
-    "imaging_sessions": {
+    "final_outputs": {
       "archive_policy": "standard",
-      "backup_policy": "deep"
-    },
-    "processing_sessions": {
-      "archive_policy": "delayed",
       "backup_policy": "flexible"
     }
   }
 }
 ```
 
-You can customize these per content type to match your workflow.
+You can change these with **Settings** on the S3 page. They apply to new uploads. Notes and database backups stay in Standard storage.
 
 ## Monitoring
 

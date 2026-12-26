@@ -108,62 +108,25 @@ For detailed instructions:
 
 #### 3. Minimum Required Permissions
 
-For better security, you can create a custom IAM policy with only the required permissions:
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Action": [
-        "s3:CreateBucket",
-        "s3:ListBucket",
-        "s3:GetBucketLocation",
-        "s3:GetBucketVersioning",
-        "s3:PutBucketVersioning",
-        "s3:GetLifecycleConfiguration",
-        "s3:PutLifecycleConfiguration",
-        "s3:PutObject",
-        "s3:GetObject",
-        "s3:GetObjectVersion",
-        "s3:ListBucketVersions",
-        "s3:RestoreObject",
-        "s3:DeleteObject",
-        "s3:DeleteObjectVersion",
-        "s3:PutObjectTagging",
-        "s3:GetObjectTagging"
-      ],
-      "Resource": [
-        "arn:aws:s3:::fits-cataloger-backup-*",
-        "arn:aws:s3:::fits-cataloger-backup-*/*"
-      ]
-    },
-    {
-      "Effect": "Allow",
-      "Action": [
-        "s3:ListAllMyBuckets"
-      ],
-      "Resource": "*"
-    }
-  ]
-}
-```
-
-This policy:
-- Only allows access to buckets matching `fits-cataloger-backup-*`
-- Includes permissions for bucket creation, lifecycle management, and object operations
-- Restricts access to specific bucket patterns for security
-
-To use this custom policy:
-1. In IAM, go to "Policies" → "Create policy"
-2. Choose "JSON" tab and paste the policy above
-3. Name it `FITSBackupPolicy`
-4. Attach this policy to your IAM user instead of `AmazonS3FullAccess`
+Instead of `AmazonS3FullAccess`, give the user access to one bucket only. **Copy permissions** in the settings on the S3 page gives you the policy for your bucket name. In IAM, open the user, choose **Add permissions → Create inline policy → JSON**, and paste it.
 
 ## Setup
 
-### Quick Start (Recommended)
+### In the Web Interface (Recommended)
+
+Open the S3 page and choose **Set Up**:
+
+1. Choose a name and region for a new bucket, or enter the name of one you have.
+2. Create an access key at AWS with the steps and permissions shown there, and enter it. AstroCat checks it with AWS before saving it.
+3. Choose **Create and Connect**. This creates a private bucket with the storage rules, uploads, reads and deletes a small test file, and turns S3 backup on.
+
+**The access key** is kept in the AWS credentials file (`~/.aws/credentials`), in a profile named `astrocat`. The page only shows the end of its ID. You can only enter a key over HTTPS or on the server itself. Without an `astrocat` profile, AstroCat uses the server's usual AWS settings, such as those from `aws configure`.
+
+**Settings** on the same page changes when backups move to cheaper storage, how long thawed copies are kept, the temporary folder and the number of upload connections. Changes apply without a restart, but not while a backup is running.
+
+**Changing the bucket** leaves existing backups in the old one. They still count as backed up, so they are not uploaded to the new bucket. If you connect a bucket that already has AstroCat backups, `python -m s3_backup.cli sync-database` adds them to your catalog.
+
+### Setup Script
 
 Use the automated setup script to create and configure your S3 bucket:
 
@@ -256,18 +219,11 @@ If you used the automated setup script, `s3_config.json` was already created for
      "backup_rules": {
        "raw_lights": {
          "archive_policy": "fast",
-         "backup_policy": "deep",
-         "archive_days": 7
+         "backup_policy": "deep"
        },
-       "imaging_sessions": {
+       "final_outputs": {
          "archive_policy": "standard",
-         "backup_policy": "deep",
-         "archive_days": 30
-       },
-       "processing_sessions": {
-         "archive_policy": "delayed",
-         "backup_policy": "flexible",
-         "archive_days": 90
+         "backup_policy": "flexible"
        }
      }
    }
@@ -428,7 +384,8 @@ Tick **Save log** to keep the results as a text file in `Validation_Logs`, next 
 The **Backup Health** card on the S3 page runs these quick checks each time the page loads:
 
 - the S3 bucket is reachable
-- the bucket has the lifecycle rules that move backups to cheaper storage and remove interrupted uploads (needs the `s3:GetLifecycleConfiguration` permission)
+- no backups are recorded in another bucket
+- the bucket has the lifecycle rules that move backups to cheaper storage and remove interrupted uploads (needs the `s3:GetLifecycleConfiguration` permission). **Add rules** adds them
 - raw, intermediate and final files are backed up. It looks in the processing session folders, so new files show up before they are cataloged. Raw sessions you ignored in the validation results don't count. Use **Don't warn** if you don't back up intermediate files
 - the temporary folder has room for the largest session
 - no temporary files are left from interrupted backups
@@ -661,8 +618,7 @@ If you see "Access Denied" even for `aws s3 ls`, your IAM user lacks S3 permissi
 
 ### Slow uploads
 
-- Check bandwidth limit in `s3_config.json`
-- Adjust `max_concurrency` for multipart uploads
+- Change **Upload connections** in the settings on the S3 page
 - Consider uploading during off-peak hours
 - Use `--limit` to upload in batches
 

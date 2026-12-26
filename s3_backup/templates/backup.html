@@ -6,6 +6,7 @@
     <title>S3 Backup Manager</title>
     <style>
         details > :not(summary) { margin-left: 1rem; }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
     </style>
 </head>
 <body class="bg-gray-100 min-h-screen p-6">
@@ -13,20 +14,18 @@
         <div class="mx-auto p-6 max-w-none">
             <!-- Header Card -->
             <div class="bg-white rounded-lg shadow-md p-6 mb-6">
-                <div class="flex justify-between items-center">
+                <div class="flex flex-wrap justify-between items-center gap-4">
                     <div>
                         <h1 class="text-2xl font-bold text-gray-800 mb-2">S3 Backup Manager</h1>
-                        <p v-if="!status.enabled" class="text-red-600 font-medium">⚠️ S3 Backup is currently disabled</p>
-                        <p v-else class="text-green-600 text-sm">✓ Connected to {{ status.bucket }} ({{ status.region }})</p>
-                        <p v-if="validationError" class="text-red-600 text-sm mt-1">❌ {{ validationError }}</p>
-                        <p v-if="configMessage" class="text-blue-600 text-sm mt-1">ℹ️ {{ configMessage }}</p>
+                        <p v-if="!status.enabled" class="text-red-600 font-medium">⚠️ {{ status.bucket ? 'S3 Backup is turned off' : 'S3 Backup is not set up yet' }}</p>
+                        <p v-else class="text-green-600 text-sm">✓ Backing up to {{ status.bucket }} ({{ status.region }})</p>
                     </div>
                     <div class="flex gap-2">
-                        <button @click="showSettings = true"
+                        <button @click="toggleSettings" data-settings-button
                                 class="px-4 py-2 rounded font-medium transition bg-gray-500 hover:bg-gray-600 text-white">
-                            ⚙️ Settings
+                            {{ showSettings ? 'Close Settings' : status.bucket ? '⚙️ Settings' : '⚙️ Set Up' }}
                         </button>
-                        <button @click="toggleEnabled"
+                        <button v-if="status.bucket" @click="toggleEnabled"
                                 :class="status.enabled ? 'bg-red-500 hover:bg-red-600' : 'bg-green-500 hover:bg-green-600'"
                                 class="px-6 py-2 rounded font-medium transition text-white">
                             {{ status.enabled ? 'Disable' : 'Enable' }}
@@ -77,84 +76,141 @@
                 <p v-if="task.connectionLost" class="mt-2 text-sm text-yellow-800">Can't reach the server. Retrying…</p>
             </div>
 
-            <!-- Settings Modal -->
-            <div v-if="showSettings" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50" @click.self="showSettings = false">
-                <div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-2xl mx-4">
-                    <div class="flex justify-between items-center mb-6">
-                        <h2 class="text-2xl font-bold text-gray-800">S3 Configuration</h2>
-                        <button @click="showSettings = false" class="text-gray-500 hover:text-gray-700 text-2xl">&times;</button>
-                    </div>
+            <!-- Settings -->
+            <div v-if="showSettings && config" class="bg-white rounded-lg shadow-md p-6 mb-6 text-sm" data-settings>
+                <h2 class="text-xl font-bold text-gray-800 mb-4">Connection</h2>
 
-                    <div class="space-y-4">
-                        <!-- Enabled Toggle -->
-                        <div>
-                            <label class="flex items-center">
-                                <input type="checkbox" v-model="configForm.enabled" class="mr-2 h-5 w-5">
-                                <span class="font-medium">Enable S3 Backup</span>
-                            </label>
-                        </div>
-
-                        <!-- AWS Region -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">AWS Region</label>
-                            <input v-model="configForm.aws_region"
-                                   type="text"
-                                   placeholder="e.g., us-east-1, ca-west-1"
-                                   class="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500">
-                            <p class="text-xs text-gray-500 mt-1">The AWS region where your S3 bucket is located</p>
-                        </div>
-
-                        <!-- Primary Bucket -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Primary Bucket Name</label>
-                            <input v-model="configForm.bucket"
-                                   type="text"
-                                   placeholder="your-bucket-name"
-                                   class="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500">
-                            <p class="text-xs text-gray-500 mt-1">The name of your S3 bucket (without s3:// prefix)</p>
-                        </div>
-
-                        <!-- Backup Bucket (Optional) -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Backup Bucket (Optional)</label>
-                            <input v-model="configForm.backup_bucket"
-                                   type="text"
-                                   placeholder="backup-bucket-name (optional)"
-                                   class="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500">
-                            <p class="text-xs text-gray-500 mt-1">Not used yet. Planned for a second copy of your backups</p>
-                        </div>
-
-                        <!-- Validation Status -->
-                        <div v-if="validationStatus" class="p-3 rounded" :class="validationStatus.valid ? 'bg-green-50 border border-green-200' : 'bg-red-50 border border-red-200'">
-                            <p :class="validationStatus.valid ? 'text-green-700' : 'text-red-700'" class="text-sm">
-                                {{ validationStatus.valid ? '✓ ' + validationStatus.message : '✗ ' + validationStatus.error }}
-                            </p>
-                        </div>
-
-                        <!-- Action Buttons -->
-                        <div class="flex gap-2 pt-4">
-                            <button @click="testConnection"
-                                    :disabled="!configForm.enabled || !configForm.bucket"
-                                    class="px-4 py-2 rounded font-medium transition bg-blue-500 hover:bg-blue-600 text-white disabled:bg-gray-300 disabled:cursor-not-allowed">
-                                🔍 Test Connection
-                            </button>
-                            <button @click="saveConfig"
-                                    class="px-4 py-2 rounded font-medium transition bg-green-500 hover:bg-green-600 text-white">
-                                💾 Save Configuration
-                            </button>
-                            <button @click="cancelSettings"
-                                    class="px-4 py-2 rounded font-medium transition bg-gray-300 hover:bg-gray-400 text-gray-700">
-                                Cancel
-                            </button>
-                        </div>
-
-                        <div v-if="requiresRestart" class="p-3 rounded bg-yellow-50 border border-yellow-200">
-                            <p class="text-yellow-700 text-sm">⚠️ Configuration saved. Restart the service to apply changes.</p>
-                        </div>
+                <div v-if="config.bucket && !setup" class="mb-6">
+                    <p>Bucket: <strong class="break-words">{{ config.bucket }}</strong> ({{ config.aws_region }})</p>
+                    <p class="mt-1">{{ keyText }}</p>
+                    <div class="flex flex-wrap gap-2 mt-3">
+                        <button @click="testConnection" :disabled="settingsBusy" class="px-4 py-2 rounded font-medium bg-blue-500 hover:bg-blue-600 text-white" data-test>Test Connection</button>
+                        <button @click="startSetup" class="px-4 py-2 rounded font-medium bg-gray-200 hover:bg-gray-300 text-gray-700" data-change>Change Bucket or Key</button>
                     </div>
                 </div>
+
+                <div v-if="setup" class="mb-6 space-y-6" data-setup>
+                    <!-- 1. Bucket -->
+                    <section>
+                        <h3 class="font-bold text-gray-800 mb-2">1. Choose a bucket</h3>
+                        <p class="text-gray-500 mb-2">A bucket is the place at AWS where your backups are kept.</p>
+                        <div class="flex flex-wrap gap-4 mb-3">
+                            <label class="flex items-center"><input type="radio" v-model="setup.create" :value="true" class="mr-2">Create a new bucket</label>
+                            <label class="flex items-center"><input type="radio" v-model="setup.create" :value="false" class="mr-2">Use an existing bucket</label>
+                        </div>
+                        <label class="block font-medium text-gray-700 mb-1" for="bucket-name">Bucket name</label>
+                        <input id="bucket-name" v-model.trim="setup.name" type="text" list="bucket-names" autocapitalize="none" spellcheck="false"
+                               class="w-full max-w-md px-3 py-2 border border-gray-300 rounded">
+                        <datalist id="bucket-names"><option v-for="name in setup.create ? [] : setup.buckets || []" :key="name" :value="name"></option></datalist>
+                        <template v-if="setup.create">
+                            <p class="text-xs text-gray-500 mt-1">Lowercase letters, digits and hyphens. No one else on AWS can have the same name.</p>
+                            <label class="block font-medium text-gray-700 mt-3 mb-1" for="bucket-region">Region</label>
+                            <select id="bucket-region" v-model="setup.region" class="w-full max-w-md px-3 py-2 border border-gray-300 rounded">
+                                <option v-for="region in setup.regions" :key="region.id" :value="region.id">{{ region.name }}, {{ region.id }}</option>
+                            </select>
+                            <p class="text-xs text-gray-500 mt-1">Where your backups are stored. This can't be changed later, and prices differ. Some regions must first be turned on in your AWS account.</p>
+                            <label class="flex items-start mt-3">
+                                <input type="checkbox" v-model="setup.versioning" class="mr-2 mt-1">
+                                <span>Keep replaced and deleted files for a while (recommended)<span class="block text-xs text-gray-500">Protects against mistakes. Raw and processed files are kept for 1 day, and database backups for 90 days.</span></span>
+                            </label>
+                        </template>
+                        <template v-else>
+                            <p class="text-xs text-gray-500 mt-1">AstroCat finds its region.</p>
+                            <label class="flex items-start mt-3">
+                                <input type="checkbox" v-model="setup.add_rules" class="mr-2 mt-1">
+                                <span>Add AstroCat's storage rules (recommended)<span class="block text-xs text-gray-500">They move backups to cheaper storage. Other rules on the bucket are kept.</span></span>
+                            </label>
+                        </template>
+                    </section>
+
+                    <!-- 2. Access key -->
+                    <section>
+                        <h3 class="font-bold text-gray-800 mb-2">2. Give AstroCat access</h3>
+                        <p v-if="config.key" class="mb-2" data-key>{{ keyText }}
+                            <button v-if="config.key.own" @click="removeKey" :disabled="settingsBusy" class="ml-2 text-red-600 underline" data-remove-key>Remove</button>
+                        </p>
+                        <details :open="!config.key" data-key-help>
+                            <summary class="cursor-pointer text-blue-600">{{ config.key ? 'Use another access key' : 'How to get an access key' }}</summary>
+                            <ol class="list-decimal ml-6 mt-2 space-y-2">
+                                <li>Open <a href="https://console.aws.amazon.com/iam/home#/users/create" target="_blank" rel="noopener" class="text-blue-600 underline">Create user</a> in the AWS console. Enter a name such as <code>astrocat</code>. Leave console access off, and create the user without permissions.</li>
+                                <li>Open the new user. Choose <strong>Add permissions → Create inline policy → JSON</strong>, and replace what is there with this. It only gives access to the bucket above.
+                                    <div class="mt-2">
+                                        <button @click="copyPolicy" :disabled="!setup.name" class="px-3 py-1 rounded bg-gray-200 hover:bg-gray-300 text-gray-700" data-copy>{{ setup.copied ? '✓ Copied' : 'Copy permissions' }}</button>
+                                        <span v-if="!setup.name" class="ml-2 text-gray-500">Enter the bucket name first</span>
+                                        <details v-if="setup.policy" class="mt-2"><summary class="cursor-pointer text-blue-600">Show permissions</summary><pre class="mt-2 p-3 bg-gray-100 rounded text-xs overflow-x-auto" data-policy>{{ setup.policy }}</pre></details>
+                                    </div>
+                                </li>
+                                <li>On the user's <strong>Security credentials</strong> tab, choose <strong>Create access key → Application running outside AWS</strong>. Enter the two parts here.</li>
+                            </ol>
+                            <form v-if="config.can_send_key" @submit.prevent="saveKey" class="mt-3 max-w-md" autocomplete="off">
+                                <label class="block font-medium text-gray-700 mb-1" for="key-id">Access key ID</label>
+                                <input id="key-id" v-model.trim="setup.key_id" type="text" placeholder="AKIA…" autocomplete="off" autocapitalize="none" spellcheck="false" class="w-full px-3 py-2 border border-gray-300 rounded">
+                                <label class="block font-medium text-gray-700 mt-3 mb-1" for="key-secret">Secret access key</label>
+                                <input id="key-secret" v-model.trim="setup.secret" type="password" autocomplete="new-password" class="w-full px-3 py-2 border border-gray-300 rounded">
+                                <p class="text-xs text-gray-500 mt-1">Kept in the AWS credentials file on the server. AstroCat never shows it again.</p>
+                                <button type="submit" :disabled="settingsBusy || !setup.key_id || !setup.secret" class="mt-3 px-4 py-2 rounded font-medium bg-blue-500 hover:bg-blue-600 text-white" data-save-key>Check and Save Key</button>
+                            </form>
+                            <p v-else class="mt-3 p-3 rounded bg-yellow-50 border border-yellow-200 text-yellow-800" data-insecure>To enter a key here, open AstroCat with https://. Otherwise others on your network could read it.</p>
+                        </details>
+                        <p v-if="setup.keyMessage" class="mt-2" :class="setup.keyMessage.ok ? 'text-green-600' : 'text-red-600'" role="status" data-key-message>{{ setup.keyMessage.text }}</p>
+                        <p v-if="setup.keyMessage?.root" class="mt-2 p-3 rounded bg-yellow-50 border border-yellow-200 text-yellow-800">This key belongs to the owner of the AWS account and can do anything there. A key of a separate user, as described above, is safer.</p>
+                    </section>
+
+                    <!-- 3. Connect -->
+                    <section>
+                        <h3 class="font-bold text-gray-800 mb-2">3. {{ setup.create ? 'Create the bucket' : 'Connect' }}</h3>
+                        <p class="text-gray-500 mb-3">AstroCat tests the bucket with a small file, which it deletes again.</p>
+                        <div class="flex flex-wrap gap-2">
+                            <button @click="useBucket(false)" :disabled="settingsBusy || !config.key || !setup.name" class="px-4 py-2 rounded font-medium bg-green-500 hover:bg-green-600 text-white" data-connect>{{ setup.create ? 'Create and Connect' : 'Connect' }}</button>
+                            <button v-if="config.bucket" @click="setup = null; steps = null" class="px-4 py-2 rounded font-medium bg-gray-200 hover:bg-gray-300 text-gray-700">Cancel</button>
+                        </div>
+                    </section>
+                </div>
+
+                <p v-if="settingsBusy" class="mb-4 text-gray-500" role="status">{{ settingsBusy }}</p>
+                <ul v-if="steps" class="mb-6 space-y-1" role="status" data-steps>
+                    <li v-for="step in steps" :key="step.text" :class="step.ok ? 'text-gray-700' : 'text-red-600'">
+                        {{ step.ok ? '✓' : '✗' }} {{ step.text }}<template v-if="step.detail">: {{ step.detail }}</template>
+                    </li>
+                </ul>
+                <p v-if="settingsMessage" class="mb-6 p-3 rounded border" :class="settingsMessage.ok ? 'bg-green-50 border-green-200 text-green-700' : 'bg-red-50 border-red-200 text-red-700'" role="status" data-settings-message>{{ settingsMessage.text }}</p>
+
+                <template v-if="config.bucket && !setup">
+                    <h2 class="text-xl font-bold text-gray-800 mb-4 pt-4 border-t">Backup Settings</h2>
+                    <form @submit.prevent="saveSettings" class="space-y-4 max-w-xl" data-backup-settings>
+                        <h3 class="font-bold text-gray-800">When backups move to cheaper storage</h3>
+                        <div v-for="(label, rule) in storageLabels" :key="rule">
+                            <label class="block font-medium text-gray-700 mb-1" :for="'storage-' + rule">{{ label }}</label>
+                            <select :id="'storage-' + rule" v-model="settingsForm.storage[rule]" class="w-full px-3 py-2 border border-gray-300 rounded">
+                                <option v-if="!config.storage_choices.some(c => c.id === config.storage[rule])" :value="config.storage[rule]">Keep in Standard storage (custom setting)</option>
+                                <option v-for="choice in config.storage_choices" :key="choice.id" :value="choice.id">{{ choice.text }}</option>
+                            </select>
+                        </div>
+                        <p class="text-xs text-gray-500">Applies to new uploads. Cheaper storage takes hours to restore from. Notes and database backups stay in Standard storage, unless you changed that in the settings file.</p>
+                        <div>
+                            <label class="block font-medium text-gray-700 mb-1" for="thaw-days">Days to keep thawed copies</label>
+                            <input id="thaw-days" v-model.number="settingsForm.thaw_days" type="number" min="1" max="60" required class="w-24 px-3 py-2 border border-gray-300 rounded">
+                            <p class="text-xs text-gray-500 mt-1">How long you have to download a restore from cheaper storage.</p>
+                        </div>
+                        <div>
+                            <label class="block font-medium text-gray-700 mb-1" for="temp-dir">Temporary folder</label>
+                            <input id="temp-dir" v-model.trim="settingsForm.temp_dir" type="text" required spellcheck="false" class="w-full px-3 py-2 border border-gray-300 rounded">
+                            <p class="text-xs text-gray-500 mt-1 break-words">Needs space for your largest session while it is backed up. Now using {{ config.temp_path }}</p>
+                        </div>
+                        <div>
+                            <label class="block font-medium text-gray-700 mb-1" for="connections">Upload connections</label>
+                            <input id="connections" v-model.number="settingsForm.connections" type="number" min="1" max="50" required class="w-24 px-3 py-2 border border-gray-300 rounded">
+                            <p class="text-xs text-gray-500 mt-1">Use fewer if uploads slow down the rest of your network.</p>
+                        </div>
+                        <div>
+                            <label class="block font-medium text-gray-700 mb-1" for="backup-bucket">Backup bucket (optional)</label>
+                            <input id="backup-bucket" v-model.trim="settingsForm.backup_bucket" type="text" autocapitalize="none" spellcheck="false" class="w-full px-3 py-2 border border-gray-300 rounded">
+                            <p class="text-xs text-gray-500 mt-1">Not used yet. Planned for a second copy of your backups.</p>
+                        </div>
+                        <button type="submit" :disabled="settingsBusy" class="px-4 py-2 rounded font-medium bg-green-500 hover:bg-green-600 text-white" data-save-settings>Save Settings</button>
+                    </form>
+                </template>
             </div>
-            
 
             <!-- Storage Summary Table -->
             <div class="bg-white rounded-lg shadow-md p-6 mb-6">
@@ -571,7 +627,7 @@
                             },
                             health: [],
                             healthError: null,
-                            healthActions: { clean_up: 'Clean up', validate: 'Validate now', backup: 'Back up' },
+                            healthActions: { clean_up: 'Clean up', add_rules: 'Add rules', validate: 'Validate now', backup: 'Back up' },
                             storageCategories: [],
                             pricing: null,
                             pricingError: null,
@@ -623,19 +679,21 @@
                             saveValidationLog: localStorage.getItem('saveValidationLog') !== 'false',
                             backupTasks: {},
                             showSettings: false,
-                            configForm: {
-                                enabled: false,
-                                aws_region: '',
-                                bucket: '',
-                                backup_bucket: null
-                            },
-                            validationStatus: null,
-                            validationError: null,
-                            configMessage: null,
-                            requiresRestart: false
+                            config: null,
+                            settingsForm: null,
+                            setup: null,
+                            steps: null,
+                            settingsBusy: null,  // Not '', which would turn the buttons off
+                            settingsMessage: null,
+                            storageLabels: { raw_lights: 'Raw files', final_outputs: 'Processed files (intermediate and final)' }
                         };
                     },
                     computed: {
+                        keyText() {
+                            const key = this.config.key;
+                            if (!key) return 'No access key yet';
+                            return `Access key: ends with ${key.ends_with}, ${key.own ? 'entered in AstroCat' : "from this server's AWS settings"}`;
+                        },
                         logPages() {
                             return Math.ceil(this.validationLogs.length / this.logsPerPage);
                         },
@@ -736,6 +794,7 @@
                         },
                         runHealthAction(check) {
                             if (check.action === 'clean_up') this.cleanupOrphans();
+                            else if (check.action === 'add_rules') this.addStorageRules();
                             else if (check.action === 'validate') this.validateBackups();
                             else this.startBackup(check.category);
                         },
@@ -1105,28 +1164,153 @@
                         },
                         async toggleEnabled() {
                             try {
-                                const response = await axios.post(`${this.apiBase}/api/toggle-enabled`);
-                                if (response.data.requires_restart) {
-                                    this.configMessage = response.data.message;
-                                    this.requiresRestart = true;
-                                }
-                                await this.loadStatus();
+                                await axios.post(`${this.apiBase}/api/toggle-enabled`);
                             } catch (error) {
-                                alert('Failed to toggle backup status');
+                                alert(`Could not turn S3 backup ${this.status.enabled ? 'off' : 'on'}: ${this.errorText(error)}`);
+                                return;
                             }
+                            await this.showNewBucket();
+                        },
+                        // Clears what came from the previous settings
+                        async showNewBucket() {
+                            this.databaseBackup = this.databaseBackupError = this.databaseForm = null;
+                            this.onlyInS3 = [];
+                            Object.assign(this.restore, { items: null, browsing: false, selected: [], estimate: null });
+                            await this.refreshData(true);
+                        },
+                        errorText(error) {
+                            const detail = error.response?.data?.detail;
+                            return Array.isArray(detail) ? 'Check the values you entered' : detail || error.message;
                         },
                         async loadConfig() {
+                            const { data } = await axios.get(`${this.apiBase}/api/config`);
+                            this.config = data;
+                            this.settingsForm = {
+                                storage: { ...data.storage }, temp_dir: data.temp_dir, thaw_days: data.thaw_days,
+                                connections: data.connections, backup_bucket: data.backup_bucket || ''
+                            };
+                        },
+                        async toggleSettings() {
+                            this.showSettings = !this.showSettings;
+                            this.setup = this.steps = this.settingsMessage = null;
+                            if (!this.showSettings) return;
                             try {
-                                const response = await axios.get(`${this.apiBase}/api/config`);
-                                this.configForm = {
-                                    enabled: response.data.enabled,
-                                    aws_region: response.data.aws_region || '',
-                                    bucket: response.data.bucket || '',
-                                    backup_bucket: response.data.backup_bucket || null
-                                };
+                                await this.loadConfig();
+                                if (!this.config.bucket) await this.startSetup();
                             } catch (error) {
-                                console.error('Failed to load config:', error);
+                                this.showSettings = false;
+                                alert(`Could not load the settings: ${this.errorText(error)}`);
                             }
+                        },
+                        async startSetup() {
+                            this.steps = this.settingsMessage = null;
+                            const setup = {
+                                create: true, name: '', region: this.config.aws_region, versioning: true, add_rules: true,
+                                regions: [], buckets: null, key_id: '', secret: '', keyMessage: null, policy: '', copied: false
+                            };
+                            await this.whileBusy('Loading…', async () => {
+                                const { data } = await axios.get(`${this.apiBase}/api/setup`);
+                                this.setup = { ...setup, regions: data.regions, buckets: data.buckets, name: data.suggested_name, suggested: data.suggested_name };
+                            });
+                        },
+                        // Runs one thing at a time, and shows what went wrong
+                        async whileBusy(text, action) {
+                            if (this.settingsBusy) return;
+                            this.settingsBusy = text;
+                            this.settingsMessage = null;
+                            try {
+                                await action();
+                            } catch (error) {
+                                this.settingsMessage = { ok: false, text: this.errorText(error) };
+                            } finally {
+                                this.settingsBusy = null;
+                            }
+                        },
+                        async copyPolicy() {
+                            // Not available without HTTPS
+                            if (navigator.clipboard) {
+                                await navigator.clipboard.writeText(this.setup.policy);
+                            } else {
+                                const text = document.createElement('textarea');
+                                text.value = this.setup.policy;
+                                document.body.append(text);
+                                text.select();
+                                document.execCommand('copy');
+                                text.remove();
+                            }
+                            this.setup.copied = true;
+                        },
+                        async saveKey() {
+                            this.setup.keyMessage = null;
+                            this.settingsBusy = 'Checking the key with AWS…';
+                            try {
+                                const { data } = await axios.post(`${this.apiBase}/api/setup/key`, { key_id: this.setup.key_id, secret: this.setup.secret });
+                                this.config.key = data.key;
+                                this.setup.key_id = this.setup.secret = '';
+                                this.setup.keyMessage = { ok: true, root: data.root, text: `✓ Key saved. It belongs to ${data.root ? 'the account owner' : `user ${data.user}`} of AWS account ${data.account}.` };
+                            } catch (error) {
+                                this.setup.keyMessage = { ok: false, text: this.errorText(error) };
+                            } finally {
+                                this.settingsBusy = null;
+                            }
+                        },
+                        async removeKey() {
+                            if (!confirm('Remove this access key from the server?\n\nIt keeps working at AWS until you delete it there.')) return;
+                            await this.whileBusy('Removing the key…', async () => {
+                                const { data } = await axios.delete(`${this.apiBase}/api/setup/key`);
+                                this.config.key = data.key;
+                                this.setup.keyMessage = { ok: true, text: '✓ Key removed' };
+                            });
+                        },
+                        async useBucket(confirmed) {
+                            const { name, region, create, versioning, add_rules } = this.setup;
+                            this.steps = null;
+                            let elsewhere = null;
+                            await this.whileBusy(create ? 'Creating the bucket…' : 'Connecting…', async () => {
+                                const { data } = await axios.post(`${this.apiBase}/api/setup/bucket`, { name, region, create, versioning, add_rules, confirmed });
+                                elsewhere = data.confirm;
+                                if (elsewhere) return;
+                                this.steps = data.steps;
+                                if (!data.connected) {
+                                    this.settingsMessage = { ok: false, text: 'AstroCat did not switch to this bucket, because not everything worked.' };
+                                    return;
+                                }
+                                this.setup = null;
+                                await this.loadConfig();
+                                this.settingsMessage = { ok: true, text: `Connected to ${name}.` + (data.used_before
+                                    ? ' It already has backups. If they are missing below, run "python -m s3_backup.cli sync-database" on the server to add them.' : '') };
+                                this.showNewBucket();
+                            });
+                            if (elsewhere) {
+                                const list = Object.entries(elsewhere).map(([bucket, count]) => `${count.toLocaleString()} in ${bucket}`).join('\n');
+                                if (confirm(`AstroCat already has backups in another bucket:\n\n${list}\n\nThey stay there and still count as backed up, so they will NOT be uploaded to ${name}. You also can't restore them here until you switch back.\n\nSwitch anyway?`)) {
+                                    await this.useBucket(true);
+                                }
+                            }
+                        },
+                        async testConnection() {
+                            this.steps = null;
+                            await this.whileBusy('Testing…', async () => {
+                                const { data } = await axios.post(`${this.apiBase}/api/config/validate`);
+                                this.steps = data.steps;
+                            });
+                        },
+                        async addStorageRules() {
+                            try {
+                                await axios.post(`${this.apiBase}/api/setup/rules`);
+                                await this.loadHealth();
+                            } catch (error) {
+                                alert(`Could not add the storage rules: ${this.errorText(error)}`);
+                            }
+                        },
+                        async saveSettings() {
+                            this.steps = null;
+                            await this.whileBusy('Saving…', async () => {
+                                await axios.post(`${this.apiBase}/api/config`, this.settingsForm);
+                                await this.loadConfig();
+                                this.settingsMessage = { ok: true, text: 'Settings saved.' };
+                                this.refreshData();
+                            });
                         },
                         async loadActiveBackups() {
                             try {
@@ -1144,49 +1328,6 @@
                             } catch (error) {
                                 console.error('Failed to load active backups:', error);
                             }
-                        },
-                        async saveConfig() {
-                            try {
-                                this.validationStatus = null;
-                                const response = await axios.post(`${this.apiBase}/api/config`, this.configForm);
-
-                                if (response.data.success) {
-                                    this.configMessage = response.data.message;
-                                    this.requiresRestart = response.data.requires_restart;
-                                    alert('Configuration saved successfully!');
-                                    await this.loadStatus();
-                                }
-                            } catch (error) {
-                                alert('Failed to save configuration: ' + (error.response?.data?.detail || error.message));
-                            }
-                        },
-                        async testConnection() {
-                            try {
-                                this.validationStatus = null;
-                                this.validationError = null;
-
-                                // First save the config
-                                await axios.post(`${this.apiBase}/api/config`, this.configForm);
-
-                                // Then test the connection
-                                const response = await axios.post(`${this.apiBase}/api/config/validate`);
-                                this.validationStatus = response.data;
-
-                                if (!response.data.valid) {
-                                    this.validationError = response.data.error;
-                                }
-                            } catch (error) {
-                                this.validationStatus = {
-                                    valid: false,
-                                    error: error.response?.data?.detail || error.message
-                                };
-                                this.validationError = this.validationStatus.error;
-                            }
-                        },
-                        cancelSettings() {
-                            this.showSettings = false;
-                            this.validationStatus = null;
-                            this.loadConfig(); // Reload original config
                         },
                         getCategoryEndpoint(categoryName) {
                             const endpoints = {
@@ -1391,10 +1532,16 @@
                         validationLogs(logs) {
                             this.selectedLogs = this.selectedLogs.filter(log => logs.includes(log));
                         },
-                        showSettings(newVal) {
-                            if (newVal) {
-                                this.loadConfig();
-                            }
+                        async 'setup.name'(name) {
+                            if (!this.setup) return;
+                            this.setup.copied = false;
+                            this.setup.policy = '';
+                            if (!name) return;
+                            const { data } = await axios.get(`${this.apiBase}/api/setup/policy`, { params: { bucket: name } });
+                            if (this.setup?.name === name) this.setup.policy = JSON.stringify(data, null, 2);
+                        },
+                        'setup.create'(create) {
+                            if (this.setup) this.setup.name = create ? this.setup.suggested : '';
                         },
                         'restore.selected'() {
                             this.restore.estimate = null;
@@ -1405,7 +1552,6 @@
                     },
                     async mounted() {
                         this.refreshData();
-                        this.loadConfig();
                         this.loadPricing();
                         await this.loadActiveBackups();
                         this.refreshRestoreStatus();
