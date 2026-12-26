@@ -407,7 +407,7 @@
                         <div class="overflow-y-auto max-h-64 divide-y divide-gray-200">
                             <div v-for="item in activeRestores" :key="item.id" class="flex flex-wrap justify-between items-center gap-2 py-2">
                                 <div>
-                                    <p class="text-gray-900 break-all">{{ item.name }}</p>
+                                    <p class="text-gray-900 break-all"><span :class="restoreKindColors[item.kind]" class="inline-block mr-2 px-2 rounded text-xs font-medium whitespace-nowrap">{{ restoreKinds[item.kind] }}</span>{{ item.name }}</p>
                                     <p class="text-gray-500 break-all">{{ restoreStatus(item) }}</p>
                                 </div>
                                 <div v-if="item.downloaded_to" class="flex gap-2">
@@ -431,8 +431,8 @@
                         <label v-for="item in restoreMatches.slice(0, 100)" :key="item.id" class="flex items-center gap-2 py-2">
                             <input type="checkbox" :value="item.id" v-model="restore.selected">
                             <span>
-                                <span class="text-gray-900 break-all">{{ item.name }}</span>
-                                <span class="block text-gray-500 break-words">{{ [restoreKinds[item.kind], item.detail, formatBytes(item.size), item.downloaded_to ? 'Downloaded' : restoreStatus(item)].filter(Boolean).join(' · ') }}</span>
+                                <span class="text-gray-900 break-all"><span :class="restoreKindColors[item.kind]" class="inline-block mr-2 px-2 rounded text-xs font-medium whitespace-nowrap">{{ restoreKinds[item.kind] }}</span>{{ item.name }}</span>
+                                <span class="block text-gray-500 break-words">{{ [item.detail, formatBytes(item.size), item.downloaded_to ? 'Downloaded' : restoreStatus(item)].filter(Boolean).join(' · ') }}</span>
                             </span>
                         </label>
                         <p v-if="!restoreMatches.length" class="py-2 text-gray-500">Nothing found</p>
@@ -580,6 +580,13 @@
                                 session_note: 'Session note',
                                 processing_note: 'Processing note',
                                 database: 'Database'
+                            },
+                            restoreKindColors: {
+                                raw: 'bg-blue-100 text-blue-800',
+                                processed: 'bg-green-100 text-green-800',
+                                session_note: 'bg-yellow-100 text-yellow-800',
+                                processing_note: 'bg-yellow-100 text-yellow-800',
+                                database: 'bg-purple-100 text-purple-800'
                             },
                             validation: null,
                             showValidation: false,
@@ -820,7 +827,7 @@
                             await this.startRestoreTask('download', items);
                         },
                         async removeDownloads(items) {
-                            const what = items.length === 1 ? `the download of ${items[0].name}` : `${items.length} downloads`;
+                            const what = items.length === 1 ? `the download of ${items[0].name} (${this.restoreKinds[items[0].kind].toLowerCase()})` : `${items.length} downloads`;
                             if (!confirm(`Remove ${what} from the restore folder?\n\nThe backup in S3 and your library are not changed.`)) return;
                             try {
                                 const { data } = await axios.post(`${this.apiBase}/api/restore/remove`, { ids: items.map(i => i.id) });
