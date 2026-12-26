@@ -240,8 +240,11 @@
                     </table>
                 </div>
                 
-                <div v-if="usingFallbackPricing" class="mt-2 text-xs text-yellow-600">
-                    ⚠️ Using fallback pricing estimates
+                <div v-if="pricing && pricing.source === 'aws'" class="mt-2 text-xs" :class="pricing.outdated ? 'text-yellow-800' : 'text-gray-500'">
+                    Costs use AWS prices for {{ pricing.region }} in USD, checked {{ new Date(pricing.checked_at).toLocaleDateString() }}<span v-if="pricing.outdated">. Newer prices could not be downloaded</span>
+                </div>
+                <div v-else-if="pricing" class="mt-2 text-xs text-yellow-800">
+                    ⚠️ AWS prices are not available. Costs use the prices in s3_config.json
                 </div>
                 <div v-if="lastUpdated" class="mt-2 text-xs text-gray-500">
                     Last refreshed: {{ formatTimestamp(lastUpdated) }}
@@ -436,7 +439,7 @@
                                 required_with_buffer: 0, has_space: true, orphaned_archives: 0, orphaned_size: 0
                             },
                             storageCategories: [],
-                            usingFallbackPricing: false,
+                            pricing: null,
                             lastUpdated: null,
                             databaseBackup: null,
                             databaseBackupError: null,
@@ -532,7 +535,7 @@
                             const res = await axios.get(url);
                             // The database has its own card
                             this.storageCategories = (res.data.categories || res.data).filter(c => c.name !== 'Database Backups');
-                            this.usingFallbackPricing = res.data.using_fallback_pricing || false;
+                            this.pricing = res.data.pricing || null;
                             this.lastUpdated = res.data.last_updated;
                         },
                         async loadDatabaseBackup() {

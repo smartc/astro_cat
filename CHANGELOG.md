@@ -12,10 +12,13 @@
 
 ### Changed
 
+- Costs on the S3 page and in `estimate-costs` use AWS's current prices for your region, downloaded weekly from their public price list.
 - S3 backup progress shows the live upload speed and the amount uploaded. Backups of processed files show the total to upload, and their progress and time left are based on size instead of the number of sessions.
 
 ### Fixed
 
+- The cost of processed files on the S3 page was several times too high, because it used the price of Standard storage.
+- `estimate-costs` failed unless you gave it a size.
 - PixInsight projects inside other folders are now cataloged and backed up whole. Before, only the small `.xosm` file was backed up, without its `.data` folder.
 - Projects changed after their first backup are now backed up again.
 - Processed files with the same name in different folders of a session no longer overwrite each other in S3. New uploads keep their folder names.

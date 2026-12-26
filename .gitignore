@@ -213,6 +213,7 @@ __marimo__/
 # S3 Backup & Cached Data
 s3_config.json
 storage_categories_cache.json
+aws_prices_cache.json
 dashboard_stats_cache.json
 *.tar.gz
 _archive_temp/

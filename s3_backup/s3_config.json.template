@@ -100,7 +100,7 @@
       "GLACIER_IR": 0.005,
       "GLACIER_FLEXIBLE": 0.00405,
       "DEEP_ARCHIVE": 0.0018,
-      "_comment": "ca-west-1 pricing (USD) - update as needed"
+      "_comment": "USD. Only used if AWS's current prices for your region can't be downloaded"
     },
     "data_transfer_cost_per_gb": {
       "upload": 0.0,

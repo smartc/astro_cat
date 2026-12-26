@@ -1764,6 +1764,7 @@ def estimate_costs(ctx, storage_gb, storage_class):
     Useful for planning and budgeting cloud storage expenses.
     """
     from s3_backup.lifecycle_manager import estimate_costs as calc_costs
+    from s3_backup.pricing import get_storage_prices
 
     backup_manager, db_manager, db_service = get_backup_manager(
         ctx.obj['config'], ctx.obj['s3_config']
@@ -1776,7 +1777,7 @@ def estimate_costs(ctx, storage_gb, storage_class):
             try:
                 from s3_backup.models import S3BackupArchive
                 total_bytes = session.query(
-                    func.sum(S3BackupArchive.original_size)
+                    func.sum(S3BackupArchive.compressed_size_bytes)
                 ).scalar() or 0
                 storage_gb = total_bytes / (1024**3)
             finally:
@@ -1786,13 +1787,16 @@ def estimate_costs(ctx, storage_gb, storage_class):
             click.echo("\n⚠️  No backup data found. Use --storage-gb to specify amount.")
             return
 
-        costs = calc_costs(storage_gb, storage_class)
+        prices = get_storage_prices(backup_manager.s3_config)
+        rates = prices['rates']
+        costs = calc_costs(storage_gb, storage_class, rates)
 
         click.echo("\n" + "="*80)
         click.echo("STORAGE COST ESTIMATION")
         click.echo("="*80)
         click.echo(f"Storage Amount:    {costs['storage_gb']:.2f} GB")
         click.echo(f"Storage Class:     {costs['storage_class']}")
+        click.echo(f"Prices (USD):      {'AWS, ' + prices['region'] if prices['source'] == 'aws' else 's3_config.json'}")
         click.echo(f"Cost per GB/month: ${costs['cost_per_gb_month']:.5f}")
         click.echo()
         click.echo(f"Monthly Cost:      ${costs['monthly_cost']:.2f}")
@@ -1802,7 +1806,7 @@ def estimate_costs(ctx, storage_gb, storage_class):
         # Show comparison
         click.echo("\n💡 Cost Comparison (for {:.2f} GB):".format(storage_gb))
         for sc in ['STANDARD', 'STANDARD_IA', 'GLACIER_FLEXIBLE_RETRIEVAL', 'DEEP_ARCHIVE']:
-            comp_costs = calc_costs(storage_gb, sc)
+            comp_costs = calc_costs(storage_gb, sc, rates)
             monthly = comp_costs['monthly_cost']
             annual = comp_costs['annual_cost']
             marker = "←" if sc == storage_class else ""

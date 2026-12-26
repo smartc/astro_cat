@@ -520,6 +520,10 @@ See `lifecycle_policy.json` for the complete policy with all 10 rules.
 
 ### Storage Classes & Costs
 
+The S3 page shows the yearly cost of your backups, using AWS's public price list for your region. Prices are downloaded weekly, without using your AWS account. If that fails, the last downloaded prices are used, then the ones in `s3_config.json`. New uploads are priced at the storage class they will move to.
+
+The prices below are for us-east-1 and vary by region.
+
 | Storage Class | Cost/GB/Month | Retrieval Time | Use Case |
 |--------------|---------------|----------------|----------|
 | STANDARD | $0.023 | Instant | Initial upload |
