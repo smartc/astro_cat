@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Stop button for S3 backups.** What is already uploaded is kept, the upload in progress is discarded, and the next backup picks up the rest.
+
+### Changed
+
+- S3 backup progress shows the live upload speed and the amount uploaded. Backups of processed files show the total to upload, and their progress and time left are based on size instead of the number of sessions.
+
+### Fixed
+
+- Temporary archives are deleted when an S3 upload fails, and the **Clean Up** button on the S3 page now works.
+
 ## v1.8.0
 
 Changes since v1.7.0.

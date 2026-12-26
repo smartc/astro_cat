@@ -1015,7 +1015,7 @@ async def backup_raw_files(request: BackupRequest):
 
                     if result.success:
                         stats["uploaded"] += 1
-                    else:
+                    elif not progress.stopping:
                         logger.error(f"Failed to backup session {session_id}: {result.error}")
                         stats["failed"] += 1
                         progress.failed(session_id, result.error)
@@ -1394,13 +1394,17 @@ async def backup_processed_intermediate(request: BackupRequest):
         def do_backup():
             stats = {"uploaded": 0, "skipped": 0, "failed": 0}
 
-            for session_id in progress.track(session_ids, name=str, stats=stats):
+            for session_id in progress.track(
+                session_ids, name=str, stats=stats, sizes_are_uploads=True,
+                size=lambda sid: processing_file_backup.pending_upload_size(sid, ['intermediate'], request.force)
+            ):
                 try:
                     result = processing_file_backup.backup_session_files(
                         session_id=session_id,
                         subfolders=['intermediate'],
                         file_types=None,
-                        force=request.force
+                        force=request.force,
+                        progress=progress
                     )
 
                     stats['uploaded'] += result.get('uploaded', 0)
@@ -1410,6 +1414,7 @@ async def backup_processed_intermediate(request: BackupRequest):
                 except Exception as e:
                     logger.error(f"Failed to backup intermediate files for {session_id}: {e}")
                     stats['failed'] += 1
+                    progress.failed(session_id, str(e))
 
             return stats
 
@@ -1457,13 +1462,17 @@ async def backup_processed_final(request: BackupRequest):
         def do_backup():
             stats = {"uploaded": 0, "skipped": 0, "failed": 0}
 
-            for session_id in progress.track(session_ids, name=str, stats=stats):
+            for session_id in progress.track(
+                session_ids, name=str, stats=stats, sizes_are_uploads=True,
+                size=lambda sid: processing_file_backup.pending_upload_size(sid, ['final'], request.force)
+            ):
                 try:
                     result = processing_file_backup.backup_session_files(
                         session_id=session_id,
                         subfolders=['final'],
                         file_types=None,
-                        force=request.force
+                        force=request.force,
+                        progress=progress
                     )
 
                     stats['uploaded'] += result.get('uploaded', 0)
@@ -1473,6 +1482,7 @@ async def backup_processed_final(request: BackupRequest):
                 except Exception as e:
                     logger.error(f"Failed to backup final files for {session_id}: {e}")
                     stats['failed'] += 1
+                    progress.failed(session_id, str(e))
 
             return stats
 
@@ -1563,6 +1573,34 @@ async def get_backup_task_status(task_id: str):
         raise HTTPException(status_code=404, detail="Task not found")
 
     return with_progress(task_id, backup_tasks[task_id])
+
+
+@app.post("/api/backup/task/{task_id}/stop")
+async def stop_backup_task(task_id: str):
+    """Ask a running bulk backup to stop. What is already uploaded is kept."""
+    task = backup_tasks.get(task_id)
+    if not task or task_id not in backup_progress:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    if task["status"] != "running":
+        return {"success": False, "message": "This backup has already finished"}
+
+    logger.info(f"Stopping backup task {task_id}")
+    backup_progress[task_id].stop()
+    return {"success": True, "message": "Stopping"}
+
+
+@app.post("/api/cleanup-orphans")
+async def cleanup_orphans():
+    """Delete archives left in the temp directory by interrupted backups."""
+    if not backup_manager:
+        raise HTTPException(status_code=503, detail="Backup manager not initialized")
+
+    if any(task["status"] == "running" for task in backup_tasks.values()):
+        raise HTTPException(status_code=409, detail="A backup is running and may be using these files")
+
+    removed = sum(backup_manager.safe_unlink(f) for f in backup_manager.temp_dir.glob("*.tar*"))
+    return {"removed": removed}
 
 
 @app.get("/api/backup/tasks/active")

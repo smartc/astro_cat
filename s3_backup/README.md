@@ -492,7 +492,7 @@ python -m s3_backup.run_web
 
 By default, it runs on `http://127.0.0.1:8083`. When running through the main AstroCat app, access it via the `/s3-backup` proxy route.
 
-While a backup runs, the page shows how many items are finished, any failures and a rough time left. For imaging sessions it also shows the current session, whether it is compressing or uploading, and the upload speed. The backup runs on the server, so you can close the page and come back. Restarting the server stops it; starting it again backs up the sessions that are left.
+While a backup runs, the page shows how many items are finished, any failures and a rough time left. It also shows the amount uploaded, the upload speed, and the session and file it is working on. Backups of processed files show the total to upload. The backup runs on the server, so you can close the page and come back. **Stop** ends it early: finished uploads are kept, the one in progress is discarded, and the next backup continues with the rest. Restarting the server also stops it. Parts of an upload interrupted that way are removed from S3 by the bucket's lifecycle rule after 3 days.
 
 ### Environment Variables
 

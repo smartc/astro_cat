@@ -17,6 +17,7 @@ from tqdm import tqdm
 # Import all models from main models.py
 from models import ProcessingSession, ProcessedFile, DatabaseManager
 from s3_backup.models import S3BackupProcessedFileRecord
+from s3_backup.progress import BackupStopped
 
 logger = logging.getLogger(__name__)
 
@@ -106,14 +107,18 @@ class ProcessingSessionFileBackup:
 
 
         
-    def calculate_md5(self, filepath: Path) -> str:
+    def calculate_md5(self, filepath: Path, progress=None) -> str:
         """Calculate MD5 hash of a file."""
         hash_md5 = hashlib.md5()
         try:
             with open(filepath, "rb") as f:
                 for chunk in iter(lambda: f.read(8192), b""):
+                    if progress:
+                        progress.check_stopped()
                     hash_md5.update(chunk)
             return hash_md5.hexdigest()
+        except BackupStopped:
+            raise
         except Exception as e:
             logger.error(f"Error calculating MD5 for {filepath}: {e}")
             return ""
@@ -190,7 +195,8 @@ class ProcessingSessionFileBackup:
         file_record: ProcessedFile,
         force: bool = False,
         file_num: int = 1,
-        total_files: int = 1
+        total_files: int = 1,
+        progress=None
     ) -> FileBackupResult:
         """Backup a single processed file to S3."""
         file_path = Path(file_record.file_path)
@@ -229,12 +235,18 @@ class ProcessingSessionFileBackup:
             
             temp_tarball = self.temp_dir / f"{file_path.name}.tar"
             
+            def check_stopped(member):
+                if progress:
+                    progress.check_stopped()
+                return member
+            
             try:
                 with tarfile.open(temp_tarball, 'w') as tar:
-                    tar.add(file_path, arcname=file_path.name)
+                    tar.add(file_path, arcname=file_path.name, filter=check_stopped)
                 upload_path = temp_tarball
                 logger.info(f"Created tarball: {temp_tarball.name}")
             except Exception as e:
+                temp_tarball.unlink(missing_ok=True)
                 return FileBackupResult(
                     success=False,
                     file_path=str(file_path),
@@ -256,7 +268,12 @@ class ProcessingSessionFileBackup:
         # Calculate MD5 of upload file (tarball for directories, original file otherwise)
         # Always recalculate for tarballs since directory content may have changed
         if not file_record.md5sum or needs_tarball:
-            file_record.md5sum = self.calculate_md5(upload_path)
+            try:
+                file_record.md5sum = self.calculate_md5(upload_path, progress)
+            except BackupStopped as e:
+                if temp_tarball:
+                    temp_tarball.unlink(missing_ok=True)
+                return FileBackupResult(success=False, file_path=str(file_path), error=str(e))
             session = self.db_service.db_manager.get_session()
             session.merge(file_record)
             session.commit()
@@ -298,8 +315,15 @@ class ProcessingSessionFileBackup:
                     }
                 }
                 
-                if progress_callback:
-                    upload_kwargs['Callback'] = progress_callback
+                def upload_callback(bytes_transferred):
+                    progress_callback(bytes_transferred)
+                    if progress:
+                        progress.uploading(bytes_transferred, file_size)
+                
+                upload_kwargs['Callback'] = upload_callback
+                
+                if progress:
+                    progress.uploading(0, file_size)
                 
                 self.s3_client.upload_fileobj(
                     f,
@@ -399,14 +423,53 @@ class ProcessingSessionFileBackup:
         finally:
             session.close()
     
+    def pending_upload_size(self, session_id: str, subfolders: List[str], force: bool = False) -> int:
+        """Bytes that backup_session_files is expected to upload for a session.
+
+        A quick estimate for showing progress: it doesn't read file contents.
+        """
+        session = self.db_service.db_manager.get_session()
+        try:
+            rows = session.query(ProcessedFile, S3BackupProcessedFileRecord).outerjoin(
+                S3BackupProcessedFileRecord,
+                S3BackupProcessedFileRecord.processed_file_id == ProcessedFile.id
+            ).filter(
+                ProcessedFile.processing_session_id == session_id,
+                ProcessedFile.subfolder.in_(subfolders)
+            ).all()
+
+            total = 0
+            for file_record, backup_record in rows:
+                path = Path(file_record.file_path)
+                if not path.exists():
+                    continue
+                if path.is_dir():
+                    size = sum(f.stat().st_size for f in path.rglob('*') if f.is_file())
+                    changed = False  # Folders are only uploaded once
+                else:
+                    size = path.stat().st_size
+                    changed = backup_record and (
+                        backup_record.file_size != size
+                        or backup_record.md5sum != (file_record.md5sum or backup_record.md5sum)
+                    )
+                if force or not backup_record or changed:
+                    total += size
+            return total
+        finally:
+            session.close()
+
     def backup_session_files(
         self,
         session_id: str,
         subfolders: Optional[List[str]] = None,
         file_types: Optional[List[str]] = None,
-        force: bool = False
+        force: bool = False,
+        progress=None
     ) -> Dict:
-        """Backup all files from a processing session."""
+        """Backup all files from a processing session.
+
+        `progress` is an optional BackupProgress to report to.
+        """
         session = self.db_service.db_manager.get_session()
         
         try:
@@ -446,7 +509,16 @@ class ProcessingSessionFileBackup:
             
             with tqdm(total=len(files), desc="Backing up files", unit="files") as pbar:
                 for idx, file_record in enumerate(files, 1):
-                    result = self.backup_file(file_record, force=force, file_num=idx, total_files=len(files))
+                    if progress and progress.stopping:
+                        break
+                    if progress:
+                        progress.start_file(file_record.filename, idx, len(files))
+                    result = self.backup_file(
+                        file_record, force=force, file_num=idx, total_files=len(files), progress=progress
+                    )
+                    
+                    if progress and progress.stopping and not result.success:
+                        break
                     
                     if result.success:
                         if result.needs_backup:
@@ -460,6 +532,8 @@ class ProcessingSessionFileBackup:
                             'file': file_record.filename,
                             'error': result.error
                         })
+                        if progress:
+                            progress.failed(file_record.filename, result.error)
                     
                     pbar.update(1)
                     pbar.set_postfix({

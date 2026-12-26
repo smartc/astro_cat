@@ -21,6 +21,7 @@ from botocore.exceptions import ClientError
 from tqdm import tqdm
 
 from models import DatabaseService, FitsFile, ImagingSession as SessionModel
+from s3_backup.progress import BackupStopped
 from s3_backup.models import S3BackupArchive
 
 logger = logging.getLogger(__name__)
@@ -618,6 +619,7 @@ class S3BackupManager:
             Path to created archive, or None on error
         """
         session_db = self.db_service.db_manager.get_session()
+        partial_archive = None
         
         try:
             # Get session info
@@ -658,6 +660,7 @@ class S3BackupManager:
             
             total_size = 0
             added_count = 0
+            partial_archive = archive_path
             
             # Try pigz for parallel compression if requested and available
             if use_pigz and compression_level > 0:
@@ -744,7 +747,12 @@ class S3BackupManager:
             return archive_path
             
         except Exception as e:
-            logger.error(f"Error creating archive for {session_id}: {e}")
+            if isinstance(e, BackupStopped):
+                logger.info(f"Stopped while creating archive for {session_id}")
+            else:
+                logger.error(f"Error creating archive for {session_id}: {e}")
+            if partial_archive:
+                self.safe_unlink(partial_archive)
             return None
         finally:
             session_db.close()
@@ -987,6 +995,7 @@ class S3BackupManager:
             ArchiveResult with operation details
         """
         session_db = self.db_service.db_manager.get_session()
+        archive_path = None
         
         try:
             # Get session info
@@ -1202,14 +1211,6 @@ class S3BackupManager:
             session_db.commit()
             logger.info(f"✓ Created database record for backup: {session_id}")
 
-            # Clean up temporary archive if requested
-            if cleanup_archive and archive_path.exists():
-                try:
-                    archive_path.unlink()
-                    logger.info(f"✓ Cleaned up local archive: {archive_path}")
-                except Exception as e:
-                    logger.warning(f"Failed to clean up archive {archive_path}: {e}")
-
             return ArchiveResult(
                 success=True,
                 session_id=session_id,
@@ -1223,6 +1224,14 @@ class S3BackupManager:
             
         finally:
             session_db.close()
+
+            # Also after a failed or stopped upload: the next try makes a new archive
+            if cleanup_archive and archive_path and archive_path.exists():
+                try:
+                    archive_path.unlink()
+                    logger.info(f"✓ Cleaned up local archive: {archive_path}")
+                except Exception as e:
+                    logger.warning(f"Failed to clean up archive {archive_path}: {e}")
 
         
 # ========================================================================
