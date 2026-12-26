@@ -154,19 +154,29 @@
                             <p>A key has the permissions of its AWS user. If that user can only use the old bucket, give it access to the new one before you connect: open the user in the <a href="https://console.aws.amazon.com/iam/home#/users" target="_blank" rel="noopener" class="underline">AWS console</a>, choose <strong>Add permissions → Create inline policy → JSON</strong>, and paste this. The key stays the same. Keep the old policy as long as you need the old bucket.</p>
                             <button @click="copyPolicy" :disabled="!setup.policy" class="mt-2 px-3 py-1 rounded bg-gray-200 hover:bg-gray-300 text-gray-700" data-copy-new>{{ setup.copied ? '✓ Copied' : setup.name ? `Copy permissions for ${setup.name}` : 'Enter the bucket name first' }}</button>
                         </div>
-                        <details :open="!config.key || setup.mode === 'key'" data-key-help>
-                            <summary class="cursor-pointer text-blue-600">{{ config.key ? 'Use another access key' : 'How to get an access key' }}</summary>
-                            <ol class="list-decimal ml-6 mt-2 space-y-2">
-                                <li>Open <a :href="createUserLink" target="_blank" rel="noopener" class="text-blue-600 underline">Create user</a> in the AWS console. Enter a name such as <code>astrocat</code>. Leave console access off, and create the user without permissions. Users work in every region, so it doesn't matter if AWS shows another region or "Global".</li>
-                                <li>Open the new user. Choose <strong>Add permissions → Create inline policy → JSON</strong>, and replace what is there with this. It only gives access to {{ setup.mode === 'key' ? 'your bucket' : 'the bucket above' }}.
-                                    <div class="mt-2">
-                                        <button @click="copyPolicy" :disabled="!setup.policy" class="px-3 py-1 rounded bg-gray-200 hover:bg-gray-300 text-gray-700" data-copy>{{ setup.copied ? '✓ Copied' : 'Copy permissions' }}</button>
-                                        <span v-if="!setup.name" class="ml-2 text-gray-500">Enter the bucket name first</span>
-                                        <details v-if="setup.policy" class="mt-2"><summary class="cursor-pointer text-blue-600">Show permissions</summary><pre class="mt-2 p-3 bg-gray-100 rounded text-xs overflow-x-auto" data-policy>{{ setup.policy }}</pre></details>
-                                    </div>
-                                </li>
-                                <li>On the user's <strong>Security credentials</strong> tab, choose <strong>Create access key → Application running outside AWS</strong>. Enter the two parts here.</li>
+                        <!-- To change only the key, there is nothing else to show -->
+                        <component :is="setup.mode === 'key' ? 'div' : 'details'" :open="!config.key || null" data-key-help>
+                            <summary v-if="setup.mode !== 'key'" class="cursor-pointer text-blue-600">{{ config.key ? 'Use another access key' : 'How to get an access key' }}</summary>
+                            <ol v-if="setup.mode !== 'new'" class="list-decimal ml-6 mt-2 space-y-2" data-key-steps>
+                                <li>Open your user in the <a href="https://console.aws.amazon.com/iam/home#/users" target="_blank" rel="noopener" class="text-blue-600 underline">AWS console</a>.<template v-if="setup.mode === 'key'"> Its permissions stay the same.</template></li>
+                                <li>On the <strong>Security credentials</strong> tab, choose <strong>Create access key → Application running outside AWS</strong>. A user can have two keys, so the old one keeps working for now.</li>
+                                <li>Enter the two parts here. When the new key is saved, delete the old one at AWS.</li>
                             </ol>
+                            <component :is="setup.mode === 'new' ? 'div' : 'details'" class="mt-2" data-new-user>
+                                <summary v-if="setup.mode !== 'new'" class="cursor-pointer text-blue-600">Use a new AWS user instead</summary>
+                                <ol class="list-decimal ml-6 mt-2 space-y-2">
+                                    <li>Open <a :href="createUserLink" target="_blank" rel="noopener" class="text-blue-600 underline">Create user</a> in the AWS console. Enter a name such as <code>astrocat</code>. Leave console access off, and create the user without permissions. Users work in every region, so it doesn't matter if AWS shows another region or "Global".</li>
+                                    <li>Open the new user. Choose <strong>Add permissions → Create inline policy → JSON</strong>, and replace what is there with this. It only gives access to {{ setup.mode === 'key' ? 'your bucket' : 'the bucket above' }}.
+                                        <div class="mt-2">
+                                            <button @click="copyPolicy" :disabled="!setup.policy" class="px-3 py-1 rounded bg-gray-200 hover:bg-gray-300 text-gray-700" data-copy>{{ setup.copied ? '✓ Copied' : 'Copy permissions' }}</button>
+                                            <span v-if="!setup.name" class="ml-2 text-gray-500">Enter the bucket name first</span>
+                                            <details v-if="setup.policy" class="mt-2"><summary class="cursor-pointer text-blue-600">Show permissions</summary><pre class="mt-2 p-3 bg-gray-100 rounded text-xs overflow-x-auto" data-policy>{{ setup.policy }}</pre></details>
+                                        </div>
+                                    </li>
+                                    <li v-if="setup.mode === 'new'">On the user's <strong>Security credentials</strong> tab, choose <strong>Create access key → Application running outside AWS</strong>. Enter the two parts here.</li>
+                                    <li v-else>Create its access key as described above.</li>
+                                </ol>
+                            </component>
                             <form v-if="config.can_send_key" @submit.prevent="saveKey" class="mt-3 max-w-md" autocomplete="off">
                                 <label class="block font-medium text-gray-700 mb-1" for="key-id">Access key ID</label>
                                 <input id="key-id" v-model.trim="setup.key_id" type="text" placeholder="AKIA…" autocomplete="off" autocapitalize="none" spellcheck="false" class="w-full px-3 py-2 border border-gray-300 rounded">
@@ -176,7 +186,7 @@
                                 <button type="submit" :disabled="settingsBusy || !setup.key_id || !setup.secret" class="mt-3 px-4 py-2 rounded font-medium bg-blue-500 hover:bg-blue-600 text-white" data-save-key>Check and Save Key</button>
                             </form>
                             <p v-else class="mt-3 p-3 rounded bg-yellow-50 border border-yellow-200 text-yellow-800" data-insecure>To enter a key here, open AstroCat with https://. Otherwise others on your network could read it.</p>
-                        </details>
+                        </component>
                         <p v-if="setup.keyMessage" class="mt-2" :class="setup.keyMessage.ok ? 'text-green-600' : 'text-red-600'" role="status" data-key-message>{{ setup.keyMessage.text }}</p>
                         <p v-if="setup.keyMessage?.root" class="mt-2 p-3 rounded bg-yellow-50 border border-yellow-200 text-yellow-800">This key belongs to the owner of the AWS account and can do anything there. A key of a separate user, as described above, is safer.</p>
                     </section>
@@ -1290,6 +1300,7 @@
                         },
                         async saveKey() {
                             const { key_id, secret, mode } = this.setup;
+                            const oldKey = this.config.key;
                             this.setup.keyMessage = null;
                             this.settingsBusy = 'Checking the key with AWS…';
                             try {
@@ -1299,6 +1310,9 @@
                                 const unfinished = this.config.bucket && !data.works ? ` It can't use ${this.config.bucket}, so finish step 3 to keep making backups.` : '';
                                 this.setup.keyMessage = { ok: true, root: data.root, text: `✓ Key saved. It belongs to ${data.root ? 'the account owner' : `user ${data.user}`} of AWS account ${data.account}.${unfinished}` };
                                 if (mode === 'key') {
+                                    if (oldKey?.own && oldKey.ends_with !== data.key.ends_with) {
+                                        this.setup.keyMessage.text += ` You can now delete the old key, ending with ${oldKey.ends_with}, at AWS.`;
+                                    }
                                     this.settingsMessage = this.setup.keyMessage;
                                     this.setup = null;
                                     this.loadHealth();
