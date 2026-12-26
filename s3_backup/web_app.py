@@ -619,7 +619,7 @@ def save_access_key(key: AccessKey, request: Request):
         s3_config = backup_manager.s3_config
         works = not s3_config.has_bucket or bucket_setup.key_works(s3_config.bucket, s3_config.region, (key_id, secret))
         if key.same_bucket and not works:
-            raise ValueError(f"This key can't use {s3_config.bucket}, so the current key was kept. Check the permissions")
+            raise ValueError(f"This key can't use {s3_config.bucket}, so the current key was kept. Check the permissions of its AWS user")
         aws.save_key(key_id, secret)
     except (BotoCoreError, ClientError, ValueError) as e:
         raise HTTPException(status_code=400, detail=aws.explain(e))
