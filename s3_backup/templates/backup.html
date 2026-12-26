@@ -443,6 +443,10 @@
                             <button v-if="restoreIn('downloaded').length" @click="putBack(restoreIn('downloaded'))" :disabled="hasAnyBackupRunning" :class="restoreButton()" class="px-3 py-1 rounded text-xs font-medium transition">Put back {{ restoreIn('downloaded').length }}</button>
                             <button @click="restore.selected = []" class="px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700">Clear</button>
                         </div>
+                        <p v-if="restoreIn('ready').length" class="mt-2 text-xs text-gray-500" data-download-cost>
+                            No thawing needed{{ restoreIn('frozen').length ? ` for ${restoreIn('ready').length} of these` : '' }}. Downloading is free for the first 100 GB a month<span v-if="downloadRate">, or {{ formatCost(restoreIn('ready').reduce((sum, i) => sum + i.size, 0) / 1024 ** 3 * downloadRate) }} after that (USD)</span>.
+                        </p>
+                        <p v-if="restoreIn('frozen').length && !restore.estimate" class="mt-2 text-xs text-gray-500">Thaw shows the cost before anything is requested.</p>
                         <div v-if="restore.estimate" class="mt-3" data-restore-estimate>
                             <label v-for="(option, tier) in restore.estimate.tiers" :key="tier" class="flex items-center gap-2 mb-1">
                                 <input type="radio" :value="tier" v-model="restore.tier"> {{ tier }}: {{ formatCost(option.cost) }}, ready within {{ option.max_wait_hours }} hours
@@ -541,6 +545,7 @@
                             pricing: null,
                             pricingError: null,
                             priceSources: null,
+                            downloadRate: null,
                             priceListLabels: {
                                 AmazonS3: 'S3',
                                 AmazonS3GlacierDeepArchive: 'Deep Archive',
@@ -699,6 +704,7 @@
                             try {
                                 const { data } = await axios.get(`${this.apiBase}/api/prices`);
                                 this.priceSources = data.sources;
+                                this.downloadRate = (data.own_prices || !data.aws ? data.rates : data.aws.rates).DOWNLOAD;
                                 this.pricing = this.pricing || data.in_use;
                             } catch (error) {
                                 this.pricingError = error.response?.data?.detail || error.message;
@@ -728,6 +734,7 @@
                                 return;
                             }
                             this.priceForm = null;
+                            this.loadPricing();
                             await this.loadStorageCategories(true);
                         },
                         async loadRestore() {
