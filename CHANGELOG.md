@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **New dashboard layout.** New imaging sessions are at the top, in a compact table, next to a **Backup Health** card that shows whether anything needs backing up or validating. The file counts are now a card beside Imaging Sessions, Processing Sessions and File Management.
+
+### Fixed
+
+- Orange text and backgrounds, such as the Quarantine count on the dashboard, were missing their color.
+
 ## v1.9.0
 
 Changes since v1.8.0.
