@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>S3 Backup Manager</title>
+    <style>
+        details > :not(summary) { margin-left: 1rem; }
+    </style>
 </head>
 <body class="bg-gray-100 min-h-screen p-6">
     <div id="app">
@@ -35,7 +38,7 @@
             <!-- Backup Progress -->
             <div v-for="(task, category) in runningTasks" :key="category" class="bg-white rounded-lg shadow-md p-6 mb-6" data-backup-progress>
                 <div class="flex flex-wrap justify-between items-center mb-2">
-                    <h2 class="text-lg font-bold text-gray-800">{{ category === 'Processed File Check' ? 'Checking processed files' : 'Backing up ' + category }}</h2>
+                    <h2 class="text-lg font-bold text-gray-800">{{ category === 'Backup Validation' ? 'Validating backups' : 'Backing up ' + category }}</h2>
                     <div class="flex items-center gap-4">
                         <span v-if="task.progress && task.progress.stopping" class="text-sm text-gray-600">Stopping…</span>
                         <span v-else-if="task.progress && task.progress.seconds_left !== null" class="text-sm text-gray-600">About {{ formatDuration(task.progress.seconds_left) }} left</span>
@@ -151,58 +154,6 @@
             </div>
             
 
-            <!-- Database Backup -->
-            <div v-if="status.enabled && (databaseBackup || databaseBackupError)" class="bg-white rounded-lg shadow-md p-6 mb-6" data-database-backup>
-                <div class="flex flex-wrap justify-between items-center gap-4">
-                    <div>
-                        <h2 class="text-xl font-bold text-gray-800 mb-1">Database Backup</h2>
-                        <p v-if="databaseBackupError" class="text-red-600">Could not check: {{ databaseBackupError }}</p>
-                        <template v-else>
-                            <p class="text-lg font-medium" :class="databaseBackupState.color">
-                                {{ databaseBackup.last_backup ? 'Last backed up ' + formatTimestamp(databaseBackup.last_backup) : 'Never backed up' }}
-                            </p>
-                            <p v-if="databaseBackupState.reason" class="text-sm text-yellow-800">{{ databaseBackupState.reason }}</p>
-                            <p v-if="databaseBackup.last_backup" class="text-sm text-gray-600">
-                                {{ new Date(databaseBackup.last_backup).toLocaleString() }}, {{ formatBytes(databaseBackup.last_size) }}.
-                                {{ databaseBackup.count }} in S3{{ databaseBackup.keep ? `, keeping the newest ${databaseBackup.keep}` : '' }}.
-                            </p>
-                        </template>
-                    </div>
-                    <button @click="startBackup('Database Backups')"
-                            :disabled="hasAnyBackupRunning"
-                            :title="getBackupButtonTitle('Database Backups')"
-                            :class="hasAnyBackupRunning ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-blue-500 hover:bg-blue-600 text-white'"
-                            class="px-4 py-2 rounded font-medium transition text-sm">
-                        {{ isBackingUp('Database Backups') ? 'Backing up…' : '📤 Back up now' }}
-                    </button>
-                </div>
-            </div>
-
-            <!-- Processed Files -->
-            <div v-if="status.enabled" class="bg-white rounded-lg shadow-md p-6 mb-6" data-processed-files>
-                <div class="flex flex-wrap justify-between items-center gap-4">
-                    <div>
-                        <h2 class="text-xl font-bold text-gray-800 mb-1">Processed Files</h2>
-                        <p class="text-sm text-gray-600">New, edited, moved and deleted files are picked up at the start of each processed file backup, or when you check here.</p>
-                    </div>
-                    <button @click="checkProcessedFiles" :disabled="hasAnyBackupRunning"
-                            :class="hasAnyBackupRunning ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-blue-500 hover:bg-blue-600 text-white'"
-                            class="px-4 py-2 rounded font-medium transition text-sm">🔍 Check now</button>
-                </div>
-                <div v-if="onlyInS3.length" class="mt-4">
-                    <p class="font-medium text-gray-800">{{ onlyInS3.length }} deleted here, still in S3 ({{ formatBytes(onlyInS3.reduce((sum, f) => sum + (f.size || 0), 0)) }})</p>
-                    <div class="overflow-y-auto max-h-64 mt-2 divide-y divide-gray-200">
-                        <div v-for="file in onlyInS3" :key="file.id" class="flex justify-between items-center gap-4 py-2 text-sm">
-                            <div>
-                                <p class="text-gray-900 break-all">{{ file.session_id }}/{{ file.path }}</p>
-                                <p class="text-gray-500">{{ formatBytes(file.size) }}, uploaded {{ new Date(file.uploaded_at).toLocaleDateString() }}</p>
-                            </div>
-                            <button @click="deleteS3Copy(file)" class="px-3 py-1 rounded text-xs font-medium transition bg-red-500 hover:bg-red-600 text-white whitespace-nowrap">Delete from S3</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
             <!-- Storage Summary Table -->
             <div class="bg-white rounded-lg shadow-md p-6 mb-6">
                 <div class="flex justify-between items-center mb-4">
@@ -297,6 +248,110 @@
                 </div>
             </div>
 
+            <!-- Database Backup and Checks -->
+            <div v-if="status.enabled" class="bg-white rounded-lg shadow-md p-6 mb-6">
+                <div v-if="databaseBackup || databaseBackupError" class="pb-4 mb-4 border-b border-gray-200" data-database-backup>
+                    <div class="flex flex-wrap justify-between items-center gap-4">
+                        <div>
+                            <h2 class="text-xl font-bold text-gray-800 mb-1">Database Backup</h2>
+                            <p v-if="databaseBackupError" class="text-red-600">Could not check: {{ databaseBackupError }}</p>
+                            <template v-else>
+                                <p class="text-lg font-medium" :class="databaseBackupState.color">
+                                    {{ databaseBackup.last_backup ? 'Last backed up ' + formatTimestamp(databaseBackup.last_backup) : 'Never backed up' }}
+                                </p>
+                                <p v-if="databaseBackupState.reason" class="text-sm text-yellow-800">{{ databaseBackupState.reason }}</p>
+                                <p v-if="databaseBackup.last_backup" class="text-sm text-gray-600">
+                                    {{ new Date(databaseBackup.last_backup).toLocaleString() }}, {{ formatBytes(databaseBackup.last_size) }}.
+                                    {{ databaseBackup.count }} in S3{{ databaseBackup.keep ? `, keeping the newest ${databaseBackup.keep}` : '' }}.
+                                </p>
+                            </template>
+                        </div>
+                        <button @click="startBackup('Database Backups')"
+                                :disabled="hasAnyBackupRunning"
+                                :title="getBackupButtonTitle('Database Backups')"
+                                :class="hasAnyBackupRunning ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-blue-500 hover:bg-blue-600 text-white'"
+                                class="px-4 py-2 rounded font-medium transition text-sm">
+                            {{ isBackingUp('Database Backups') ? 'Backing up…' : '📤 Back up now' }}
+                        </button>
+                    </div>
+                </div>
+                <div data-processed-files>
+                    <div class="flex flex-wrap justify-between items-center gap-4">
+                        <div>
+                            <h2 class="text-xl font-bold text-gray-800 mb-1">Backup Validation</h2>
+                            <p class="text-sm text-gray-600">Compares S3, your local files and the database. Never uploads or deletes backups.</p>
+                            <p v-if="validation" class="text-sm text-gray-600">Last validated {{ new Date(validation.validated_at).toLocaleString() }}</p>
+                        </div>
+                        <div class="flex items-center gap-4">
+                            <label class="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" v-model="saveValidationLog"> Save log</label>
+                            <button @click="validateBackups" :disabled="hasAnyBackupRunning"
+                                    :class="hasAnyBackupRunning ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-blue-500 hover:bg-blue-600 text-white'"
+                                    class="px-4 py-2 rounded font-medium transition text-sm">🔍 Validate Backups</button>
+                        </div>
+                    </div>
+                    <details v-if="validation" class="mt-4 text-sm" :open="showValidation" @toggle="showValidation = $event.target.open" data-validation-results>
+                        <summary class="cursor-pointer text-blue-600">Results: {{ validationSummary }}</summary>
+                        <div class="mt-2 divide-y divide-gray-200">
+                            <div v-for="check in validation.checks" :key="check.name" class="py-2 text-sm">
+                                <p class="text-gray-900"><span class="font-medium">{{ check.error ? '❌' : toReview(check) ? '⚠️' : '✅' }} {{ check.name }}</span><span v-if="toReview(check)" class="text-yellow-800">, {{ toReview(check) }} to review</span></p>
+                                <p v-if="check.error" class="text-red-600 break-words">Could not check: {{ check.error }}</p>
+                                <p v-else class="text-gray-500">{{ check.summary }}</p>
+                                <details v-if="toReview(check) || check.sessions.length" class="mt-1">
+                                    <summary class="cursor-pointer text-blue-600">Show</summary>
+                                    <button v-if="changedSessions(check, false).length > 1" @click="setIgnored(changedSessions(check, false), true)" class="mt-1 px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700">Ignore all {{ changedSessions(check, false).length }} sessions</button>
+                                    <div class="overflow-y-auto max-h-64 divide-y divide-gray-200">
+                                        <p v-for="problem in check.problems.slice(0, 200)" class="py-1 text-gray-700 break-all">{{ problem }}</p>
+                                        <p v-if="check.problems.length > 200" class="py-1 text-gray-500">And {{ check.problems.length - 200 }} more. Save a log to see them all.</p>
+                                        <div v-for="session in changedSessions(check, false)" :key="session.session_id" class="flex justify-between items-center gap-4 py-2">
+                                            <div>
+                                                <p class="text-gray-900 break-all">{{ session.session_id }}</p>
+                                                <p class="text-gray-500">{{ session.reason }}</p>
+                                            </div>
+                                            <div class="flex flex-wrap justify-end gap-2">
+                                                <button v-if="session.can_back_up" @click="backUpAgain(session)" :disabled="hasAnyBackupRunning"
+                                                        :class="hasAnyBackupRunning ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-blue-500 hover:bg-blue-600 text-white'"
+                                                        class="px-3 py-1 rounded text-xs font-medium transition whitespace-nowrap">Back up again</button>
+                                                <button @click="setIgnored([session], true)" class="px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700">Ignore</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <details v-if="changedSessions(check, true).length" class="mt-2">
+                                        <summary class="cursor-pointer text-blue-600">{{ changedSessions(check, true).length }} ignored</summary>
+                                        <div class="overflow-y-auto max-h-64 divide-y divide-gray-200">
+                                            <div v-for="session in changedSessions(check, true)" :key="session.session_id" class="flex justify-between items-center gap-4 py-2">
+                                                <div>
+                                                    <p class="text-gray-900 break-all">{{ session.session_id }}</p>
+                                                    <p class="text-gray-500">{{ session.reason }}</p>
+                                                </div>
+                                                <button @click="setIgnored([session], false)" class="px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700 whitespace-nowrap">Stop ignoring</button>
+                                            </div>
+                                        </div>
+                                    </details>
+                                </details>
+                            </div>
+                        </div>
+                    </details>
+                    <details v-if="validationLogs.length" class="mt-2 text-sm">
+                        <summary class="cursor-pointer text-blue-600">Saved logs ({{ validationLogs.length }})</summary>
+                        <div class="overflow-y-auto max-h-64" style="margin-left: 2rem">
+                            <p v-for="log in validationLogs" :key="log" class="py-1 break-all"><a :href="`${apiBase}/api/validation/logs/${log}`" target="_blank" class="text-blue-600">{{ log }}</a></p>
+                        </div>
+                    </details>
+                    <div v-if="onlyInS3.length" class="mt-4">
+                        <p class="font-medium text-gray-800">{{ onlyInS3.length }} deleted here, still in S3 ({{ formatBytes(onlyInS3.reduce((sum, f) => sum + (f.size || 0), 0)) }})</p>
+                        <div class="overflow-y-auto max-h-64 mt-2 divide-y divide-gray-200">
+                            <div v-for="file in onlyInS3" :key="file.id" class="flex justify-between items-center gap-4 py-2 text-sm">
+                                <div>
+                                    <p class="text-gray-900 break-all">{{ file.session_id }}/{{ file.path }}</p>
+                                    <p class="text-gray-500">{{ formatBytes(file.size) }}, uploaded {{ new Date(file.uploaded_at).toLocaleDateString() }}</p>
+                                </div>
+                                <button @click="deleteS3Copy(file)" class="px-3 py-1 rounded text-xs font-medium transition bg-red-500 hover:bg-red-600 text-white whitespace-nowrap">Delete from S3</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- Temp Directory Info -->
             <div class="bg-white rounded-lg shadow-md p-6">
                 <h2 class="text-xl font-bold text-gray-800 mb-4">Temporary Storage</h2>
@@ -386,6 +441,10 @@
                             databaseBackup: null,
                             databaseBackupError: null,
                             onlyInS3: [],
+                            validation: null,
+                            showValidation: false,
+                            validationLogs: [],
+                            saveValidationLog: localStorage.getItem('saveValidationLog') !== 'false',
                             backupTasks: {},
                             showSettings: false,
                             configForm: {
@@ -401,6 +460,15 @@
                         };
                     },
                     computed: {
+                        validationSummary() {
+                            const checks = this.validation.checks;
+                            const failed = checks.filter(c => c.error).length;
+                            const review = checks.reduce((sum, c) => sum + this.toReview(c), 0);
+                            const parts = [];
+                            if (failed) parts.push(`❌ ${failed} could not be checked`);
+                            if (review) parts.push(`⚠️ ${review} to review`);
+                            return parts.length ? parts.join(', ') : '✅ all OK';
+                        },
                         totalStats() {
                             const total = {
                                 local_files: 0,
@@ -484,18 +552,60 @@
                                 console.error('Failed to load files only in S3:', error);
                             }
                         },
-                        async checkProcessedFiles() {
-                            const category = 'Processed File Check';
+                        async loadValidation() {
+                            try {
+                                const { data } = await axios.get(`${this.apiBase}/api/validation`);
+                                this.validation = data.report;
+                                this.validationLogs = data.logs;
+                            } catch (error) {
+                                console.error('Failed to load validation:', error);
+                            }
+                        },
+                        toReview(check) {
+                            return check.problems.length + this.changedSessions(check, false).length;
+                        },
+                        changedSessions(check, ignored) {
+                            return check.sessions.filter(s => Boolean(s.ignored) === ignored);
+                        },
+                        async setIgnored(sessions, ignored) {
+                            try {
+                                await axios.post(`${this.apiBase}/api/validation/ignored`, { session_ids: sessions.map(s => s.session_id), ignored });
+                            } catch (error) {
+                                alert(`Could not save: ${error.response?.data?.detail || error.message}`);
+                            }
+                            await this.loadValidation();
+                        },
+                        async validateBackups() {
+                            const category = 'Backup Validation';
                             this.backupTasks[category] = { status: 'running' };
                             try {
-                                const { data } = await axios.post(`${this.apiBase}/api/processed-files/check`);
+                                const { data } = await axios.post(`${this.apiBase}/api/validation`, { save_log: this.saveValidationLog });
                                 if (data.success) {
                                     this.pollBackupTask(category, data.task_id);
                                     return;
                                 }
                                 alert(data.message);
                             } catch (error) {
-                                alert(`Could not check: ${error.response?.data?.detail || error.message}`);
+                                alert(`Could not validate: ${error.response?.data?.detail || error.message}`);
+                            }
+                            delete this.backupTasks[category];
+                        },
+                        async backUpAgain(session) {
+                            const warning = session.fewer_files ? '\n\nThe old archive has more files than the session has now. Any that exist nowhere else will be lost.' : '';
+                            if (!confirm(`Back up ${session.session_id} again?\n\nThis replaces its archive in S3. ${session.reason}.${warning}`)) {
+                                return;
+                            }
+                            const category = 'Imaging Sessions';
+                            this.backupTasks[category] = { status: 'running' };
+                            try {
+                                const { data } = await axios.post(`${this.apiBase}/api/backup/raw-files`, { session_id: session.session_id });
+                                if (data.success && data.task_id) {
+                                    this.pollBackupTask(category, data.task_id);
+                                    return;
+                                }
+                                alert(data.message);
+                            } catch (error) {
+                                alert(`Backup error: ${error.response?.data?.detail || error.message}`);
                             }
                             delete this.backupTasks[category];
                         },
@@ -526,6 +636,7 @@
                                 this.loadTempInfo(), 
                                 this.loadDatabaseBackup(),
                                 this.loadOnlyInS3(),
+                                this.loadValidation(),
                                 this.loadStorageCategories(forceStorageRefresh)
                             ]);
                         },
@@ -718,8 +829,10 @@
                                 if (task.status === 'complete') {
                                     this.backupTasks[categoryName] = { status: 'complete' };
                                     await this.refreshData(true).catch(e => console.error('Refresh error:', e));
-                                    if (categoryName === 'Processed File Check') {
-                                        alert(task.result?.check ? `Check finished. ${this.describeCheck(task.result.check)}` : 'Check stopped');
+                                    if (categoryName === 'Backup Validation') {
+                                        if (task.result?.stopped) alert('Validation stopped');
+                                        else this.showValidation = true;
+                                        if (task.result?.log_error) alert(`The log could not be saved: ${task.result.log_error}`);
                                         return;
                                     }
                                     const outcome = task.result?.stopped ? 'stopped' : 'finished';
@@ -727,14 +840,14 @@
                                     alert(`Backup ${outcome} for ${categoryName}: ${this.describeResult(task.result)}${task.result?.check ? '\n\nFile check: ' + this.describeCheck(task.result.check) : ''}${rest}`);
                                 } else if (task.status === 'error') {
                                     delete this.backupTasks[categoryName];
-                                    alert(`Backup failed: ${task.error}`);
+                                    alert(`${categoryName === 'Backup Validation' ? 'Validation' : 'Backup'} failed: ${task.error}`);
                                 } else {
                                     const before = this.backupTasks[categoryName]?.progress?.finished;
                                     this.backupTasks[categoryName] = { status: 'running', taskId, progress: task.progress };
                                     if (before !== undefined && task.progress?.finished !== before) {
                                         this.loadStatus().catch(e => console.error('Status error:', e));
                                     }
-                                    setTimeout(poll, 5000);
+                                    setTimeout(poll, categoryName === 'Backup Validation' ? 1000 : 5000);
                                 }
                             };
 
@@ -742,7 +855,7 @@
                         },
                         async stopBackup(categoryName) {
                             const task = this.backupTasks[categoryName];
-                            if (categoryName !== 'Processed File Check' && !confirm(`Stop backing up ${categoryName}?\n\nEverything already uploaded is kept. The upload in progress is discarded and starts over next time.`)) {
+                            if (categoryName !== 'Backup Validation' && !confirm(`Stop backing up ${categoryName}?\n\nEverything already uploaded is kept. The upload in progress is discarded and starts over next time.`)) {
                                 return;
                             }
                             try {
@@ -806,6 +919,11 @@
                             if (newVal) {
                                 this.loadConfig();
                             }
+                        }
+                    },
+                    watch: {
+                        saveValidationLog(value) {
+                            localStorage.setItem('saveValidationLog', value);
                         }
                     },
                     async mounted() {
