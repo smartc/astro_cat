@@ -19,6 +19,10 @@
   },
   
   "backup_rules": {
+    "database_files": {
+      "keep_backups": 10,
+      "_comment": "Older database backups are deleted after each new one. 0 keeps them all"
+    },
     "raw_lights": {
       "archive_policy": "fast",
       "backup_policy": "deep",

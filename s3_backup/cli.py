@@ -1500,10 +1500,10 @@ def _print_sync_summary(stats, dry_run):
 @click.pass_context
 def backup_database(ctx, db_path, description):
     """
-    Backup the database file to S3 with versioning.
+    Back up the database to S3.
     
-    Creates a timestamped backup of the SQLite database in S3.
-    S3 bucket versioning keeps all previous versions automatically.
+    Creates a timestamped copy of the SQLite database in S3, then removes the
+    oldest backups over the limit (keep_backups in s3_config.json).
     """
     backup_manager, db_manager, db_service = get_backup_manager(
         ctx.obj['config'], ctx.obj['s3_config']
@@ -1534,6 +1534,10 @@ def backup_database(ctx, db_path, description):
                 click.echo(f"   Version ID: {result['version_id']}")
             if description:
                 click.echo(f"   Description: {description}")
+            if result['removed']:
+                click.echo(f"   Removed {result['removed']} old backup(s)")
+            if result.get('cleanup_error'):
+                click.echo(f"⚠️  Old backups could not be removed: {result['cleanup_error']}")
         else:
             click.echo(f"❌ Backup failed: {result.get('error')}")
             

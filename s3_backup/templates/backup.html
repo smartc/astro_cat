@@ -151,6 +151,33 @@
             </div>
             
 
+            <!-- Database Backup -->
+            <div v-if="status.enabled && (databaseBackup || databaseBackupError)" class="bg-white rounded-lg shadow-md p-6 mb-6" data-database-backup>
+                <div class="flex flex-wrap justify-between items-center gap-4">
+                    <div>
+                        <h2 class="text-xl font-bold text-gray-800 mb-1">Database Backup</h2>
+                        <p v-if="databaseBackupError" class="text-red-600">Could not check: {{ databaseBackupError }}</p>
+                        <template v-else>
+                            <p class="text-lg font-medium" :class="databaseBackupState.color">
+                                {{ databaseBackup.last_backup ? 'Last backed up ' + formatTimestamp(databaseBackup.last_backup) : 'Never backed up' }}
+                            </p>
+                            <p v-if="databaseBackupState.reason" class="text-sm text-yellow-800">{{ databaseBackupState.reason }}</p>
+                            <p v-if="databaseBackup.last_backup" class="text-sm text-gray-600">
+                                {{ new Date(databaseBackup.last_backup).toLocaleString() }}, {{ formatBytes(databaseBackup.last_size) }}.
+                                {{ databaseBackup.count }} in S3{{ databaseBackup.keep ? `, keeping the newest ${databaseBackup.keep}` : '' }}.
+                            </p>
+                        </template>
+                    </div>
+                    <button @click="startBackup('Database Backups')"
+                            :disabled="hasAnyBackupRunning"
+                            :title="getBackupButtonTitle('Database Backups')"
+                            :class="hasAnyBackupRunning ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-blue-500 hover:bg-blue-600 text-white'"
+                            class="px-4 py-2 rounded font-medium transition text-sm">
+                        {{ isBackingUp('Database Backups') ? 'Backing up…' : '📤 Back up now' }}
+                    </button>
+                </div>
+            </div>
+
             <!-- Storage Summary Table -->
             <div class="bg-white rounded-lg shadow-md p-6 mb-6">
                 <div class="flex justify-between items-center mb-4">
@@ -331,6 +358,8 @@
                             storageCategories: [],
                             usingFallbackPricing: false,
                             lastUpdated: null,
+                            databaseBackup: null,
+                            databaseBackupError: null,
                             backupTasks: {},
                             showSettings: false,
                             configForm: {
@@ -379,6 +408,18 @@
                                 Object.entries(this.backupTasks).filter(([, task]) => task.status === 'running')
                             );
                         },
+                        databaseBackupState() {
+                            const { last_backup, sessions_since } = this.databaseBackup;
+                            if (!last_backup) return { color: 'text-red-600' };
+                            const days = Math.floor((Date.now() - new Date(last_backup)) / 86400000);
+                            if (sessions_since) {
+                                return {
+                                    color: 'text-yellow-600',
+                                    reason: `${sessions_since} imaging session${sessions_since > 1 ? 's' : ''} uploaded since then.`
+                                };
+                            }
+                            return { color: days >= 30 ? 'text-yellow-600' : 'text-green-600' };
+                        },
                         hasAnyBackupRunning() {
                             return Object.values(this.backupTasks).some(task => task.status === 'running');
                         }
@@ -395,14 +436,25 @@
                         async loadStorageCategories(forceRefresh = false) {
                             const url = forceRefresh ? `${this.apiBase}/api/storage-categories?force_refresh=true` : `${this.apiBase}/api/storage-categories`;
                             const res = await axios.get(url);
-                            this.storageCategories = res.data.categories || res.data;
+                            // The database has its own card
+                            this.storageCategories = (res.data.categories || res.data).filter(c => c.name !== 'Database Backups');
                             this.usingFallbackPricing = res.data.using_fallback_pricing || false;
                             this.lastUpdated = res.data.last_updated;
+                        },
+                        async loadDatabaseBackup() {
+                            try {
+                                const res = await axios.get(`${this.apiBase}/api/database-backups`);
+                                this.databaseBackup = res.data;
+                                this.databaseBackupError = null;
+                            } catch (error) {
+                                this.databaseBackupError = error.response?.data?.detail || error.message;
+                            }
                         },
                         async refreshData(forceStorageRefresh = false) {
                             await Promise.all([
                                 this.loadStatus(), 
                                 this.loadTempInfo(), 
+                                this.loadDatabaseBackup(),
                                 this.loadStorageCategories(forceStorageRefresh)
                             ]);
                         },
@@ -538,7 +590,9 @@
                                 return;
                             }
                             
-                            const confirmMsg = `Start backing up ${categoryName}?\n\nThis will upload files that haven't been backed up yet.`;
+                            const confirmMsg = categoryName === 'Database Backups'
+                                ? 'Back up the database now?'
+                                : `Start backing up ${categoryName}?\n\nThis will upload files that haven't been backed up yet.`;
                             if (!confirm(confirmMsg)) {
                                 return;
                             }
@@ -558,7 +612,7 @@
                                         this.pollBackupTask(categoryName, response.data.task_id);
                                     } else {
                                         this.backupTasks[categoryName] = { status: 'complete' };
-                                        await this.refreshData(true);
+                                        await this.refreshData(true).catch(e => console.error('Refresh error:', e));
                                     }
                                 } else {
                                     alert(`Backup failed: ${response.data.message}`);

@@ -1500,6 +1500,44 @@ async def backup_processed_final(request: BackupRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.get("/api/database-backups")
+def get_database_backups():
+    """When the database was last backed up, and what has changed since."""
+    if not backup_manager:
+        raise HTTPException(status_code=503, detail="Backup manager not initialized")
+
+    if not backup_manager.s3_config.enabled:
+        raise HTTPException(status_code=400, detail="S3 backup is disabled")
+
+    try:
+        backups = backup_manager.database_backups()
+    except Exception as e:
+        logger.error(f"Error listing database backups: {e}")
+        raise HTTPException(status_code=502, detail=str(e))
+
+    last = backups[0] if backups else None
+    sessions_since = 0
+    if last:
+        # S3BackupArchive.uploaded_at is in local time
+        since = last["uploaded_at"].astimezone().replace(tzinfo=None)
+        session_db = db_service.db_manager.get_session()
+        try:
+            sessions_since = session_db.query(S3BackupArchive).filter(
+                S3BackupArchive.uploaded_at > since
+            ).count()
+        finally:
+            session_db.close()
+
+    return {
+        "last_backup": last["uploaded_at"].isoformat() if last else None,
+        "last_size": last["size"] if last else 0,
+        "count": len(backups),
+        "oldest_backup": backups[-1]["uploaded_at"].isoformat() if backups else None,
+        "keep": backup_manager.database_backups_to_keep,
+        "sessions_since": sessions_since
+    }
+
+
 @app.post("/api/backup/database", response_model=BackupResponse)
 async def backup_database(request: BackupRequest):
     """Backup the SQLite database file."""
@@ -1523,43 +1561,17 @@ async def backup_database(request: BackupRequest):
                 message="Database file not found"
             )
         
-        def do_backup():
-            try:
-                # Create timestamped backup key
-                timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-                s3_key = f"backups/database/fits_cataloger_{timestamp}.db"
-                
-                # Upload database
-                with open(db_path, 'rb') as f:
-                    backup_manager.s3_client.upload_fileobj(
-                        f,
-                        backup_manager.s3_config.bucket,
-                        s3_key,
-                        ExtraArgs={
-                            'ContentType': 'application/x-sqlite3',
-                            'Tagging': 'backup_policy=standard'
-                        }
-                    )
-                
-                file_size = db_path.stat().st_size
-                
-                return {
-                    "uploaded": 1,
-                    "size": file_size,
-                    "s3_key": s3_key
-                }
-                
-            except Exception as e:
-                logger.error(f"Failed to backup database: {e}")
-                raise
+        result = await asyncio.to_thread(backup_manager.backup_database, db_path)
+        if not result['success']:
+            return BackupResponse(success=False, message=result['error'])
         
-        result = await asyncio.to_thread(do_backup)
+        message = "Database backed up successfully"
+        if result['removed']:
+            message += f". Removed {result['removed']} old backup(s)"
+        if result.get('cleanup_error'):
+            message += f". Old backups could not be removed: {result['cleanup_error']}"
         
-        return BackupResponse(
-            success=True,
-            message="Database backed up successfully",
-            stats=result
-        )
+        return BackupResponse(success=True, message=message, stats=result)
         
     except Exception as e:
         logger.error(f"Error backing up database: {e}")

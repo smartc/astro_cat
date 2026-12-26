@@ -5,6 +5,8 @@
 ### Added
 
 - **Stop button for S3 backups.** What is already uploaded is kept, the upload in progress is discarded, and the next backup picks up the rest.
+- **Database backup card** on the S3 page, showing when the database was last backed up and whether sessions have been uploaded since.
+- Old database backups are deleted after each new one, keeping the newest 10 and anything less than 30 days old. Set `keep_backups` in `s3_config.json` to change this.
 
 ### Changed
 
@@ -12,6 +14,7 @@
 
 ### Fixed
 
+- **Database backups could miss recent changes.** They now include everything, and a damaged database is reported instead of being uploaded. Make a new backup after updating.
 - Temporary archives are deleted when an S3 upload fails, and the **Clean Up** button on the S3 page now works.
 
 ## v1.8.0

@@ -373,8 +373,20 @@ The lifecycle policy includes 6 tag-based rules covering all combinations:
 **Plus cleanup rules:**
 - Expire old RAW file versions after 1 day (if versioning enabled)
 - Expire old PROCESSED file versions after 1 day
-- Keep 5 newest DATABASE versions, delete rest after 90 days
+- Replaced versions of a DATABASE file: keep the 5 newest, delete the rest after 90 days. Backups have a new name each time, so astro_cat removes old ones itself (see below)
 - Abort incomplete multipart uploads after 3 days
+
+### Database Backups
+
+Each backup is a complete, checked copy of the database, taken safely while astro_cat is running. After a successful upload, astro_cat keeps the 10 newest backups and permanently deletes older ones. Backups less than 30 days old are never deleted. To change the limit, set `keep_backups` in `s3_config.json` (`0` keeps everything):
+
+```json
+"backup_rules": {
+  "database_files": { "keep_backups": 10 }
+}
+```
+
+Database backups stay in S3 Standard so they can be restored without waiting.
 
 ### Customizing Lifecycle Policy
 
