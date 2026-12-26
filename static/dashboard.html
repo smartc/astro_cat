@@ -7,6 +7,7 @@
     
     <link rel="icon" type="image/png" href="/static/assets/favicon.png">
     
+    <script src="/static/js/services/login.js"></script>
     <script src="/static/js/lib/vue.global.prod.js"></script>
     <script src="/static/js/components/icons.js"></script>
     <script src="/static/js/components/starfield-background.js"></script> 
@@ -39,6 +40,15 @@
             </div>
         </div>
 
+        <!-- Setup Warnings -->
+        <div v-if="warnings.length" class="px-6 pt-6">
+            <div v-for="warning in warnings" :key="warning.text" class="setup-warning p-4 bg-yellow-50 border border-yellow-400 text-yellow-800 rounded text-sm" role="alert">
+                <button @click="warnings = []" aria-label="Hide" class="float-right ml-3 text-lg leading-none">&times;</button>
+                ⚠ {{ warning.text }}
+                <code class="block mt-2 break-words">{{ warning.command }}</code>
+            </div>
+        </div>
+
         <!-- Main Content -->
         <main class="mx-auto p-6 max-w-none" :class="{ loading: loading }">
             <!-- Dashboard Tab -->
@@ -61,6 +71,7 @@
 
             <!-- Configuration Tab (NEW) -->
             <configuration-tab v-show="activeTab === 'configuration'"></configuration-tab>
+            <account-tab v-show="activeTab === 'account'"></account-tab>
         </main>
 
         <!-- Footer -->
@@ -77,6 +88,7 @@
 
     <!-- Existing Scripts -->
     <script src="/static/js/services/api-service.js"></script>
+    <script src="/static/js/services/passkeys.js"></script>
     <script src="/static/js/components/files-browser.js"></script>
     <script src="/static/js/components/facet-select.js"></script>
     <script src="/static/js/components/imaging-sessions.js"></script>
@@ -95,6 +107,7 @@
     <script src="/static/js/components/operations-tab.js"></script>
     <script src="/static/js/components/equipment-tab.js"></script>
     <script src="/static/js/components/configuration-tab.js"></script>
+    <script src="/static/js/components/account-tab.js"></script>
     <script src="/static/js/app.js"></script>
     
 </body>

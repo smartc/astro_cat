@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Before you update
+
+- Run `pip install -r requirements.txt`, because passkeys need new packages. Then restart the service.
+- Open the web interface right after restarting and create your login.
+- Scripts and WebDAV programs that use port 8000 without a browser now get a "Please log in" error.
+
+### Added
+
+- **Login.** The web interface now needs a username and password, including the database browser, WebDAV and S3 pages. The user icon at the top of each page has your account settings and "Log out". The Account page lists the browsers you are logged in on, and can rename them or log them out. A login lasts 30 days after its last use, and at most 60 days. If you forget it, run `python main.py user reset-password`.
+- **Passkeys.** Log in with your fingerprint, face, PIN or security key. AstroCat offers to add one when you create your login. Add and remove passkeys later on the Account page, or with `python main.py user list-passkeys` and `remove-passkeys`. They need HTTPS.
+
+### Security
+
+- AstroCat warns you if other users of the server can open the database file, which now holds your password hash. New databases, and the temporary copy made for a backup, are only for your own user.
+- Other websites open in your browser can no longer read from AstroCat or send it commands.
+- A crafted link to the S3 page could run scripts from another website. The page now only loads its own.
+- A link on another website could run SQL in the database browser, and change or delete data. It now only accepts queries from AstroCat's own pages.
+
 ### Changed
 
 - **New dashboard layout.** New imaging sessions are at the top, in a compact table, next to a **Backup Health** card that shows whether anything needs backing up or validating. The file counts are now a card beside Imaging Sessions, Processing Sessions and File Management.
@@ -13,6 +31,8 @@
 - Automatic import now follows the "ignore files newer than" setting, and leaves those files out completely until they are old enough.
 - If a file can't be moved into the library, it stays in quarantine unchanged.
 - Bad or duplicate files with the same name no longer replace each other in the `Bad` and `Duplicates` folders.
+- The main menu closes when you click outside it or press Escape.
+- Ctrl+C now works at once when a command is waiting for an answer. Before, it did nothing until you pressed Enter.
 - A newly installed service waits for its data drives. To add this to an existing service, run `sudo ./install_service.sh` again, then `sudo systemctl restart astro_cat`.
 - Orange text and backgrounds, such as the Quarantine count on the dashboard, were missing their color.
 

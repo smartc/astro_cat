@@ -13,12 +13,13 @@ Changes from Phase 2:
 """
 
 import logging
+import os
 import warnings
 from datetime import datetime
 from typing import Optional, List, Dict, Tuple
 
 from sqlalchemy import (
-    Boolean, DateTime, Float, Integer, String, Text,
+    Boolean, DateTime, Float, Integer, LargeBinary, String, Text,
     create_engine, Column, Index, ForeignKey, event, inspect, or_, text
 )
 from sqlalchemy.ext.declarative import declarative_base
@@ -473,6 +474,58 @@ class SystemSettings(Base):
         return f"<SystemSettings(key='{self.key}', value='{self.value}')>"
 
 
+class User(Base):
+    """Someone who can log in to the web interface."""
+    __tablename__ = 'users'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    username = Column(String(50), unique=True, nullable=False)
+    password_hash = Column(String(255), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    last_login_at = Column(DateTime)
+
+    def __repr__(self):
+        return f"<User(username='{self.username}')>"
+
+
+class LoginSession(Base):
+    """A browser that is logged in. Only a hash of its token is stored."""
+    __tablename__ = 'login_sessions'
+
+    token_hash = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    renewed_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    last_used_at = Column(DateTime)
+    address = Column(String(45))  # IP address it was last used from
+    user_agent = Column(String(300))
+    device_id = Column(String(64))  # Stays the same when this browser logs in again
+
+
+class LoginDevice(Base):
+    """The name a user gave to a browser they log in with."""
+    __tablename__ = 'login_devices'
+
+    id = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    name = Column(String(100), nullable=False)
+
+
+class Passkey(Base):
+    """A passkey a user can log in with. Only its public key is stored."""
+    __tablename__ = 'passkeys'
+
+    id = Column(String(1400), primary_key=True)  # Credential ID, base64url
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    name = Column(String(100), nullable=False)
+    hostname = Column(String(255), nullable=False)  # A passkey only works on the address it was made on
+    public_key = Column(LargeBinary, nullable=False)
+    sign_count = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    last_used_at = Column(DateTime)
+
+
 class SchemaVersion(Base):
     """Track database schema version for migrations."""
     __tablename__ = 'schema_version'
@@ -497,12 +550,32 @@ class DatabaseManager:
                 cursor.execute("PRAGMA foreign_keys=ON")
                 cursor.close()
 
+            # Create a new database for this user only, as it holds password hashes
+            path = self.engine.url.database
+            if path and path != ':memory:' and not os.path.exists(path) and os.path.isdir(os.path.dirname(path) or '.'):
+                os.close(os.open(path, os.O_CREAT | os.O_RDONLY, 0o600))
+
         self.SessionLocal = sessionmaker(bind=self.engine)
 
     def create_tables(self):
         """Create all tables and add any columns missing from existing tables."""
         Base.metadata.create_all(bind=self.engine)
         self._add_missing_columns()
+
+    def files_open_to_others(self) -> List[str]:
+        """Database files that other users of this computer can read or change."""
+        path = self.engine.url.database
+        if os.name != 'posix' or not path or path == ':memory:':
+            return []
+        open_files = []
+        # SQLite keeps recent changes in the other two
+        for name in (path, f'{path}-wal', f'{path}-shm'):
+            try:
+                if os.stat(name).st_mode & 0o077:
+                    open_files.append(name)
+            except FileNotFoundError:
+                pass
+        return open_files
 
     def _add_missing_columns(self):
         """Add columns present in the model but absent from the database.

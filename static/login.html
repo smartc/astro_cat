@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Log in - AstroCat</title>
+
+    <link rel="icon" type="image/png" href="/static/assets/favicon.png">
+    <link rel="stylesheet" href="/static/css/lib/tailwind.min.css">
+    <link rel="stylesheet" href="/static/css/base.css">
+    <link rel="stylesheet" href="/static/css/buttons.css">
+</head>
+<body class="bg-gray-900 min-h-screen flex items-center justify-center p-4">
+    <main class="bg-white rounded-lg shadow-md p-6 w-full max-w-sm">
+        <div class="text-center mb-6">
+            <img src="/static/assets/logo.png" alt="AstroCat" class="mx-auto mb-4 bg-gray-900 rounded-lg" style="width: 96px; height: 96px;">
+            <h1 id="title" class="text-xl font-bold text-gray-800">Log in</h1>
+            <p id="intro" class="text-sm text-gray-600 mt-2" hidden></p>
+        </div>
+
+        <form id="form" class="space-y-4">
+            <div>
+                <label for="username" class="block text-sm font-medium text-gray-700 mb-1">Username</label>
+                <input id="username" name="username" type="text" required maxlength="50" autocomplete="username"
+                       autocapitalize="none" spellcheck="false"
+                       class="w-full px-3 py-2 border border-gray-300 rounded">
+            </div>
+            <div>
+                <label for="password" class="block text-sm font-medium text-gray-700 mb-1">Password</label>
+                <input id="password" name="password" type="password" required autocomplete="current-password"
+                       class="w-full px-3 py-2 border border-gray-300 rounded">
+            </div>
+            <div id="repeat-row" hidden>
+                <label for="repeat" class="block text-sm font-medium text-gray-700 mb-1">Repeat password</label>
+                <input id="repeat" type="password" autocomplete="new-password"
+                       class="w-full px-3 py-2 border border-gray-300 rounded">
+            </div>
+            <p id="error" class="text-sm text-red-600" role="alert" hidden></p>
+            <button id="submit" type="submit" class="w-full px-4 py-2 rounded font-medium bg-blue-600 text-white hover:bg-blue-700">Log in</button>
+        </form>
+        <button id="passkey" type="button" hidden
+                class="mt-3 w-full px-4 py-2 rounded font-medium border border-gray-300 text-gray-700 hover:bg-gray-50">Log in with a passkey</button>
+
+        <!-- Shown after creating the login, where passkeys work -->
+        <form id="offer" class="space-y-4" hidden>
+            <div>
+                <label for="passkey-name" class="block text-sm font-medium text-gray-700 mb-1">Name for the passkey</label>
+                <input id="passkey-name" type="text" maxlength="100" placeholder="Such as My phone" autocomplete="off"
+                       class="w-full px-3 py-2 border border-gray-300 rounded">
+            </div>
+            <p id="offer-error" class="text-sm text-red-600" role="alert" hidden></p>
+            <button id="add-passkey" type="submit" class="w-full px-4 py-2 rounded font-medium bg-blue-600 text-white hover:bg-blue-700">Add passkey</button>
+            <button id="not-now" type="button" class="w-full px-4 py-2 rounded font-medium border border-gray-300 text-gray-700 hover:bg-gray-50">Not now</button>
+        </form>
+    </main>
+
+    <script src="/static/js/services/passkeys.js"></script>
+    <script>
+        // Inside another page's frame: log in on the whole page instead
+        if (window.top !== window) {
+            const page = window.top.location;
+            page.href = '/login?next=' + encodeURIComponent(page.pathname + page.search);
+        }
+
+        const element = id => document.getElementById(id);
+        let setup = false;
+
+        function showError(text) {
+            element('error').textContent = text;
+            element('error').hidden = !text;
+        }
+
+        function goOn() {
+            // Only go to these pages, as this address can come from a link on another website
+            const pages = ['/', '/editor', '/imaging-editor', '/database-viewer', '/file-browser', '/s3-backup-viewer'];
+            const next = new URL(new URLSearchParams(location.search).get('next') || '/', location.origin);
+            location.replace(next.origin === location.origin && pages.includes(next.pathname) ? next.href : '/');
+        }
+
+        async function start() {
+            const response = await fetch('/api/auth/status');
+            if (!response.ok) throw new Error();
+            const status = await response.json();
+            if (status.username) return goOn();
+            setup = status.setup_needed;
+            if (setup) {
+                element('title').textContent = 'Create your login';
+                element('intro').textContent = `Choose a username and a password of at least ${status.min_password_length} characters.`;
+                element('intro').hidden = false;
+                element('repeat-row').hidden = false;
+                element('repeat').required = true;
+                element('password').autocomplete = 'new-password';
+                element('password').minLength = status.min_password_length;
+                element('submit').textContent = 'Create login';
+            }
+            element('passkey').hidden = !status.has_passkeys || !Passkeys.supported();
+            element('username').focus();
+        }
+
+        element('passkey').addEventListener('click', async () => {
+            showError('');
+            element('passkey').disabled = true;
+            try {
+                await Passkeys.logIn();
+                return goOn();
+            } catch (error) {
+                showError(Passkeys.describe(error));
+            }
+            element('passkey').disabled = false;
+        });
+
+        function offerPasskey() {
+            element('form').hidden = true;
+            element('title').textContent = 'Add a passkey?';
+            element('intro').textContent = 'Log in with your fingerprint, face, PIN or security key next time. Your password keeps working too, and you can add passkeys later on the Account page.';
+            element('offer').hidden = false;
+            element('passkey-name').focus();
+        }
+
+        element('offer').addEventListener('submit', async event => {
+            event.preventDefault();
+            element('offer-error').hidden = true;
+            element('add-passkey').disabled = true;
+            try {
+                await Passkeys.add(element('passkey-name').value);
+                return goOn();
+            } catch (error) {
+                element('offer-error').textContent = Passkeys.describe(error) || 'No passkey was added.';
+                element('offer-error').hidden = false;
+            }
+            element('add-passkey').disabled = false;
+        });
+        element('not-now').addEventListener('click', goOn);
+
+        element('form').addEventListener('submit', async event => {
+            event.preventDefault();
+            showError('');
+            if (setup && element('password').value !== element('repeat').value) {
+                return showError("The passwords don't match");
+            }
+            element('submit').disabled = true;
+            try {
+                const response = await fetch(setup ? '/api/auth/setup' : '/api/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: element('username').value, password: element('password').value })
+                });
+                if (response.ok) return setup && Passkeys.supported() ? offerPasskey() : goOn();
+                const detail = (await response.json().catch(() => ({}))).detail;
+                showError(typeof detail === 'string' ? detail : 'Something went wrong. Please try again.');
+            } catch (error) {
+                showError("Can't reach AstroCat. Please try again.");
+            }
+            element('submit').disabled = false;
+        });
+
+        start().catch(() => showError("Can't reach AstroCat. Reload the page to try again."));
+    </script>
+</body>
+</html>

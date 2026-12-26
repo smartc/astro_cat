@@ -4,11 +4,12 @@ Dashboard and static page routes.
 
 import logging
 import re
+import shlex
 import sys
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from models import FitsFile
@@ -50,8 +51,22 @@ async def dashboard():
     return render_page("dashboard.html")
 
 
+@router.get("/api/warnings")
+def get_warnings():
+    """Problems with the setup, to show at the top of the page."""
+    warnings = []
+    files = sys.modules['web.app'].db_manager.files_open_to_others()
+    if files:
+        warnings.append({
+            "text": "Other users of the AstroCat server can open the database, which holds your password hash. "
+                    "To limit it to your own user, run this on the server:",
+            "command": "chmod 600 " + " ".join(shlex.quote(name) for name in files),
+        })
+    return warnings
+
+
 @router.get("/health")
-async def health_check():
+async def health_check(request: Request):
     """Health check endpoint."""
     try:
         # Get module globals using sys.modules
@@ -64,6 +79,9 @@ async def health_check():
         finally:
             session.close()
         
+        if not request.state.user:
+            # No details without a login
+            return {"status": "healthy"}
         return {
             "status": "healthy",
             "timestamp": datetime.now().isoformat(),
@@ -72,6 +90,8 @@ async def health_check():
         }
     except Exception as e:
         logger.error(f"Health check failed: {e}")
+        if not request.state.user:
+            return {"status": "unhealthy"}
         return {
             "status": "unhealthy",
             "error": str(e),

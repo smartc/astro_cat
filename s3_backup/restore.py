@@ -361,7 +361,7 @@ class RestoreManager:
         partial = self.folder / PARTIAL_DIR
         # Left over if an earlier download was cut off
         shutil.rmtree(partial, ignore_errors=True)
-        partial.mkdir(parents=True)
+        partial.mkdir(mode=0o700, parents=True)
         try:
             needed = item["size"] * (2 if is_tar else 1)
             free = shutil.disk_usage(self.folder).free
@@ -375,6 +375,9 @@ class RestoreManager:
                 Callback=lambda sent: progress.uploading(sent, item["size"]),
             )
             self._check(downloaded, item, progress, self._part_size(item))
+            if item["kind"] == "database":
+                # Only for this user, as it holds password hashes
+                downloaded.chmod(0o600)
 
             result = downloaded
             if is_tar:

@@ -76,7 +76,29 @@ Files are matched to your gear using three JSON files. Edit them directly or use
 | `ASTROCAT_WEBDAV_PORT` | `8082` | WebDAV access to processing sessions, and to restored files under `/restored` |
 | `ASTROCAT_S3_BACKUP_PORT` | `8083` | S3 backup interface |
 
-**There is no login.** Anyone who can reach these ports can change or delete your data, so keep them on a trusted network or behind a proxy that handles authentication.
+### Login
+
+The first time you open the web interface, it asks you to create a username and a password of at least 15 characters. Passwords that are easy to guess are refused. Do this right after installing, because anyone who can reach the page can do it until then. A login lasts 30 days after its last use, and at most 60 days. To change your password or log out, use the user icon at the top of the page. The Account page also shows where you are logged in, and can log out other browsers.
+
+You can also log in with a **passkey** (fingerprint, face, PIN or security key). AstroCat offers to add one when you create your login, and you can add more there. Browsers only allow passkeys over HTTPS or on `localhost`, and each one only works on the address it was added on.
+
+If you forget your password, set a new one on the computer that runs AstroCat:
+
+```bash
+python main.py user reset-password
+```
+
+It also asks whether to remove your passkeys. Say yes if someone else may have them. To manage passkeys without changing the password:
+
+```bash
+python main.py user list-passkeys
+python main.py user remove-passkeys --name "My phone"  # just this one
+python main.py user remove-passkeys                    # all of them
+```
+
+Resetting the password or removing passkeys this way logs you out everywhere, within 30 seconds.
+
+The login protects the web interface on port 8000, including the database browser, WebDAV and S3 pages inside it. It does **not** protect ports 8081 to 8083, so leave `ASTROCAT_BIND_HOST` at `127.0.0.1`. Use HTTPS if you open AstroCat from other computers, so your password isn't sent as plain text. `docs/apache-reverse-proxy.conf` is an example.
 
 ## Importing files
 
@@ -271,7 +293,7 @@ Check [CHANGELOG.md](CHANGELOG.md) for database migrations or other steps.
 | "Frontend libraries not installed" | `python install_frontend_libs.py` |
 | "Configuration file not found" | `cp config.json.template config.json` |
 | Port already in use | `ASTROCAT_PORT=8001 python run_web.py` |
-| Can't connect from another computer | Set `ASTROCAT_HOST=0.0.0.0` (see the note on logins above) |
+| Can't connect from another computer | Set `ASTROCAT_HOST=0.0.0.0` (see [Login](#login) above) |
 | Files won't migrate | Check the review queue; they scored below 95 |
 | Database problems | `python main.py config test-db` |
 | Slow or oversized database | `python scripts/diagnose_performance.py` or `python scripts/diagnose_db_size.py` |

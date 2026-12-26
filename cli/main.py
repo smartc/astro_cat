@@ -1,5 +1,7 @@
 """Main CLI entry point - Root command group with global options."""
 
+import signal
+import threading
 import click
 
 from version import __version__
@@ -56,6 +58,7 @@ def register_all_commands():
         stats_commands,
         imaging_session_commands,
         processing_session_commands,
+        user_commands,
     )
 
     # Register commands from each module
@@ -70,6 +73,11 @@ def register_all_commands():
     stats_commands.register_commands(cli)
     imaging_session_commands.register_commands(cli)
     processing_session_commands.register_commands(cli)
+    user_commands.register_commands(cli)
+
+    # Loading polars makes Ctrl+C wait until Enter is pressed at a prompt. Undo that.
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGINT, signal.getsignal(signal.SIGINT))
 
 
 # Register all commands when module is imported

@@ -89,6 +89,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `flat_grouping.py` | Groups a session's lights with their flats in `raw/FLATSET_<date>` |
 | `validation.py` | Scores files for metadata completeness |
 | `equipment_manager.py` | Loads camera/telescope/filter definitions from JSON files |
+| `auth.py` | Users, password hashing and login sessions; `web/login_gate.py` requires a login for every request except its `PUBLIC_PATHS` |
 | `processing_session_manager.py` | Manages processing workflows end-to-end |
 
 ### Database Schema (key tables)

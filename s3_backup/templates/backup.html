@@ -521,8 +521,9 @@
 
     <script>
         (function() {
-            const params = new URLSearchParams(window.location.search);
-            const mainOrigin = params.get('mainOrigin') || 'http://localhost:8000';
+            // Never take this address from the URL: scripts are loaded from it
+            const proxied = window.location.pathname.startsWith('/s3-backup');
+            const mainOrigin = proxied ? window.location.origin : 'http://localhost:8000';
             
             function loadScript(src) {
                 return new Promise((resolve, reject) => {
@@ -542,6 +543,7 @@
             }
             
             Promise.all([
+                loadScript(`${mainOrigin}/static/js/services/login.js`),
                 loadScript(`${mainOrigin}/static/js/lib/vue.global.prod.js`),
                 loadScript(`${mainOrigin}/static/js/lib/axios.min.js`)
             ]).then(() => {
@@ -553,8 +555,7 @@
                 createApp({
                     data() {
                         // Detect if we're being accessed through the proxy
-                        const path = window.location.pathname;
-                        const apiBase = path.startsWith('/s3-backup') ? '/s3-backup' : '';
+                        const apiBase = proxied ? '/s3-backup' : '';
 
                         return {
                             apiBase: apiBase,

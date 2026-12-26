@@ -18,6 +18,7 @@ createApp({
         'operations-tab': OperationsTab,
         'equipment-tab': EquipmentTab,
         'configuration-tab': ConfigurationTab,
+        'account-tab': AccountTab,
         'imaging-session-detail-modal': ImagingSessionDetailModal,
         'calibration-modal': CalibrationModalComponent,
         'processing-session-details-modal': ProcessingSessionDetailsModal,
@@ -35,10 +36,11 @@ createApp({
             menuOpen: false,
             loading: false,
             errorMessage: '',
+            warnings: [],
             appVersion: 'loading...',
             
             // Tab navigation
-            tabs: ['dashboard', 'files', 'imaging-sessions', 'processing-sessions', 'operations', 'equipment', 'configuration'],
+            tabs: ['dashboard', 'files', 'imaging-sessions', 'processing-sessions', 'operations', 'equipment', 'configuration', 'account'],
             keyboardHandler: null,
             popstateHandler: null,
             
@@ -369,6 +371,9 @@ createApp({
                 this.activeFilter = null;
             }
         });
+
+        axios.get('/api/warnings').then(response => { this.warnings = response.data; })
+            .catch(error => console.error('Error loading warnings:', error));
 
         await this.loadFilterOptions();
         await this.loadStats();
