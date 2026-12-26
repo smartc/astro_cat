@@ -71,9 +71,10 @@
         }
 
         function goOn() {
-            // Only go to pages of this app
+            // Only go to these pages, as this address can come from a link on another website
+            const pages = ['/', '/editor', '/imaging-editor', '/database-viewer', '/file-browser', '/s3-backup-viewer'];
             const next = new URL(new URLSearchParams(location.search).get('next') || '/', location.origin);
-            location.replace(next.origin === location.origin && next.pathname !== '/login' ? next.href : '/');
+            location.replace(next.origin === location.origin && pages.includes(next.pathname) ? next.href : '/');
         }
 
         async function start() {

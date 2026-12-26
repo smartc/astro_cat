@@ -25,7 +25,7 @@ from webauthn.helpers.structs import (
 )
 
 from models import Passkey, User
-from web.routes.login import add_failure, check_failures, get_address, get_session, logged_in
+from web.routes.login import clear_attempts, count_attempt, get_address, get_session, logged_in
 
 logger = logging.getLogger(__name__)
 
@@ -194,12 +194,12 @@ def start_login(request: Request):
 def finish_login(login: PasskeyLogin, request: Request):
     """Log in with a passkey."""
     address = get_address(request)
-    check_failures(address)
+    count_attempt(address)
     session = get_session()
     try:
         passkey: Optional[Passkey] = session.get(Passkey, str(login.credential.get("id")))
         if not passkey:
-            add_failure(address, "Unknown passkey")
+            logger.warning(f"Unknown passkey from {address}")
             raise HTTPException(400, "AstroCat doesn't know this passkey. It may have been removed.")
         try:
             verified = webauthn.verify_authentication_response(
@@ -212,10 +212,11 @@ def finish_login(login: PasskeyLogin, request: Request):
                 require_user_verification=True,
             )
         except (WebAuthnException, ValueError) as e:
-            add_failure(address, f"Failed passkey login ({e})")
+            logger.warning(f"Failed passkey login from {address}: {e}")
             raise HTTPException(400, "The passkey was not accepted. Please try again.")
         passkey.sign_count = verified.new_sign_count
         passkey.last_used_at = datetime.utcnow()
+        clear_attempts(address)
         return logged_in(request, session, session.get(User, passkey.user_id))
     finally:
         session.close()

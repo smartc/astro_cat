@@ -8,6 +8,8 @@ behind a single Apache/nginx reverse proxy.
 import logging
 import os
 import re
+from urllib.parse import urlsplit
+
 import httpx
 from fastapi import APIRouter, Request, Response, HTTPException
 from fastapi.responses import StreamingResponse
@@ -67,11 +69,24 @@ def rewrite_html_urls(content: bytes, base_path: str) -> bytes:
         return content
 
 
+def is_own_link(request: Request) -> bool:
+    """Whether a request comes from one of our own pages, or was typed in or bookmarked."""
+    site = request.headers.get('sec-fetch-site')
+    if site:
+        return site in ('same-origin', 'none')
+    # Browsers leave that out without HTTPS
+    return urlsplit(request.headers.get('referer', '')).netloc == request.headers.get('host')
+
+
 async def proxy_request(request: Request, service_name: str, path: str) -> Response:
     """Proxy a request to an internal service."""
     services = get_services()
     if service_name not in services:
         raise HTTPException(status_code=404, detail=f"Unknown service: {service_name}")
+
+    # The database browser runs SQL from links, such as to sort results. Only accept its own.
+    if service_name == "db-browser" and "sql" in request.query_params and not is_own_link(request):
+        raise HTTPException(status_code=403, detail="Queries can't be run from a link")
 
     service = services[service_name]
     target_url = f"http://{service['host']}:{service['port']}/{path}"

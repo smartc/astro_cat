@@ -28,7 +28,8 @@ router = APIRouter()
 # After this many wrong passwords from one address, it has to wait
 MAX_FAILURES = 10
 FAILURE_WINDOW_SECONDS = 15 * 60
-_failures = {}
+_attempts = {}
+_attempts_lock = threading.Lock()
 _setup_lock = threading.Lock()
 
 
@@ -54,21 +55,24 @@ def get_address(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def check_failures(address: str) -> None:
-    cutoff = time.monotonic() - FAILURE_WINDOW_SECONDS
-    for key in list(_failures):
-        recent = [t for t in _failures.get(key, []) if t > cutoff]
-        if recent:
-            _failures[key] = recent
-        else:
-            _failures.pop(key, None)
-    if len(_failures.get(address, [])) >= MAX_FAILURES:
-        raise HTTPException(429, "Too many wrong passwords. Try again in 15 minutes.")
+def count_attempt(address: str) -> None:
+    """Refuse an address with too many failed attempts. Counts before checking, as attempts can overlap."""
+    now = time.monotonic()
+    with _attempts_lock:
+        for key in list(_attempts):
+            _attempts[key] = [t for t in _attempts[key] if t > now - FAILURE_WINDOW_SECONDS]
+            if not _attempts[key]:
+                del _attempts[key]
+        attempts = _attempts.setdefault(address, [])
+        if len(attempts) >= MAX_FAILURES:
+            raise HTTPException(429, "Too many failed attempts. Try again in 15 minutes.")
+        attempts.append(now)
 
 
-def add_failure(address: str, what: str) -> None:
-    _failures.setdefault(address, []).append(time.monotonic())
-    logger.warning(f"{what} from {address}")
+def clear_attempts(address: str) -> None:
+    """Start counting again after a right password or passkey."""
+    with _attempts_lock:
+        _attempts.pop(address, None)
 
 
 def logged_in(request: Request, session, user: User) -> JSONResponse:
@@ -124,14 +128,14 @@ def set_up(credentials: Credentials, request: Request):
 def log_in(credentials: Credentials, request: Request):
     """Log in."""
     address = get_address(request)
-    check_failures(address)
+    count_attempt(address)
     session = get_session()
     try:
         user = auth.check_login(session, credentials.username, credentials.password)
         if not user:
-            add_failure(address, "Failed login")
+            logger.warning(f"Failed login from {address}")
             raise HTTPException(400, "Wrong username or password")
-        _failures.pop(address, None)
+        clear_attempts(address)
         return logged_in(request, session, user)
     finally:
         session.close()
@@ -205,15 +209,15 @@ def log_out_session(session_id: str, request: Request):
 def change_password(change: PasswordChange, request: Request):
     """Change your password. Logs you out everywhere else."""
     address = get_address(request)
-    check_failures(address)
+    count_attempt(address)
     session = get_session()
     try:
         user = session.get(User, request.state.user["id"])
         if not auth.verify_password(change.current_password, user.password_hash):
-            add_failure(address, "Wrong current password")
+            logger.warning(f"Wrong current password from {address}")
             raise HTTPException(400, "The current password is wrong")
+        clear_attempts(address)
         auth.set_password(session, user, change.new_password, keep_token=get_token(request.headers))
-        _failures.pop(address, None)
         return {"message": "Password changed. You are logged out everywhere else."}
     except auth.AuthError as e:
         raise HTTPException(400, str(e))

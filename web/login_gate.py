@@ -26,14 +26,22 @@ PUBLIC_PATHS = {
     "/api/auth/passkeys/login/options", "/api/auth/passkeys/login",
 }
 PUBLIC_PREFIXES = ("/static/",)
+# Only for use by AstroCat's own pages. Other websites may link to the pages, but not to these,
+# as a link to the database browser can hold an SQL command.
+INTERNAL_PATHS = {"api", "db-browser", "s3-backup", "webdav"}
+
+SECURITY_HEADERS = {"X-Frame-Options": "SAMEORIGIN", "X-Content-Type-Options": "nosniff"}
 
 # Remember a valid login for this long, instead of reading the database each time
 CACHE_SECONDS = 30
 _cache = {}
+_cache_generation = 0
 
 
 def forget_logins() -> None:
     """Check every login against the database again."""
+    global _cache_generation
+    _cache_generation += 1
     _cache.clear()
 
 
@@ -86,8 +94,10 @@ async def _get_user(token: Optional[str], address: str, user_agent: str) -> Opti
     if cached and cached[0] > time.monotonic():
         return cached[1]
     _cache.pop(token, None)
+    generation = _cache_generation
     user = await run_in_threadpool(_look_up, token, address, user_agent)
-    if user:
+    # Don't remember a login that may have ended during the lookup
+    if user and generation == _cache_generation:
         _cache[token] = (time.monotonic() + CACHE_SECONDS, {**user, "renewed": False})
     return user
 
@@ -105,13 +115,21 @@ class LoginGate:
             # The app has no websockets
             return await send({"type": "websocket.close", "code": 1008})
 
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message).update(SECURITY_HEADERS)
+            await send(message)
+
+        await self._handle(scope, receive, send_with_headers)
+
+    async def _handle(self, scope, receive, send):
         headers = Headers(scope=scope)
         path = scope["path"]
 
         # Browsers say when another website sends a request. The login cookie isn't
-        # sent then either (SameSite), except from sites on the same domain.
-        if (scope["method"] not in ("GET", "HEAD", "OPTIONS")
-                and headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none")):
+        # sent then either (SameSite), except from sites on the same domain and for links.
+        if (headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none")
+                and (scope["method"] not in ("GET", "HEAD", "OPTIONS") or path.split("/")[1] in INTERNAL_PATHS)):
             logger.warning(f"Refused {scope['method']} {path} from another website")
             return await JSONResponse({"detail": "Request from another website"}, 403)(scope, receive, send)
 
@@ -130,7 +148,7 @@ class LoginGate:
             return await self._refuse(scope, headers)(scope, receive, send)
 
         new_device_id = user and user["device_id"] != get_device_id(headers)
-        if not user or path == "/api/auth/logout" or not (user["renewed"] or new_device_id):
+        if not user or not (user["renewed"] or new_device_id):
             return await self.app(scope, receive, send)
 
         async def send_with_cookie(message):
@@ -140,8 +158,12 @@ class LoginGate:
                 if user["renewed"]:
                     set_session_cookie(renewed, token, secure)
                 set_device_cookie(renewed, user["device_id"], secure)
+                response_headers = MutableHeaders(scope=message)
+                # Logging in or out sets its own cookies
+                already_set = {value.split("=")[0] for value in response_headers.getlist("set-cookie")}
                 for value in renewed.headers.getlist("set-cookie"):
-                    MutableHeaders(scope=message).append("set-cookie", value)
+                    if value.split("=")[0] not in already_set:
+                        response_headers.append("set-cookie", value)
             await send(message)
 
         await self.app(scope, receive, send_with_cookie)

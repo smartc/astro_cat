@@ -8,7 +8,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from models import FitsFile
@@ -51,7 +51,7 @@ async def dashboard():
 
 
 @router.get("/health")
-async def health_check():
+async def health_check(request: Request):
     """Health check endpoint."""
     try:
         # Get module globals using sys.modules
@@ -64,6 +64,9 @@ async def health_check():
         finally:
             session.close()
         
+        if not request.state.user:
+            # No details without a login
+            return {"status": "healthy"}
         return {
             "status": "healthy",
             "timestamp": datetime.now().isoformat(),
@@ -72,6 +75,8 @@ async def health_check():
         }
     except Exception as e:
         logger.error(f"Health check failed: {e}")
+        if not request.state.user:
+            return {"status": "unhealthy"}
         return {
             "status": "unhealthy",
             "error": str(e),

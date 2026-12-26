@@ -17,6 +17,7 @@
 
 - Other websites open in your browser can no longer read from AstroCat or send it commands.
 - A crafted link to the S3 page could run scripts from another website. The page now only loads its own.
+- A link on another website could run SQL in the database browser, and change or delete data. It now only accepts queries from AstroCat's own pages.
 
 ### Changed
 

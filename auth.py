@@ -9,11 +9,12 @@ import hmac
 import re
 import secrets
 import threading
+import unicodedata
 from base64 import b64decode, b64encode
 from datetime import datetime, timedelta
 from typing import List, Optional, Tuple
 
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.exc import OperationalError
 from zxcvbn import zxcvbn
 
@@ -47,6 +48,8 @@ class AuthError(ValueError):
 
 
 def _scrypt(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
+    # Systems type accented letters in different ways
+    password = unicodedata.normalize("NFC", password)
     with _hash_lock:
         return hashlib.scrypt(password.encode(), salt=salt, n=n, r=r, p=p, maxmem=256 * n * r, dklen=32)
 
@@ -182,19 +185,28 @@ def use_session(session, token: str, address: str, user_agent: str) -> Optional[
     result = {"id": user.id, "username": user.username, "device_id": device_id, "renewed": False}
     if login.last_used_at is None or now - login.last_used_at > SESSION_TOUCH_INTERVAL:
         renew = now - login.renewed_at > SESSION_RENEW_INTERVAL
-        login.last_used_at = now
-        login.device_id = device_id
-        login.address = address
-        login.user_agent = user_agent[:300]
+        changes = {"last_used_at": now, "device_id": device_id, "address": address, "user_agent": user_agent[:300]}
         if renew:
-            login.renewed_at = now
-            login.expires_at = min(now + SESSION_LIFETIME, login.created_at + SESSION_MAX_AGE)
+            changes["renewed_at"] = now
+            changes["expires_at"] = min(now + SESSION_LIFETIME, login.created_at + SESSION_MAX_AGE)
+        # Don't hold up the page if the database is busy, for example with an import
+        timeout = session.execute(text("PRAGMA busy_timeout")).scalar()
+        session.execute(text("PRAGMA busy_timeout = 250"))
         try:
-            session.commit()
-            result["renewed"] = renew
+            updated = session.query(LoginSession).filter(
+                LoginSession.token_hash == login.token_hash
+            ).update(changes, synchronize_session=False)
         except OperationalError:
-            # The database is busy. The login is still valid, so update it next time.
+            # The login is still valid, so update it next time
+            updated = None
+        session.execute(text(f"PRAGMA busy_timeout = {int(timeout)}"))
+        if updated is None:
             session.rollback()
+        else:
+            session.commit()
+            if not updated:
+                return None  # Logged out at this moment
+            result["renewed"] = renew
     return result
 
 
