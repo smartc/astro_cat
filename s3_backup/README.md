@@ -382,7 +382,7 @@ The lifecycle policy includes 6 tag-based rules covering all combinations:
 
 ### Database Backups
 
-Each backup is a complete, checked copy of the database, taken safely while astro_cat is running. After a successful upload, astro_cat keeps the 10 newest backups and permanently deletes older ones. Backups less than 30 days old are never deleted. To change these limits, click **Change** on the database card of the S3 page, or edit `s3_config.json` and restart (`keep_backups` `0` keeps everything):
+Each backup is a complete, checked copy of the database, taken safely while astro_cat is running. After a successful upload, astro_cat keeps the 10 newest backups and permanently deletes older ones. Backups less than 30 days old are never deleted. To change these limits, open **Backup retention settings** on the database card of the S3 page, or edit `s3_config.json` and restart (`keep_backups` `0` keeps everything):
 
 ```json
 "backup_rules": {
