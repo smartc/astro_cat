@@ -1818,5 +1818,161 @@ def estimate_costs(ctx, storage_gb, storage_class):
         db_manager.close()
 
 
+@cli.group()
+def restore():
+    """Restore backups from S3.
+
+    \b
+    list       find backups, and see what is thawed or downloaded
+    thaw       ask AWS to thaw older backups (costs money, takes hours)
+    download   download and unpack to the restore folder
+    put-back   copy missing files back to the library
+
+    Backups are given by session ID, or any part of what `list` shows.
+    """
+
+
+def _with_restore_manager(ctx, action):
+    """Run action(manager) with a RestoreManager."""
+    from s3_backup.restore import RestoreManager
+
+    backup_manager, db_manager, db_service = get_backup_manager(
+        ctx.obj['config'], ctx.obj['s3_config'], auto_cleanup=False
+    )
+    try:
+        action(RestoreManager(backup_manager, db_service, load_config(ctx.obj['config'])[0]))
+    finally:
+        db_manager.close()
+
+
+def _find_items(manager, search, kind):
+    """Items where every search word matches the name or details."""
+    words = [word.lower() for word in search]
+    return [
+        item for item in manager.items()
+        if (not kind or item['kind'] == kind)
+        and all(word in f"{item['name']} {item['detail']}".lower() for word in words)
+    ]
+
+
+def _item_status(item):
+    if item['downloaded_to']:
+        return 'downloaded'
+    if item['expires_at']:
+        return f"thawed until {item['expires_at'][:10]}"
+    return {'ready': 'ready', 'thawing': 'thawing', 'frozen': 'needs thawing'}[item['status']]
+
+
+def _show_items(items):
+    click.echo(tabulate(
+        [[i['kind'], i['name'], i['detail'], format_bytes(i['size']), _item_status(i)] for i in items],
+        headers=['Kind', 'Name', 'Details', 'Size', 'Status']
+    ))
+
+
+kind_option = click.option(
+    '--kind', type=click.Choice(['raw', 'processed', 'session_note', 'processing_note', 'database']),
+    help='Only this kind of backup'
+)
+
+
+@restore.command('list')
+@click.argument('search', nargs=-1)
+@kind_option
+@click.pass_context
+def restore_list(ctx, search, kind):
+    """Find backups by session ID, object, camera or date."""
+    def action(manager):
+        items = _find_items(manager, search, kind)
+        _show_items(items)
+        click.echo(f"\n{len(items)} found")
+    _with_restore_manager(ctx, action)
+
+
+@restore.command('thaw')
+@click.argument('search', nargs=-1, required=True)
+@kind_option
+@click.option('--tier', type=click.Choice(['Bulk', 'Standard']), default='Bulk', show_default=True,
+              help='Bulk is cheaper, Standard is faster')
+@click.option('--yes', is_flag=True, help="Don't ask for confirmation")
+@click.pass_context
+def restore_thaw(ctx, search, kind, tier, yes):
+    """Ask AWS to thaw backups. This costs money."""
+    def action(manager):
+        items = [
+            i for i in _find_items(manager, search, kind) if i['status'] == 'frozen' and not i['downloaded_to']
+        ]
+        if not items:
+            click.echo("Nothing found that needs thawing")
+            return
+        _show_items(items)
+        estimate = manager.estimate(items)
+        chosen = estimate['tiers'][tier]
+        click.echo(f"\n{len(items)} backups, {format_bytes(estimate['size'])}")
+        click.echo(f"{tier}: about ${chosen['cost']:.2f} USD, ready within {chosen['max_wait_hours']} hours")
+        click.echo(f"Downloading: free for the first 100 GB a month, or up to ${estimate['max_download_cost']:.2f}")
+        if not yes and not click.confirm("Request the thaw?"):
+            return
+        result = manager.request(items, tier)
+        click.echo(f"✓ Requested {result['requested']}")
+        for error in result['errors']:
+            click.echo(f"✗ {error}")
+    _with_restore_manager(ctx, action)
+
+
+@restore.command('download')
+@click.argument('search', nargs=-1, required=True)
+@kind_option
+@click.pass_context
+def restore_download(ctx, search, kind):
+    """Download and unpack backups that are ready."""
+    from s3_backup.progress import BackupProgress
+
+    def action(manager):
+        items = [i for i in _find_items(manager, search, kind) if i['status'] == 'ready' and not i['downloaded_to']]
+        if not items:
+            click.echo("Nothing found that is ready to download")
+            return
+        _show_items(items)
+        if not click.confirm(f"\nDownload {format_bytes(sum(i['size'] for i in items))} to {manager.folder}?"):
+            return
+        for item in items:
+            click.echo(f"Downloading {item['name']} ({format_bytes(item['size'])})...")
+            result = manager.download([item], BackupProgress(downloading=True))
+            for error in result['errors']:
+                click.echo(f"✗ {error}")
+            if result['downloaded']:
+                click.echo(f"✓ {manager.folder / item['local']}")
+    _with_restore_manager(ctx, action)
+
+
+@restore.command('put-back')
+@click.argument('search', nargs=-1, required=True)
+@kind_option
+@click.pass_context
+def restore_put_back(ctx, search, kind):
+    """Copy downloaded files that are missing back to the library.
+
+    Never overwrites anything.
+    """
+    from s3_backup.progress import BackupProgress
+
+    def action(manager):
+        items = [
+            i for i in _find_items(manager, search, kind) if i['downloaded_to'] and i['kind'] != 'database'
+        ]
+        preview = manager.put_back(items, BackupProgress(), dry_run=True)
+        click.echo(f"{preview['copied']} missing files to put back, {preview['exists']} already there")
+        for name in preview['unmatched']:
+            click.echo(f"  left in the restore folder: {name}")
+        if not preview['copied'] or not click.confirm("Put them back?"):
+            return
+        result = manager.put_back(items, BackupProgress())
+        click.echo(f"✓ {result['copied']} put back")
+        for error in result['errors']:
+            click.echo(f"✗ {error}")
+    _with_restore_manager(ctx, action)
+
+
 if __name__ == '__main__':
     cli()

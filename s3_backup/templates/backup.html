@@ -38,7 +38,7 @@
             <!-- Backup Progress -->
             <div v-for="(task, category) in runningTasks" :key="category" class="bg-white rounded-lg shadow-md p-6 mb-6" data-backup-progress>
                 <div class="flex flex-wrap justify-between items-center mb-2">
-                    <h2 class="text-lg font-bold text-gray-800">{{ category === 'Backup Validation' ? 'Validating backups' : 'Backing up ' + category }}</h2>
+                    <h2 class="text-lg font-bold text-gray-800">{{ category === 'Backup Validation' ? 'Validating backups' : category === 'Restore' ? 'Restoring' : 'Backing up ' + category }}</h2>
                     <div class="flex items-center gap-4">
                         <span v-if="task.progress && task.progress.stopping" class="text-sm text-gray-600">Stopping…</span>
                         <span v-else-if="task.progress && task.progress.seconds_left !== null" class="text-sm text-gray-600">About {{ formatDuration(task.progress.seconds_left) }} left</span>
@@ -56,7 +56,7 @@
                         {{ task.progress.finished }} of {{ task.progress.total }} {{ task.progress.noun }} finished ({{ task.progress.percent }}%)<span v-if="task.progress.failed" class="text-red-600">, {{ task.progress.failed }} failed</span>
                     </p>
                     <p v-if="task.progress.uploaded_bytes || task.progress.upload_total_bytes" class="text-sm text-gray-700">
-                        Uploaded {{ formatBytes(task.progress.uploaded_bytes) }}<span v-if="task.progress.upload_total_bytes"> of {{ formatBytes(Math.max(task.progress.upload_total_bytes, task.progress.uploaded_bytes)) }}</span><span v-else> so far</span><span v-if="task.progress.upload_bytes_per_second !== null" class="font-medium"> at {{ formatBytes(task.progress.upload_bytes_per_second) }}/s</span>
+                        {{ task.progress.downloading ? 'Downloaded' : 'Uploaded' }} {{ formatBytes(task.progress.uploaded_bytes) }}<span v-if="task.progress.upload_total_bytes"> of {{ formatBytes(Math.max(task.progress.upload_total_bytes, task.progress.uploaded_bytes)) }}</span><span v-else> so far</span><span v-if="task.progress.upload_bytes_per_second !== null" class="font-medium"> at {{ formatBytes(task.progress.upload_bytes_per_second) }}/s</span>
                     </p>
                     <div v-if="task.progress.item" class="mt-3 text-sm text-gray-600">
                         <p class="break-all">Now: <span class="font-medium">{{ task.progress.item }}</span></p>
@@ -64,7 +64,9 @@
                             <p v-if="task.progress.file" class="break-all">File {{ task.progress.file_number }} of {{ task.progress.file_count }}: {{ task.progress.file }}</p>
                             <p v-if="task.progress.stage === 'preparing'">Preparing file…</p>
                             <p v-else-if="task.progress.stage === 'compressing'">Compressing file {{ task.progress.stage_done }} of {{ task.progress.stage_total }}</p>
-                            <p v-else>Uploading {{ formatBytes(task.progress.stage_done) }} of {{ formatBytes(task.progress.stage_total) }}</p>
+                            <p v-else-if="task.progress.stage === 'checking'">Checking for damage</p>
+                            <p v-else-if="task.progress.stage === 'unpacking'">Unpacking file {{ task.progress.stage_done }} of {{ task.progress.stage_total }}</p>
+                            <p v-else>{{ task.progress.downloading ? 'Downloading' : 'Uploading' }} {{ formatBytes(task.progress.stage_done) }} of {{ formatBytes(task.progress.stage_total) }}</p>
                             <div class="w-full bg-gray-200 rounded-full h-2 mt-1">
                                 <div class="bg-green-500 h-2 rounded-full" :style="{ width: task.progress.stage_percent + '%' }"></div>
                             </div>
@@ -254,7 +256,7 @@
                         <table>
                             <thead>
                                 <tr class="text-left text-xs text-gray-500">
-                                    <th class="pr-4 py-1">USD per GB per month</th>
+                                    <th class="pr-4 py-1">USD per GB, per month for storage</th>
                                     <th class="pr-4 py-1">AWS</th>
                                     <th class="py-1">My prices</th>
                                 </tr>
@@ -385,6 +387,67 @@
                 </div>
             </div>
 
+            <!-- Restore -->
+            <div v-if="status.enabled" class="bg-white rounded-lg shadow-md p-6 mb-6" data-restore>
+                <h2 class="text-xl font-bold text-gray-800 mb-1">Restore</h2>
+                <p class="text-sm text-gray-600">Get backups back from S3. Older ones have to be thawed first, which takes hours. Existing files are never overwritten.</p>
+                <button v-if="!restore.items" @click="loadRestore" :disabled="restore.loading" class="mt-3 px-4 py-2 rounded font-medium transition text-sm bg-blue-500 hover:bg-blue-600 text-white">{{ restore.loading ? 'Loading…' : 'Browse backups' }}</button>
+                <template v-else>
+                    <div v-if="activeRestores.length" class="mt-4 text-sm" data-active-restores>
+                        <div class="flex flex-wrap justify-between items-center gap-2">
+                            <p class="font-medium text-gray-800">Your restores</p>
+                            <button @click="loadRestore" class="text-blue-600 text-xs">Check again</button>
+                        </div>
+                        <div class="overflow-y-auto max-h-64 divide-y divide-gray-200">
+                            <div v-for="item in activeRestores" :key="item.id" class="flex flex-wrap justify-between items-center gap-2 py-2">
+                                <div>
+                                    <p class="text-gray-900 break-all">{{ item.name }}</p>
+                                    <p class="text-gray-500 break-all">{{ restoreStatus(item) }}</p>
+                                </div>
+                                <button v-if="item.downloaded_to && item.kind !== 'database'" @click="putBack([item])" :disabled="hasAnyBackupRunning" :class="restoreButton()" class="px-3 py-1 rounded text-xs font-medium transition whitespace-nowrap">Put back</button>
+                                <button v-else-if="item.status === 'ready' && !item.downloaded_to" @click="downloadRestore([item])" :disabled="hasAnyBackupRunning" :class="restoreButton()" class="px-3 py-1 rounded text-xs font-medium transition whitespace-nowrap">Download</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap gap-2 mt-4 text-sm">
+                        <input v-model="restore.search" type="search" placeholder="Session, object, camera, date…" aria-label="Search backups" class="flex-1 px-3 py-2 border border-gray-300 rounded">
+                        <select v-model="restore.kind" aria-label="Kind of backup" class="px-3 py-2 border border-gray-300 rounded">
+                            <option value="">Everything</option>
+                            <option v-for="(label, kind) in restoreKinds" :key="kind" :value="kind">{{ label }}</option>
+                        </select>
+                    </div>
+                    <div class="overflow-y-auto max-h-64 mt-2 divide-y divide-gray-200 text-sm" data-restore-list>
+                        <label v-for="item in restoreMatches.slice(0, 100)" :key="item.id" class="flex items-center gap-2 py-2">
+                            <input type="checkbox" :value="item.id" v-model="restore.selected">
+                            <span>
+                                <span class="text-gray-900 break-all">{{ item.name }}</span>
+                                <span class="block text-gray-500 break-words">{{ [restoreKinds[item.kind], item.detail, formatBytes(item.size), item.downloaded_to ? 'Downloaded' : restoreStatus(item)].filter(Boolean).join(' · ') }}</span>
+                            </span>
+                        </label>
+                        <p v-if="!restoreMatches.length" class="py-2 text-gray-500">Nothing found</p>
+                    </div>
+                    <p class="mt-1 text-xs text-gray-500">{{ restoreMatches.length > 100 ? `Showing 100 of ${restoreMatches.length}. Search to narrow it down` : `${restoreMatches.length} found` }}</p>
+
+                    <div v-if="selectedRestores.length" class="mt-4 p-4 rounded border border-gray-200 text-sm" data-restore-actions>
+                        <p class="font-medium text-gray-800">{{ selectedRestores.length }} selected, {{ formatBytes(selectedRestores.reduce((sum, i) => sum + i.size, 0)) }}</p>
+                        <div class="flex flex-wrap gap-2 mt-2">
+                            <button v-if="restoreIn('frozen').length" @click="estimateRestore" class="px-3 py-1 rounded text-xs font-medium transition bg-blue-500 hover:bg-blue-600 text-white">Thaw {{ restoreIn('frozen').length }}…</button>
+                            <button v-if="restoreIn('ready').length" @click="downloadRestore(restoreIn('ready'))" :disabled="hasAnyBackupRunning" :class="restoreButton()" class="px-3 py-1 rounded text-xs font-medium transition">Download {{ restoreIn('ready').length }}</button>
+                            <button v-if="restoreIn('downloaded').length" @click="putBack(restoreIn('downloaded'))" :disabled="hasAnyBackupRunning" :class="restoreButton()" class="px-3 py-1 rounded text-xs font-medium transition">Put back {{ restoreIn('downloaded').length }}</button>
+                            <button @click="restore.selected = []" class="px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700">Clear</button>
+                        </div>
+                        <div v-if="restore.estimate" class="mt-3" data-restore-estimate>
+                            <label v-for="(option, tier) in restore.estimate.tiers" :key="tier" class="flex items-center gap-2 mb-1">
+                                <input type="radio" :value="tier" v-model="restore.tier"> {{ tier }}: {{ formatCost(option.cost) }}, ready within {{ option.max_wait_hours }} hours
+                            </label>
+                            <p class="text-xs text-gray-500">In USD, including keeping the thawed copy for {{ restore.estimate.days }} days. Downloading is free for the first 100 GB a month, or {{ formatCost(restore.estimate.max_download_cost) }} after that.<span v-if="restore.estimate.price_source === 'config'"> AWS prices are not available, so this uses your own prices.</span></p>
+                            <button @click="requestRestore" :disabled="restore.requesting" class="mt-2 px-3 py-1 rounded text-xs font-medium transition bg-green-500 hover:bg-green-600 text-white">{{ restore.requesting ? 'Requesting…' : 'Request thaw' }}</button>
+                        </div>
+                    </div>
+                </template>
+            </div>
+
             <!-- Temp Directory Info -->
             <div class="bg-white rounded-lg shadow-md p-6">
                 <h2 class="text-xl font-bold text-gray-800 mb-4">Temporary Storage</h2>
@@ -476,12 +539,24 @@
                                 STANDARD_IA: 'Standard, infrequent access',
                                 GLACIER_IR: 'Glacier Instant',
                                 GLACIER: 'Glacier Flexible',
-                                DEEP_ARCHIVE: 'Deep Archive'
+                                DEEP_ARCHIVE: 'Deep Archive',
+                                THAW_DEEP_ARCHIVE_BULK: 'Thaw Deep Archive, Bulk',
+                                THAW_DEEP_ARCHIVE_STANDARD: 'Thaw Deep Archive, Standard',
+                                THAW_GLACIER_STANDARD: 'Thaw Glacier Flexible, Standard',
+                                DOWNLOAD: 'Download, after 100 GB a month'
                             },
                             lastUpdated: null,
                             databaseBackup: null,
                             databaseBackupError: null,
                             onlyInS3: [],
+                            restore: { items: null, folder: '', loading: false, search: '', kind: '', selected: [], estimate: null, tier: 'Bulk', requesting: false },
+                            restoreKinds: {
+                                raw: 'Raw session',
+                                processed: 'Processed file',
+                                session_note: 'Session note',
+                                processing_note: 'Processing note',
+                                database: 'Database'
+                            },
                             validation: null,
                             showValidation: false,
                             validationLogs: [],
@@ -501,6 +576,20 @@
                         };
                     },
                     computed: {
+                        activeRestores() {
+                            return this.restore.items.filter(i => i.status === 'thawing' || i.expires_at || i.downloaded_to);
+                        },
+                        restoreMatches() {
+                            const words = this.restore.search.toLowerCase().split(/\s+/).filter(Boolean);
+                            return this.restore.items.filter(i => {
+                                const text = `${i.name} ${i.detail}`.toLowerCase();
+                                return (!this.restore.kind || i.kind === this.restore.kind) && words.every(w => text.includes(w));
+                            });
+                        },
+                        selectedRestores() {
+                            const selected = new Set(this.restore.selected);
+                            return this.restore.items.filter(i => selected.has(i.id));
+                        },
                         validationSummary() {
                             const checks = this.validation.checks;
                             const failed = checks.filter(c => c.error).length;
@@ -618,6 +707,114 @@
                             }
                             this.priceForm = null;
                             await this.loadStorageCategories(true);
+                        },
+                        async loadRestore() {
+                            this.restore.loading = true;
+                            try {
+                                const { data } = await axios.get(`${this.apiBase}/api/restore`);
+                                this.restore.items = data.items;
+                                this.restore.folder = data.folder;
+                            } catch (error) {
+                                alert(`Could not list backups: ${error.response?.data?.detail || error.message}`);
+                            }
+                            this.restore.loading = false;
+                        },
+                        restoreStatus(item) {
+                            if (item.downloaded_to) return `Downloaded to ${item.downloaded_to}`;
+                            if (item.status === 'thawing') {
+                                const since = item.requested_at ? `, requested ${this.formatTimestamp(item.requested_at)}` : '';
+                                return `Thawing${since}${item.max_wait_hours ? `, takes up to ${item.max_wait_hours} hours` : ''}`;
+                            }
+                            if (item.expires_at) return `Thawed until ${new Date(item.expires_at).toLocaleDateString()}, ready to download`;
+                            return item.status === 'ready' ? 'Ready to download' : 'Needs thawing';
+                        },
+                        restoreIn(step) {
+                            return this.selectedRestores.filter(i => step === 'downloaded'
+                                ? i.downloaded_to && i.kind !== 'database'
+                                : i.status === step && !i.downloaded_to);
+                        },
+                        restoreButton() {
+                            return this.hasAnyBackupRunning ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-blue-500 hover:bg-blue-600 text-white';
+                        },
+                        formatCost(usd) {
+                            return usd > 0 && usd < 0.01 ? 'less than $0.01' : `about $${usd.toFixed(2)}`;
+                        },
+                        async estimateRestore() {
+                            try {
+                                const ids = this.restoreIn('frozen').map(i => i.id);
+                                this.restore.estimate = (await axios.post(`${this.apiBase}/api/restore/estimate`, { ids })).data;
+                            } catch (error) {
+                                alert(`Could not estimate the cost: ${error.response?.data?.detail || error.message}`);
+                            }
+                        },
+                        async requestRestore() {
+                            this.restore.requesting = true;
+                            try {
+                                const ids = this.restoreIn('frozen').map(i => i.id);
+                                const { data } = await axios.post(`${this.apiBase}/api/restore/request`, { ids, tier: this.restore.tier });
+                                if (data.errors.length) {
+                                    alert(`Requested ${data.requested}. Problems:\n\n${this.firstLines(data.errors)}`);
+                                }
+                                if (data.requested) this.restore.selected = [];
+                            } catch (error) {
+                                alert(`Could not request the restore: ${error.response?.data?.detail || error.message}`);
+                            }
+                            this.restore.requesting = false;
+                            await this.loadRestore();
+                        },
+                        async startRestoreTask(action, items) {
+                            const category = 'Restore';
+                            this.backupTasks[category] = { status: 'running' };
+                            try {
+                                const { data } = await axios.post(`${this.apiBase}/api/restore/${action}`, { ids: items.map(i => i.id) });
+                                if (data.success) {
+                                    this.pollBackupTask(category, data.task_id);
+                                    return;
+                                }
+                                alert(data.message);
+                            } catch (error) {
+                                alert(`Could not start: ${error.response?.data?.detail || error.message}`);
+                            }
+                            delete this.backupTasks[category];
+                        },
+                        async downloadRestore(items) {
+                            await this.startRestoreTask('download', items);
+                        },
+                        async putBack(items) {
+                            let preview;
+                            try {
+                                preview = (await axios.post(`${this.apiBase}/api/restore/put-back`, { ids: items.map(i => i.id), dry_run: true })).data;
+                            } catch (error) {
+                                alert(`Could not check: ${error.response?.data?.detail || error.message}`);
+                                return;
+                            }
+                            const notes = this.describePutBack(preview);
+                            if (!preview.copied) {
+                                alert(`Nothing to put back.\n\n${notes}`);
+                                return;
+                            }
+                            if (confirm(`Copy ${preview.copied} missing ${preview.copied === 1 ? 'file' : 'files'} back to the library?\n\n${notes}`)) {
+                                await this.startRestoreTask('put-back', items);
+                            }
+                        },
+                        describePutBack(result) {
+                            const lines = [];
+                            if (result.exists) lines.push(`${result.exists} already there, left as they are.`);
+                            if (result.unmatched.length) lines.push(`${result.unmatched.length} left in the restore folder:\n${this.firstLines(result.unmatched)}`);
+                            if (result.errors.length) lines.push(`Problems:\n${this.firstLines(result.errors)}`);
+                            return lines.join('\n\n');
+                        },
+                        firstLines(lines) {
+                            return lines.slice(0, 10).join('\n') + (lines.length > 10 ? `\nand ${lines.length - 10} more` : '');
+                        },
+                        showRestoreResult(result) {
+                            const stopped = result.stopped ? 'Stopped. ' : '';
+                            if (result.action === 'put_back') {
+                                alert(`${stopped}${result.copied} put back.\n\n${this.describePutBack(result)}`);
+                                return;
+                            }
+                            const problems = result.errors.length ? `\n\nProblems:\n${this.firstLines(result.errors)}` : '';
+                            alert(`${stopped}${result.downloaded} downloaded to ${result.folder}${problems}`);
                         },
                         async loadValidation() {
                             try {
@@ -902,19 +1099,24 @@
                                         if (task.result?.log_error) alert(`The log could not be saved: ${task.result.log_error}`);
                                         return;
                                     }
+                                    if (categoryName === 'Restore') {
+                                        await this.loadRestore();
+                                        this.showRestoreResult(task.result);
+                                        return;
+                                    }
                                     const outcome = task.result?.stopped ? 'stopped' : 'finished';
                                     const rest = task.result?.stopped ? '\n\nStart it again to back up the rest.' : '';
                                     alert(`Backup ${outcome} for ${categoryName}: ${this.describeResult(task.result)}${task.result?.check ? '\n\nFile check: ' + this.describeCheck(task.result.check) : ''}${rest}`);
                                 } else if (task.status === 'error') {
                                     delete this.backupTasks[categoryName];
-                                    alert(`${categoryName === 'Backup Validation' ? 'Validation' : 'Backup'} failed: ${task.error}`);
+                                    alert(`${categoryName === 'Backup Validation' ? 'Validation' : categoryName === 'Restore' ? 'Restore' : 'Backup'} failed: ${task.error}`);
                                 } else {
                                     const before = this.backupTasks[categoryName]?.progress?.finished;
                                     this.backupTasks[categoryName] = { status: 'running', taskId, progress: task.progress };
                                     if (before !== undefined && task.progress?.finished !== before) {
                                         this.loadStatus().catch(e => console.error('Status error:', e));
                                     }
-                                    setTimeout(poll, categoryName === 'Backup Validation' ? 1000 : 5000);
+                                    setTimeout(poll, ['Backup Validation', 'Restore'].includes(categoryName) ? 1000 : 5000);
                                 }
                             };
 
@@ -922,7 +1124,7 @@
                         },
                         async stopBackup(categoryName) {
                             const task = this.backupTasks[categoryName];
-                            if (categoryName !== 'Backup Validation' && !confirm(`Stop backing up ${categoryName}?\n\nEverything already uploaded is kept. The upload in progress is discarded and starts over next time.`)) {
+                            if (!['Backup Validation', 'Restore'].includes(categoryName) && !confirm(`Stop backing up ${categoryName}?\n\nEverything already uploaded is kept. The upload in progress is discarded and starts over next time.`)) {
                                 return;
                             }
                             try {
@@ -989,6 +1191,9 @@
                         }
                     },
                     watch: {
+                        'restore.selected'() {
+                            this.restore.estimate = null;
+                        },
                         saveValidationLog(value) {
                             localStorage.setItem('saveValidationLog', value);
                         }

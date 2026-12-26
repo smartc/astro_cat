@@ -174,9 +174,7 @@ class S3BackupConfig:
                 "max_bandwidth_mbps": None
             },
             "restore_settings": {
-                "default_tier": "Standard",
-                "default_days": 7,
-                "restore_path": "/path/to/restore"
+                "default_days": 7
             },
             "archive_settings": {
                 "compression_level": 0,

@@ -62,10 +62,8 @@
   },
   
   "restore_settings": {
-    "default_tier": "Standard",
     "default_days": 7,
-    "restore_path": "/path/to/restore",
-    "_comment": "Tiers: Expedited (1-5 min), Standard (3-5 hrs), Bulk (5-12 hrs)"
+    "_comment": "How long thawed copies stay available. Files are restored to restore_folder in config.json"
   },
   
   "archive_settings": {
@@ -102,6 +100,11 @@
       "GLACIER_FLEXIBLE": 0.00405,
       "DEEP_ARCHIVE": 0.0018,
       "_comment": "USD. Used if price_source is manual, or if AWS's prices for your region can't be downloaded"
+    },
+    "retrieval_cost_per_gb": {
+      "DEEP_ARCHIVE_BULK": 0.005,
+      "DEEP_ARCHIVE_STANDARD": 0.022,
+      "GLACIER_FLEXIBLE_STANDARD": 0.011
     },
     "data_transfer_cost_per_gb": {
       "upload": 0.0,

@@ -22,8 +22,10 @@ class BackupProgress:
     web server, so every access goes through the lock.
     """
 
-    def __init__(self, noun: str = "files"):
+    def __init__(self, noun: str = "files", downloading: bool = False):
+        """With `downloading`, `uploading` counts bytes received instead of sent."""
         self.noun = noun
+        self.downloading = downloading
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._started = time.monotonic()
@@ -122,6 +124,13 @@ class BackupProgress:
             self._set_stage("compressing", total)
             self._stage_done = current
 
+    def working(self, stage: str, done: int, total: int):
+        """Report another stage, such as checking or unpacking a download."""
+        self.check_stopped()
+        with self._lock:
+            self._set_stage(stage, total)
+            self._stage_done = done
+
     def uploading(self, sent: int, total: int):
         """Callback for S3BackupManager.upload_archive.
 
@@ -195,6 +204,7 @@ class BackupProgress:
 
             return {
                 "noun": self.noun,
+                "downloading": self.downloading,
                 "stopping": self.stopping,
                 "note": self._note,
                 "total": self._total,

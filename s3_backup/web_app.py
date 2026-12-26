@@ -34,6 +34,7 @@ from s3_backup.pricing import (
     uses_own_prices,
 )
 from s3_backup.progress import BackupProgress, BackupStopped
+from s3_backup.restore import RestoreManager
 from s3_backup.validation import BackupValidator, ignored_sessions, save_log, saved_logs, set_ignored
 from processed_catalog import ProcessedFileCataloger
 from s3_backup.processing_file_backup import ProcessingSessionFileBackup
@@ -926,6 +927,13 @@ class IgnoreRequest(BaseModel):
     ignored: bool = True
 
 
+class RestoreRequest(BaseModel):
+    """Backups to restore, by the IDs from /api/restore."""
+    ids: List[str]
+    tier: str = "Bulk"
+    dry_run: bool = False
+
+
 class BackupResponse(BaseModel):
     """Response model for backup operations."""
     success: bool
@@ -942,6 +950,7 @@ backup_tasks = {}
 backup_tasks_by_session = {}
 
 VALIDATION = "Backup Validation"
+RESTORE = "Restore"
 
 # Latest validation report
 last_validation: Optional[dict] = None
@@ -1747,6 +1756,82 @@ def delete_s3_copy(file_id: int):
         raise HTTPException(status_code=502, detail=str(e))
     finally:
         session_db.close()
+
+
+def _restore_manager() -> RestoreManager:
+    if not backup_manager or not backup_manager.s3_config.enabled:
+        raise HTTPException(status_code=400, detail="S3 backup is disabled")
+    return RestoreManager(backup_manager, db_service, load_config()[0])
+
+
+def _select_for_restore(manager: RestoreManager, ids: List[str]) -> list:
+    if not ids:
+        raise HTTPException(status_code=400, detail="Nothing selected")
+    try:
+        return manager.select(ids)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=e.args[0])
+
+
+@app.get("/api/restore")
+def get_restore_items():
+    """Everything in S3 that can be restored, with its status."""
+    manager = _restore_manager()
+    try:
+        return {"items": manager.items(), "folder": str(manager.folder), "days": manager.days}
+    except Exception as e:
+        logger.error(f"Error listing backups to restore: {e}")
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.post("/api/restore/estimate")
+def estimate_restore(request: RestoreRequest):
+    """Cost and waiting time for thawing and downloading backups."""
+    manager = _restore_manager()
+    return manager.estimate(_select_for_restore(manager, request.ids))
+
+
+@app.post("/api/restore/request")
+def request_restore(request: RestoreRequest):
+    """Ask AWS to thaw backups. This costs money."""
+    manager = _restore_manager()
+    try:
+        return manager.request(_select_for_restore(manager, request.ids), request.tier)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+async def _start_restore_task(run) -> BackupResponse:
+    if any(task["status"] == "running" for task in backup_tasks.values()):
+        return BackupResponse(success=False, message="Wait for the running backup, validation or restore to finish")
+    progress = BackupProgress("items", downloading=True)
+    task_id = f"restore_{asyncio.current_task().get_name()}"
+    asyncio.create_task(
+        run_backup_task(task_id, task_id, lambda: run(progress), category=RESTORE, progress=progress)
+    )
+    return BackupResponse(success=True, message="Started", task_id=task_id)
+
+
+@app.post("/api/restore/download", response_model=BackupResponse)
+async def download_restore(request: RestoreRequest):
+    """Download and unpack backups to the restore folder."""
+    manager = _restore_manager()
+    items = await asyncio.to_thread(_select_for_restore, manager, request.ids)
+    return await _start_restore_task(
+        lambda progress: {"action": "download", **manager.download(items, progress)}
+    )
+
+
+@app.post("/api/restore/put-back")
+async def put_back_restore(request: RestoreRequest):
+    """Copy missing files from the restore folder to the library, or count them with dry_run."""
+    manager = _restore_manager()
+    items = await asyncio.to_thread(_select_for_restore, manager, request.ids)
+    if request.dry_run:
+        return await asyncio.to_thread(manager.put_back, items, BackupProgress("items"), True)
+    return await _start_restore_task(
+        lambda progress: {"action": "put_back", **manager.put_back(items, progress)}
+    )
 
 
 @app.get("/api/database-backups")

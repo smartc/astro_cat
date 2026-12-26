@@ -51,7 +51,7 @@ Set these in the `paths` section of `config.json`. `~` and environment variables
 | `processing_dir` | Processing sessions |
 | `notes_dir` | Markdown session notes (can sit inside an Obsidian vault) |
 | `database_path` | The SQLite catalog |
-| `restore_folder` | Reserved for restored files; must be set |
+| `restore_folder` | Where files restored from S3 are downloaded to; must be set |
 
 ### Equipment
 

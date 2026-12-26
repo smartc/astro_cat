@@ -1,4 +1,4 @@
-"""S3 storage prices from AWS's public price list.
+"""S3 storage and retrieval prices from AWS's public price list.
 
 The price list needs no account or credentials, and the only thing sent is the
 region in the address. Prices are saved to a file and refreshed weekly.
@@ -11,7 +11,7 @@ import time
 import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -21,44 +21,67 @@ MAX_AGE = timedelta(days=7)
 RETRY_SECONDS = 3600
 TIMEOUT_SECONDS = 15
 
-# How each storage class, as S3 names it, appears in the price list
+# Usage type, and operation if it matters, of each price in the price list.
+# Storage prices are named as S3 names the storage class.
 USAGE_TYPES = {
     "AmazonS3": {
-        "STANDARD": "TimedStorage-ByteHrs",
-        "STANDARD_IA": "TimedStorage-SIA-ByteHrs",
-        "GLACIER_IR": "TimedStorage-GIR-ByteHrs",
-        "GLACIER": "TimedStorage-GlacierByteHrs",
+        "STANDARD": ("TimedStorage-ByteHrs", None),
+        "STANDARD_IA": ("TimedStorage-SIA-ByteHrs", None),
+        "GLACIER_IR": ("TimedStorage-GIR-ByteHrs", None),
+        "GLACIER": ("TimedStorage-GlacierByteHrs", None),
+        "THAW_GLACIER_STANDARD": ("Standard-Retrieval-Bytes", "RestoreObject"),
     },
     "AmazonS3GlacierDeepArchive": {
-        "DEEP_ARCHIVE": "TimedStorage-GDA-ByteHrs",
+        "DEEP_ARCHIVE": ("TimedStorage-GDA-ByteHrs", None),
+        "THAW_DEEP_ARCHIVE_BULK": ("Bulk-Retrieval-Bytes", "DeepArchiveRestoreObject"),
+        "THAW_DEEP_ARCHIVE_STANDARD": ("Standard-Retrieval-Bytes", "DeepArchiveRestoreObject"),
+    },
+    "AWSDataTransfer": {
+        "DOWNLOAD": ("DataTransfer-Out-Bytes", None),
     },
 }
 
-# USD per GB per month in us-east-1, if there are no other prices
+# USD per GB in us-east-1, if there are no other prices. Storage is per month
 DEFAULT_RATES = {
     "STANDARD": 0.023,
     "STANDARD_IA": 0.0125,
     "GLACIER_IR": 0.004,
     "GLACIER": 0.0036,
     "DEEP_ARCHIVE": 0.00099,
+    "THAW_GLACIER_STANDARD": 0.01,
+    "THAW_DEEP_ARCHIVE_BULK": 0.0025,
+    "THAW_DEEP_ARCHIVE_STANDARD": 0.02,
+    "DOWNLOAD": 0.09,
+}
+
+# Where prices are in s3_config.json, under cost_tracking, if not by their own name in the storage prices
+CONFIG_PLACES = {
+    "GLACIER": ("storage_cost_per_gb_per_month", "GLACIER_FLEXIBLE"),
+    "THAW_GLACIER_STANDARD": ("retrieval_cost_per_gb", "GLACIER_FLEXIBLE_STANDARD"),
+    "THAW_DEEP_ARCHIVE_BULK": ("retrieval_cost_per_gb", "DEEP_ARCHIVE_BULK"),
+    "THAW_DEEP_ARCHIVE_STANDARD": ("retrieval_cost_per_gb", "DEEP_ARCHIVE_STANDARD"),
+    "DOWNLOAD": ("data_transfer_cost_per_gb", "download"),
 }
 
 _last_failure: Optional[float] = None
 
 
 def _fetch_rates(region: str) -> Dict[str, float]:
-    """Download the storage prices for a region, in USD per GB per month."""
+    """Download the prices for a region, in USD per GB."""
     rates = {}
     for service, usage_types in USAGE_TYPES.items():
         url = PRICE_LIST_URL.format(service=service, region=region)
         with urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS) as response:
             price_list = json.load(response)
 
-        for storage_class, usage_type in usage_types.items():
+        for name, (usage_type, operation) in usage_types.items():
             # All regions but us-east-1 have a prefix, such as CAN2-
             pattern = re.compile(rf"(?:[A-Z0-9]+-)?{usage_type}")
             for sku, product in price_list["products"].items():
-                if not pattern.fullmatch(product["attributes"].get("usagetype", "")):
+                attributes = product["attributes"]
+                if not pattern.fullmatch(attributes.get("usagetype", "")):
+                    continue
+                if operation and attributes.get("operation") != operation:
                     continue
                 tiers = [
                     tier for term in price_list["terms"]["OnDemand"][sku].values()
@@ -66,7 +89,7 @@ def _fetch_rates(region: str) -> Dict[str, float]:
                 ]
                 # The first tier covers up to 50 TB
                 first = min(tiers, key=lambda tier: float(tier["beginRange"]))
-                rates[storage_class] = float(first["pricePerUnit"]["USD"])
+                rates[name] = float(first["pricePerUnit"]["USD"])
 
         missing = [c for c in usage_types if not rates.get(c)]
         if missing:
@@ -88,16 +111,17 @@ def _load_saved(region: str) -> Optional[dict]:
 
 
 def configured_rates(s3_config) -> Dict[str, float]:
-    """The prices in s3_config.json, by storage class as S3 names it."""
-    configured = s3_config.config.get("cost_tracking", {}).get("storage_cost_per_gb_per_month", {})
-    return {
-        storage_class: configured.get(_config_name(storage_class), default)
-        for storage_class, default in DEFAULT_RATES.items()
-    }
+    """The prices in s3_config.json, by the names in DEFAULT_RATES."""
+    costs = s3_config.config.get("cost_tracking", {})
+    rates = {}
+    for name, default in DEFAULT_RATES.items():
+        section, key = _config_place(name)
+        rates[name] = costs.get(section, {}).get(key, default)
+    return rates
 
 
-def _config_name(storage_class: str) -> str:
-    return "GLACIER_FLEXIBLE" if storage_class == "GLACIER" else storage_class
+def _config_place(name: str) -> Tuple[str, str]:
+    return CONFIG_PLACES.get(name, ("storage_cost_per_gb_per_month", name))
 
 
 def uses_own_prices(s3_config) -> bool:
@@ -111,10 +135,9 @@ def save_own_prices(s3_config, own_prices: bool, rates: Optional[Dict[str, float
     for target in (config, s3_config.config):
         costs = target.setdefault("cost_tracking", {})
         costs["price_source"] = "manual" if own_prices else "aws"
-        if rates:
-            costs.setdefault("storage_cost_per_gb_per_month", {}).update(
-                {_config_name(storage_class): rate for storage_class, rate in rates.items()}
-            )
+        for name, rate in (rates or {}).items():
+            section, key = _config_place(name)
+            costs.setdefault(section, {})[key] = rate
 
     # In one step, so a crash can't leave half a file
     temp_path = s3_config.config_path.with_suffix(".tmp")
@@ -157,13 +180,13 @@ def get_aws_prices(region: str, refresh: bool = False) -> Optional[dict]:
 
 
 def get_storage_prices(s3_config) -> dict:
-    """The storage prices to use, in USD per GB per month.
+    """The prices to use, in USD per GB, and per month for storage.
 
     Uses AWS's prices, or the ones in s3_config.json if the user chose those
     or AWS's are not available.
 
     Returns:
-        Dict with rates by S3 storage class, region, source ('aws', 'manual'
+        Dict with rates by the names in DEFAULT_RATES, region, source ('aws', 'manual'
         or 'config' if AWS's are not available), checked_at and outdated
     """
     own_prices = uses_own_prices(s3_config)
