@@ -421,7 +421,7 @@ It never uploads or deletes backups. If a raw session has changed, **Back up aga
 
 Archives are not opened, because files in Deep Archive have to be restored first.
 
-Tick **Save log** to keep the results as a text file in `Validation_Logs`, next to your image library. Saved logs are listed on the page and are not deleted automatically.
+Tick **Save log** to keep the results as a text file in `Validation_Logs`, next to your image library. Saved logs are listed on the page, where you can also delete them. They are not deleted automatically.
 
 ### Customizing Lifecycle Policy
 

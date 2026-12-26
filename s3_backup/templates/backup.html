@@ -388,8 +388,12 @@
                     <details v-if="validationLogs.length" class="mt-2 text-sm">
                         <summary class="cursor-pointer text-blue-600">Saved logs ({{ validationLogs.length }})</summary>
                         <div class="overflow-y-auto max-h-64" style="margin-left: 2rem">
-                            <p v-for="log in validationLogs" :key="log" class="py-1 break-all"><a :href="`${apiBase}/api/validation/logs/${log}`" target="_blank" class="text-blue-600">{{ log }}</a></p>
+                            <p v-for="log in validationLogs" :key="log" class="flex flex-wrap items-center gap-2 py-1 break-all">
+                                <a :href="`${apiBase}/api/validation/logs/${log}`" target="_blank" class="text-blue-600">{{ log }}</a>
+                                <button @click="deleteLogs([log])" :aria-label="'Delete ' + log" class="text-xs text-red-600">Delete</button>
+                            </p>
                         </div>
+                        <button v-if="validationLogs.length > 1" @click="deleteLogs(validationLogs.slice(1))" class="mt-2 px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700" style="margin-left: 2rem">Delete all but the newest</button>
                     </details>
                     <div v-if="onlyInS3.length" class="mt-4">
                         <p class="font-medium text-gray-800">{{ onlyInS3.length }} deleted here, still in S3 ({{ formatBytes(onlyInS3.reduce((sum, f) => sum + (f.size || 0), 0)) }})</p>
@@ -967,6 +971,16 @@
                             }
                             const problems = result.errors.length ? `\n\nProblems:\n${this.firstLines(result.errors)}` : '';
                             alert(`${stopped}${result.downloaded} downloaded to ${result.folder}${problems}`);
+                        },
+                        async deleteLogs(names) {
+                            if (!confirm(`Delete ${names.length === 1 ? names[0] : `${names.length} saved logs`}?`)) return;
+                            try {
+                                const { data } = await axios.post(`${this.apiBase}/api/validation/logs/delete`, { names });
+                                this.validationLogs = data.logs;
+                            } catch (error) {
+                                alert(`Could not delete: ${error.response?.data?.detail || error.message}`);
+                                await this.loadValidation();
+                            }
                         },
                         async loadValidation() {
                             try {
