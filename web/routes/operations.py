@@ -6,6 +6,7 @@ import asyncio
 import logging
 import sys
 from datetime import datetime
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
 
@@ -51,8 +52,8 @@ def refresh_dashboard_cache():
 # BACKGROUND OPERATION FUNCTIONS
 # ============================================================================
 
-def _run_scan_sync(task_id: str):
-    """Synchronous scan wrapper."""
+def _run_scan_sync(task_id: str, filepaths: list = None):
+    """Synchronous scan wrapper. Scans all of quarantine unless given a list of files."""
     try:
         bg_tasks.set_task_status(task_id, "running", "Scanning quarantine directory...", 0)
         
@@ -84,7 +85,13 @@ def _run_scan_sync(task_id: str):
         logger.info("Scanning quarantine directory...")
 
         # Scan and process files
-        df, sessions = processor.scan_quarantine()
+        if filepaths is None:
+            df, sessions = processor.scan_quarantine()
+        else:
+            df, sessions = processor.process_files_optimized(filepaths)
+            # Tell the monitor which files could be read, so it can retry the others
+            read_files = [str(Path(row['folder']) / row['file']) for row in df.iter_rows(named=True)]
+            bg_tasks.set_task_status(task_id, "running", "Processing files...", 0, read_files=read_files)
         
         logger.info(f"Scan complete: found {len(df)} files, {len(sessions)} sessions")
 
@@ -121,7 +128,6 @@ def _run_scan_sync(task_id: str):
             bg_tasks.set_task_status(task_id, "running", "Cataloging processed files...", 90)
             logger.info("Cataloging processed files...")
 
-            from pathlib import Path
             processed_cataloger = ProcessedFileCataloger(config.paths.database_path)
             processing_dir = Path(config.paths.processing_dir)
 
@@ -160,7 +166,6 @@ def _run_scan_sync(task_id: str):
             bg_tasks.set_task_status(task_id, "running", "Cataloging processed files...", 50)
             logger.info("Cataloging processed files...")
 
-            from pathlib import Path
             processed_cataloger = ProcessedFileCataloger(config.paths.database_path)
             processing_dir = Path(config.paths.processing_dir)
 
@@ -260,7 +265,7 @@ def _run_migration_sync(task_id: str):
             if quarantine_files > 0 and validated_files == 0:
                 error_msg = f"No files have been validated. Please run 'Validate' before migrating. Found {quarantine_files} files in quarantine with no validation scores."
                 logger.warning(error_msg)
-                bg_tasks.set_task_status(task_id, "failed", error_msg, 0)
+                bg_tasks.set_task_status(task_id, "failed", error_msg, 0, nothing_validated=True)
                 return
         finally:
             session.close()
@@ -317,11 +322,11 @@ def _run_migration_sync(task_id: str):
 # ASYNC OPERATION WRAPPERS
 # ============================================================================
 
-async def run_scan_operation(task_id: str):
+async def run_scan_operation(task_id: str, filepaths: list = None):
     """Async wrapper to run scan in executor."""
     await bg_tasks.set_operation("scan")
     loop = asyncio.get_event_loop()
-    await loop.run_in_executor(bg_tasks.executor, _run_scan_sync, task_id)
+    await loop.run_in_executor(bg_tasks.executor, _run_scan_sync, task_id, filepaths)
 
 
 async def run_validation_operation(task_id: str, check_files: bool):

@@ -43,9 +43,25 @@ if [ ! -f "$SCRIPT_DIR/venv/bin/python" ]; then
     exit 1
 fi
 
+# The service must not start before the drives that hold its data are mounted
+DATA_DIRS=$("$SCRIPT_DIR/venv/bin/python" - "$SCRIPT_DIR" <<'PYTHON'
+import json, os, sys
+folder = sys.argv[1]
+try:
+    with open(os.path.join(folder, "config.json")) as f:
+        paths = json.load(f)["paths"]
+except (OSError, ValueError, KeyError):
+    paths = {}
+keys = ("database_path", "quarantine_dir", "image_dir", "processing_dir", "notes_dir")
+data = [os.path.dirname(paths[k]) if k == "database_path" else paths[k] for k in keys if paths.get(k)]
+data = [d for d in data if os.path.isabs(d)] or [folder]
+print(" ".join(f'"{d}"' for d in dict.fromkeys(data)))
+PYTHON
+)
+
 # Copy service file to systemd directory with substitutions
 echo "Copying service file to /etc/systemd/system/..."
-sed -e "s|__USER__|$ACTUAL_USER|g" -e "s|__WORKDIR__|$SCRIPT_DIR|g" "$SCRIPT_DIR/$SERVICE_FILE" > /etc/systemd/system/$SERVICE_FILE
+sed -e "s|__USER__|$ACTUAL_USER|g" -e "s|__WORKDIR__|$SCRIPT_DIR|g" -e "s|__DATA_DIRS__|$DATA_DIRS|g" "$SCRIPT_DIR/$SERVICE_FILE" > /etc/systemd/system/$SERVICE_FILE
 
 # Reload systemd daemon
 echo "Reloading systemd daemon..."

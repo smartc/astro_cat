@@ -1,16 +1,19 @@
 """Simplified file monitoring for quarantine directory."""
 
-import asyncio
 import logging
 import time
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, Iterable, List, Optional
 
 from config import Config
 
 logger = logging.getLogger(__name__)
 
 UPLOAD_TOKEN_PREFIX = ".upload_token."
+
+# System setting: automatic scans skip files modified more recently than this
+IGNORE_NEWER_SETTING = 'monitoring.ignore_newer_than_minutes'
+IGNORE_NEWER_DEFAULT = 30
 
 
 class FileMonitor:
@@ -21,7 +24,7 @@ class FileMonitor:
         self.config = config
         self.on_new_files = on_new_files
         self.db_service = db_service
-        self.is_monitoring = False
+        # Files that have already been handled, so automatic scans leave them alone
         self.last_scan_files: set = set()
         self.last_scan_time: Optional[float] = None
         
@@ -76,12 +79,9 @@ class FileMonitor:
             if skip_minutes is None:
                 # Get from database settings, fallback to config
                 if self.db_service:
-                    skip_minutes = self.db_service.get_setting(
-                        'monitoring.ignore_files_newer_than_minutes', 
-                        30
-                    )
+                    skip_minutes = self.db_service.get_setting(IGNORE_NEWER_SETTING, IGNORE_NEWER_DEFAULT)
                 else:
-                    skip_minutes = 30
+                    skip_minutes = IGNORE_NEWER_DEFAULT
             
             cutoff_time = time.time() - (skip_minutes * 60)
             stable_files = []
@@ -133,6 +133,10 @@ class FileMonitor:
             for p in directory_path.glob(f"{UPLOAD_TOKEN_PREFIX}*")
             if p.is_file()
         ]
+
+    def upload_in_progress(self) -> bool:
+        """Check if a machine is still copying files into quarantine."""
+        return bool(self._find_upload_tokens(self.config.paths.quarantine_dir))
 
     def _is_bad_file(self, filepath: str) -> bool:
         """Check if file is marked as bad."""
@@ -187,13 +191,15 @@ class FileMonitor:
     
     def scan_for_new_files(self, skip_recent: bool = True) -> List[str]:
         """
-        Scan for new files since last scan.
+        Scan for files that haven't been handled yet.
+
+        Files stay new until mark_handled() is called for them, so a failed
+        import is tried again on the next scan. The Duplicates and Bad folders
+        are skipped.
 
         Upload token files are always respected here — if any
         ``.upload_token.<machine>`` file is present the scan is deferred and
-        an empty list is returned.  The token set is intentionally *not*
-        updated so that the next cycle will re-compare against the same
-        baseline and no files are silently missed during an upload window.
+        an empty list is returned.
 
         Args:
             skip_recent: If True, skip recently modified files (default for auto-scan).
@@ -214,92 +220,21 @@ class FileMonitor:
             skip_recent=skip_recent
         ))
 
-        # Find new files
-        new_files = current_files - self.last_scan_files
-        self.last_scan_files = current_files
+        set_aside = [Path(self.config.paths.quarantine_dir) / name for name in ('Duplicates', 'Bad')]
+        new_files = {
+            f for f in current_files - self.last_scan_files
+            if not any(folder in Path(f).parents for folder in set_aside)
+        }
+        # Forget files that have left quarantine, in case they are sent again
+        self.last_scan_files &= current_files
         self.last_scan_time = time.time()
 
         if new_files:
             logger.info(f"Found {len(new_files)} new files since last scan")
-            return list(new_files)
+            return sorted(new_files)
 
         return []
-    
-    async def start_periodic_monitoring(self, interval_minutes: Optional[int] = None):
-        """
-        Start periodic monitoring of quarantine directory.
-        
-        Args:
-            interval_minutes: Override interval from config/database
-        """
-        self.is_monitoring = True
-        
-        # Get interval from database or config
-        if interval_minutes is None:
-            if self.db_service:
-                interval_minutes = self.db_service.get_setting(
-                    'monitoring.interval_minutes', 
-                    30
-                )
-            else:
-                interval_minutes = 30
-        
-        interval_seconds = interval_minutes * 60
-        
-        logger.info(f"Starting periodic monitoring (every {interval_minutes} minutes)")
-        
-        # Perform initial scan to establish baseline.
-        # Honour upload tokens even here so that an upload already in progress
-        # at daemon start-up does not cause partial sets to be catalogued.
-        if self._find_upload_tokens(self.config.paths.quarantine_dir):
-            logger.info("Upload token present at monitoring start — baseline scan deferred.")
-            self.last_scan_files = set()
-        else:
-            self.last_scan_files = set(self.find_fits_files(
-                self.config.paths.quarantine_dir,
-                skip_recent=True  # Skip recent files on initial scan too
-            ))
-        self.last_scan_time = time.time()
-        logger.info(f"Initial scan found {len(self.last_scan_files)} existing files")
-        
-        while self.is_monitoring:
-            try:
-                # Wait for the interval
-                await asyncio.sleep(interval_seconds)
-                
-                if not self.is_monitoring:
-                    break
-                
-                # Reload interval from database in case it changed
-                if self.db_service:
-                    interval_minutes = self.db_service.get_setting(
-                        'monitoring.interval_minutes',
-                        interval_minutes
-                    )
-                    interval_seconds = interval_minutes * 60
-                
-                # Scan for new files (skip recent ones)
-                new_files = self.scan_for_new_files(skip_recent=True)
-                
-                if new_files and self.on_new_files:
-                    logger.info(f"Processing {len(new_files)} new files found during monitoring")
-                    self.on_new_files(new_files)
-                
-            except Exception as e:
-                logger.error(f"Error during periodic monitoring: {e}")
-                await asyncio.sleep(30)  # Wait before retrying
-    
-    def stop_monitoring(self):
-        """Stop periodic monitoring."""
-        self.is_monitoring = False
-        logger.info("Stopped periodic monitoring")
-    
-    def get_monitoring_stats(self) -> dict:
-        """Get monitoring statistics."""
-        return {
-            'is_monitoring': self.is_monitoring,
-            'last_scan_file_count': len(self.last_scan_files),
-            'last_scan_time': self.last_scan_time,
-            'quarantine_dir': self.config.paths.quarantine_dir,
-            'extensions': self.config.file_monitoring.extensions
-        }
+
+    def mark_handled(self, files: Iterable[str]) -> None:
+        """Stop reporting these files as new."""
+        self.last_scan_files.update(str(f) for f in files)

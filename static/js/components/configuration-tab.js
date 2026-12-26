@@ -413,7 +413,7 @@ const ConfigurationTab = {
                     await axios.post('/api/monitoring/start', {
                         enabled: true,
                         interval_minutes: this.config.file_monitoring.scan_interval_minutes || 5,
-                        ignore_files_newer_than_minutes: this.config.file_monitoring.ignore_newer_than_minutes || 2
+                        ignore_files_newer_than_minutes: this.config.file_monitoring.ignore_newer_than_minutes ?? 30
                     });
                     this.monitoringEnabled = true;
                 }
