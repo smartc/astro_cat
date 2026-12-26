@@ -12,7 +12,7 @@ import httpx
 from fastapi import APIRouter, Request, Response, HTTPException
 from fastapi.responses import StreamingResponse
 
-from web.login_gate import SESSION_COOKIE
+from web.login_gate import DEVICE_COOKIE, SESSION_COOKIE
 
 logger = logging.getLogger(__name__)
 
@@ -87,10 +87,10 @@ async def proxy_request(request: Request, service_name: str, path: str) -> Respo
                              'proxy-authenticate'):
             headers[key] = value
 
-    # The other services don't need the login token
+    # The other services don't need the login cookies
     if 'cookie' in headers:
         headers['cookie'] = '; '.join(
-            cookie for cookie in headers['cookie'].split('; ') if not cookie.startswith(f'{SESSION_COOKIE}=')
+            cookie for cookie in headers['cookie'].split('; ') if not cookie.startswith((f'{SESSION_COOKIE}=', f'{DEVICE_COOKIE}='))
         )
 
     # Add forwarding headers

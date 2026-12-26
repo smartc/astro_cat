@@ -6,17 +6,18 @@ more users can be added later.
 
 import hashlib
 import hmac
+import re
 import secrets
 import threading
 from base64 import b64decode, b64encode
 from datetime import datetime, timedelta
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from sqlalchemy import func
 from sqlalchemy.exc import OperationalError
 from zxcvbn import zxcvbn
 
-from models import LoginSession, Passkey, User
+from models import LoginDevice, LoginSession, Passkey, User
 
 # NIST's minimum for a password used on its own. Length helps more than required symbols.
 MIN_PASSWORD_LENGTH = 15
@@ -135,17 +136,30 @@ def check_login(session, username: str, password: str) -> Optional[User]:
     return user if user and password_ok else None
 
 
-def start_session(session, user: User, address: str, user_agent: str) -> str:
-    """Log a user in. Returns the token for their browser; only its hash is stored."""
+def _device_id_for(token_hash: str) -> str:
+    """Device ID for a session that has none yet. Always the same one, as requests can overlap."""
+    return hashlib.sha256(f"device:{token_hash}".encode()).hexdigest()
+
+
+def start_session(session, user: User, address: str, user_agent: str, device_id: Optional[str]) -> Tuple[str, str]:
+    """
+    Log a user in.
+
+    Returns:
+        The token for their browser, of which only the hash is stored, and the
+        browser's device ID. That only remembers its name, and doesn't log anyone in.
+    """
     now = datetime.utcnow()
     token = secrets.token_urlsafe(32)
+    if not device_id or not re.fullmatch(r"[0-9a-f]{64}", device_id):
+        device_id = secrets.token_hex(32)
     session.query(LoginSession).filter(LoginSession.expires_at < now).delete(synchronize_session=False)
     session.add(LoginSession(token_hash=_token_hash(token), user_id=user.id, renewed_at=now,
                              expires_at=now + SESSION_LIFETIME, last_used_at=now,
-                             address=address, user_agent=user_agent[:300]))
+                             address=address, user_agent=user_agent[:300], device_id=device_id))
     user.last_login_at = now
     session.commit()
-    return token
+    return token, device_id
 
 
 def use_session(session, token: str, address: str, user_agent: str) -> Optional[dict]:
@@ -153,8 +167,8 @@ def use_session(session, token: str, address: str, user_agent: str) -> Optional[
     Get the user a token belongs to.
 
     Returns:
-        Dict with id, username and renewed (True if the end date moved, so the
-        browser's cookie needs a new one too), or None if the token isn't valid
+        Dict with id, username, device_id and renewed (True if the end date moved,
+        so the browser's cookie needs a new one too), or None if the token isn't valid
     """
     now = datetime.utcnow()
     row = session.query(LoginSession, User).join(User, User.id == LoginSession.user_id).filter(
@@ -164,10 +178,12 @@ def use_session(session, token: str, address: str, user_agent: str) -> Optional[
     if not row:
         return None
     login, user = row
-    result = {"id": user.id, "username": user.username, "renewed": False}
+    device_id = login.device_id or _device_id_for(login.token_hash)
+    result = {"id": user.id, "username": user.username, "device_id": device_id, "renewed": False}
     if login.last_used_at is None or now - login.last_used_at > SESSION_TOUCH_INTERVAL:
         renew = now - login.renewed_at > SESSION_RENEW_INTERVAL
         login.last_used_at = now
+        login.device_id = device_id
         login.address = address
         login.user_agent = user_agent[:300]
         if renew:
@@ -188,15 +204,34 @@ def list_sessions(session, user_id: int, current_token: str) -> List[dict]:
     rows = session.query(LoginSession).filter(
         LoginSession.user_id == user_id, LoginSession.expires_at > datetime.utcnow()
     ).all()
+    names = dict(session.query(LoginDevice.id, LoginDevice.name).filter(LoginDevice.user_id == user_id).all())
     rows.sort(key=lambda row: (row.token_hash == current, row.last_used_at or row.renewed_at), reverse=True)
     return [{
         "id": row.token_hash,
         "current": row.token_hash == current,
+        "name": names.get(row.device_id),
         "created_at": row.created_at.isoformat() + "Z",
         "last_used_at": (row.last_used_at or row.renewed_at).isoformat() + "Z",
         "address": row.address,
         "user_agent": row.user_agent,
     } for row in rows]
+
+
+def rename_device(session, user_id: int, session_id: str, name: str) -> bool:
+    """Name the browser of a session. An empty name removes it. Returns False if there is no such session."""
+    login = session.query(LoginSession).filter(
+        LoginSession.user_id == user_id, LoginSession.token_hash == session_id
+    ).first()
+    if not login:
+        return False
+    login.device_id = login.device_id or _device_id_for(login.token_hash)
+    name = name.strip()[:100]
+    if name:
+        session.merge(LoginDevice(id=login.device_id, user_id=user_id, name=name))
+    else:
+        session.query(LoginDevice).filter_by(id=login.device_id, user_id=user_id).delete()
+    session.commit()
+    return True
 
 
 def end_sessions(session, user_id: int, session_id: Optional[str] = None, keep_token: Optional[str] = None) -> int:

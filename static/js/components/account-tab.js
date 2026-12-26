@@ -23,7 +23,9 @@ const AccountTab = {
             passkeyMessage: '',
             addingPasskey: false,
             sessions: [],
-            sessionMessage: ''
+            sessionMessage: '',
+            renamingId: null,
+            newName: ''
         };
     },
 
@@ -90,15 +92,27 @@ const AccountTab = {
                 <h2 class="text-xl font-semibold mb-2">Where you're logged in</h2>
                 <p class="text-sm text-gray-600 mb-3">If you don't recognize one, log it out and change your password.</p>
                 <ul class="space-y-2 mb-3 max-w-xl">
-                    <li v-for="session in sessions" :key="session.id" class="px-3 py-2 flex items-center bg-gray-50 border border-gray-300 rounded">
-                        <span v-html="icons.monitor" class="flex-shrink-0 text-blue-600 mr-3"></span>
-                        <div class="flex-1 min-w-0">
-                            <p class="text-sm font-semibold text-gray-800 break-words" :title="session.user_agent">{{ describeBrowser(session.user_agent) }}</p>
-                            <p class="text-xs text-gray-500 break-words">{{ session.address || 'Unknown address' }} · Logged in {{ formatDate(session.created_at) }}<template v-if="!session.current"> · Last used {{ formatTime(session.last_used_at) }}</template></p>
+                    <li v-for="session in sessions" :key="session.id" class="px-3 py-2 bg-gray-50 border border-gray-300 rounded">
+                        <form v-if="renamingId === session.id" @submit.prevent="renameSession(session)" class="flex flex-wrap items-center gap-3">
+                            <input v-model="newName" type="text" maxlength="100" aria-label="Name for this browser" @keydown.esc="renamingId = null"
+                                   :placeholder="describeBrowser(session.user_agent)" class="flex-1 min-w-0 px-3 py-1 text-sm border border-gray-300 rounded">
+                            <button type="submit" class="px-3 py-1 text-sm rounded bg-blue-600 text-white hover:bg-blue-700">Save</button>
+                            <button type="button" @click="renamingId = null" class="px-3 py-1 text-sm text-gray-700 bg-white border border-gray-300 rounded hover:bg-gray-50">Cancel</button>
+                        </form>
+                        <div v-else class="flex flex-wrap items-center justify-end gap-2">
+                            <!-- The buttons go below the text if there is less room than this -->
+                            <div class="flex items-center min-w-0" style="flex: 1 1 15rem">
+                                <span v-html="icons.monitor" class="flex-shrink-0 text-blue-600 mr-3"></span>
+                                <div class="flex-1 min-w-0">
+                                    <p class="text-sm font-semibold text-gray-800 break-words" :title="session.user_agent">{{ session.name || describeBrowser(session.user_agent) }}<span v-if="session.current" class="ml-2 font-normal text-green-700">This browser</span></p>
+                                    <p class="text-xs text-gray-500 break-words"><template v-if="session.name">{{ describeBrowser(session.user_agent) }} · </template>{{ session.address || 'Unknown address' }} · Logged in {{ formatDate(session.created_at) }}<template v-if="!session.current"> · Last used {{ formatTime(session.last_used_at) }}</template></p>
+                                </div>
+                            </div>
+                            <button type="button" @click="startRenaming(session)" :aria-label="'Rename ' + (session.name || describeBrowser(session.user_agent))"
+                                    class="px-3 py-1 text-sm text-gray-700 bg-white border border-gray-300 rounded hover:bg-gray-50">Rename</button>
+                            <button v-if="!session.current" type="button" @click="logOutSession(session)" :aria-label="'Log out ' + (session.name || describeBrowser(session.user_agent))"
+                                    class="px-3 py-1 text-sm text-red-600 bg-white border border-gray-300 rounded hover:bg-red-50">Log out</button>
                         </div>
-                        <span v-if="session.current" class="flex-shrink-0 ml-3 text-sm text-green-700">This browser</span>
-                        <button v-else type="button" @click="logOutSession(session)" :aria-label="'Log out ' + describeBrowser(session.user_agent)"
-                                class="flex-shrink-0 ml-3 px-3 py-1 text-sm text-red-600 bg-white border border-gray-300 rounded hover:bg-red-50">Log out</button>
                     </li>
                 </ul>
                 <button v-if="sessions.length > 1" type="button" @click="logOutOthers" class="px-3 py-1 text-sm text-red-600 bg-white border border-gray-300 rounded hover:bg-red-50">Log out everywhere else</button>
@@ -147,22 +161,33 @@ const AccountTab = {
             this.sessions = (await axios.get('/api/auth/sessions')).data;
         },
 
-        async endSessions(request) {
+        async updateSessions(request) {
             this.sessionMessage = '';
             try {
                 await request;
             } catch (error) {
-                this.sessionMessage = error.response?.data?.detail || 'Failed to log out';
+                this.sessionMessage = error.response?.data?.detail || 'Something went wrong. Please try again.';
             }
             await this.loadSessions();
         },
 
+        startRenaming(session) {
+            this.renamingId = session.id;
+            this.newName = session.name || '';
+            this.$nextTick(() => document.querySelector('[aria-label="Name for this browser"]').focus());
+        },
+
+        renameSession(session) {
+            this.renamingId = null;
+            return this.updateSessions(axios.put(`/api/auth/sessions/${session.id}/name`, { name: this.newName }));
+        },
+
         logOutSession(session) {
-            return this.endSessions(axios.delete(`/api/auth/sessions/${session.id}`));
+            return this.updateSessions(axios.delete(`/api/auth/sessions/${session.id}`));
         },
 
         logOutOthers() {
-            return this.endSessions(axios.post('/api/auth/sessions/log-out-others'));
+            return this.updateSessions(axios.post('/api/auth/sessions/log-out-others'));
         },
 
         // Such as "Firefox on Windows". The order matters: Edge also says it is Chrome, for example.

@@ -16,6 +16,9 @@ import auth
 logger = logging.getLogger(__name__)
 
 SESSION_COOKIE = "astrocat_session"
+# Recognizes a browser when it logs in again, to keep its name. Doesn't log anyone in.
+DEVICE_COOKIE = "astrocat_device"
+DEVICE_COOKIE_SECONDS = 400 * 24 * 60 * 60  # The most browsers allow
 
 # Open without a login
 PUBLIC_PATHS = {
@@ -36,8 +39,17 @@ def forget_logins() -> None:
 
 def get_token(headers) -> Optional[str]:
     """Get the login token from a request's cookies."""
+    return _get_cookie(headers, SESSION_COOKIE)
+
+
+def get_device_id(headers) -> Optional[str]:
+    """Get the browser's device ID from a request's cookies."""
+    return _get_cookie(headers, DEVICE_COOKIE)
+
+
+def _get_cookie(headers, name: str) -> Optional[str]:
     try:
-        cookie = SimpleCookie(headers.get("cookie", "")).get(SESSION_COOKIE)
+        cookie = SimpleCookie(headers.get("cookie", "")).get(name)
     except CookieError:
         return None
     return cookie.value if cookie else None
@@ -47,6 +59,14 @@ def set_session_cookie(response, token: str, secure: bool) -> None:
     """Store a login token in the browser."""
     response.set_cookie(
         SESSION_COOKIE, token, max_age=int(auth.SESSION_LIFETIME.total_seconds()),
+        httponly=True, samesite="lax", secure=secure, path="/",
+    )
+
+
+def set_device_cookie(response, device_id: str, secure: bool) -> None:
+    """Store a device ID in the browser."""
+    response.set_cookie(
+        DEVICE_COOKIE, device_id, max_age=DEVICE_COOKIE_SECONDS,
         httponly=True, samesite="lax", secure=secure, path="/",
     )
 
@@ -109,14 +129,19 @@ class LoginGate:
         if not user and path not in PUBLIC_PATHS and not path.startswith(PUBLIC_PREFIXES):
             return await self._refuse(scope, headers)(scope, receive, send)
 
-        if not (user and user["renewed"]):
+        new_device_id = user and user["device_id"] != get_device_id(headers)
+        if not user or path == "/api/auth/logout" or not (user["renewed"] or new_device_id):
             return await self.app(scope, receive, send)
 
         async def send_with_cookie(message):
             if message["type"] == "http.response.start":
                 renewed = Response()
-                set_session_cookie(renewed, token, scope["scheme"] == "https")
-                MutableHeaders(scope=message).append("set-cookie", renewed.headers["set-cookie"])
+                secure = scope["scheme"] == "https"
+                if user["renewed"]:
+                    set_session_cookie(renewed, token, secure)
+                set_device_cookie(renewed, user["device_id"], secure)
+                for value in renewed.headers.getlist("set-cookie"):
+                    MutableHeaders(scope=message).append("set-cookie", value)
             await send(message)
 
         await self.app(scope, receive, send_with_cookie)

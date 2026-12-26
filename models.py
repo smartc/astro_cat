@@ -499,6 +499,16 @@ class LoginSession(Base):
     last_used_at = Column(DateTime)
     address = Column(String(45))  # IP address it was last used from
     user_agent = Column(String(300))
+    device_id = Column(String(64))  # Stays the same when this browser logs in again
+
+
+class LoginDevice(Base):
+    """The name a user gave to a browser they log in with."""
+    __tablename__ = 'login_devices'
+
+    id = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    name = Column(String(100), nullable=False)
 
 
 class Passkey(Base):

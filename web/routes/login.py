@@ -11,7 +11,14 @@ from pydantic import BaseModel
 
 import auth
 from models import Passkey, User
-from web.login_gate import SESSION_COOKIE, forget_logins, get_token, set_session_cookie
+from web.login_gate import (
+    SESSION_COOKIE,
+    forget_logins,
+    get_device_id,
+    get_token,
+    set_device_cookie,
+    set_session_cookie,
+)
 from web.routes.dashboard import render_page
 
 logger = logging.getLogger(__name__)
@@ -33,6 +40,10 @@ class Credentials(BaseModel):
 class PasswordChange(BaseModel):
     current_password: str
     new_password: str
+
+
+class SessionName(BaseModel):
+    name: str
 
 
 def get_session():
@@ -61,9 +72,12 @@ def add_failure(address: str, what: str) -> None:
 
 
 def logged_in(request: Request, session, user: User) -> JSONResponse:
-    token = auth.start_session(session, user, get_address(request), request.headers.get("user-agent", ""))
+    token, device_id = auth.start_session(
+        session, user, get_address(request), request.headers.get("user-agent", ""), get_device_id(request.headers)
+    )
     response = JSONResponse({"username": user.username})
     set_session_cookie(response, token, request.url.scheme == "https")
+    set_device_cookie(response, device_id, request.url.scheme == "https")
     return response
 
 
@@ -157,6 +171,20 @@ def log_out_others(request: Request):
         session.close()
         forget_logins()
     return {"logged_out": count}
+
+
+@router.put("/api/auth/sessions/{session_id}/name")
+def rename_session(session_id: str, new_name: SessionName, request: Request):
+    """Name the browser of a session. It keeps the name when it logs in again."""
+    session = get_session()
+    try:
+        found = auth.rename_device(session, request.state.user["id"], session_id, new_name.name)
+    finally:
+        session.close()
+        forget_logins()
+    if not found:
+        raise HTTPException(404, "That browser is logged out")
+    return {"message": "Renamed"}
 
 
 @router.delete("/api/auth/sessions/{session_id}")
