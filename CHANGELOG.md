@@ -7,6 +7,7 @@
 - **Restore backups from S3**, on the S3 page or with `python -m s3_backup.cli restore`. Find a backup, see the cost and request it from Deep Archive, have it downloaded when it is ready, browse its files, and put missing files back in the library without overwriting anything. Your AWS user needs the `s3:RestoreObject` permission.
 - **Stop button for S3 backups.** What is already uploaded is kept, the upload in progress is discarded, and the next backup picks up the rest.
 - **Validate Backups** on the S3 page compares S3, your local files and the database. It finds missing backups, files in S3 without a record, notes and raw sessions that changed since they were backed up, missing FITS files, and an outdated or damaged database backup. Changed raw sessions can be backed up again or ignored from the results. Tick **Save log** to keep a copy of the results in `Validation_Logs`, next to the image library.
+- **Backup Health** on the S3 page replaces the Temporary Storage card. It checks the S3 connection, the storage rules in S3, whether raw, intermediate and final files are backed up, temporary space and leftover files, compression, and the result of the last validation.
 - **Database backup status** on the S3 page, showing when the database was last backed up and whether sessions have been uploaded since.
 - **Processed files are checked for changes** at the start of each processed file backup, or with **Validate Backups** on the S3 page. Moved and renamed files keep their backup, and entries for deleted files are removed. Files deleted locally stay in S3 and are listed on the page, where you can delete them one by one.
 - Old database backups are deleted after each new one, keeping the newest 10 and anything less than 30 days old. Set both limits under **Backup retention settings** on the database card of the S3 page.
@@ -18,6 +19,7 @@
 
 ### Fixed
 
+- **# Not in S3** on the S3 page counted sessions, and left out sessions with any processed file in S3. It now counts files.
 - The S3 page stayed unavailable if AWS could not be reached when astro_cat started, for example right after a reboot. It now starts again by itself.
 - The cost of processed files on the S3 page was several times too high, because it used the price of Standard storage.
 - `estimate-costs` failed unless you gave it a size.

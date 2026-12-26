@@ -35,6 +35,8 @@ LOG_NAME = re.compile(r"validation_\d{8}_\d{6}\.txt")
 
 # S3BackupConfig entry with the state of each ignored session when it was ignored
 IGNORED_KEY = "validation_ignored_sessions"
+# S3BackupConfig entry with when the last validation ran and what it found
+LAST_KEY = "validation_last_result"
 
 # What to compare between a database backup and the live database
 DATABASE_CONTENTS = {
@@ -64,6 +66,33 @@ def set_ignored(session, states: Dict[str, str], ignored: bool):
         key=IGNORED_KEY, value=json.dumps(current), description="Changed sessions ignored by backup validation"
     ))
     session.commit()
+
+
+def save_result(session, report: dict):
+    """Remember what a validation found, for the health checks after a restart."""
+    session.merge(S3BackupConfig(key=LAST_KEY, value=json.dumps({
+        "validated_at": report["validated_at"],
+        "problems": sum(len(check["problems"]) + bool(check["error"]) for check in report["checks"]),
+        "sessions": {s["session_id"]: s["state"] for check in report["checks"] for s in check["sessions"]},
+    }), description="Result of the last backup validation"))
+    session.commit()
+
+
+def last_validation_result(session) -> Optional[dict]:
+    """When the last validation ran, and how much of what it found is left to review."""
+    entry = session.get(S3BackupConfig, LAST_KEY)
+    if not entry:
+        return None
+    last = json.loads(entry.value)
+    at = datetime.fromisoformat(last["validated_at"])
+    done, ignored = backed_up_since(session, at), ignored_sessions(session)
+    left = [i for i, state in last["sessions"].items() if i not in done and ignored.get(i) != state]
+    return {"at": at, "to_review": last["problems"] + len(left)}
+
+
+def backed_up_since(session, since: datetime) -> set:
+    """IDs of the raw sessions backed up after a validation."""
+    return {i for i, in session.query(S3BackupArchive.session_id).filter(S3BackupArchive.uploaded_at > since)}
 
 
 class BackupValidator:

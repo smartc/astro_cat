@@ -121,7 +121,7 @@
                                    type="text"
                                    placeholder="backup-bucket-name (optional)"
                                    class="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500">
-                            <p class="text-xs text-gray-500 mt-1">Optional secondary bucket for redundancy</p>
+                            <p class="text-xs text-gray-500 mt-1">Not used yet. Planned for a second copy of your backups</p>
                         </div>
 
                         <!-- Validation Status -->
@@ -500,32 +500,21 @@
                 </template>
             </div>
 
-            <!-- Temp Directory Info -->
-            <div class="bg-white rounded-lg shadow-md p-6">
-                <h2 class="text-xl font-bold text-gray-800 mb-4">Temporary Storage</h2>
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                    <div>
-                        <p class="text-sm text-gray-600">Path</p>
-                        <p class="font-mono text-sm">{{ tempInfo.path }}</p>
-                    </div>
-                    <div>
-                        <p class="text-sm text-gray-600">Usage</p>
-                        <p class="text-sm">{{ formatBytes(tempInfo.total - tempInfo.free) }} / {{ formatBytes(tempInfo.total) }} ({{ tempInfo.usage_percent.toFixed(1) }}%)</p>
-                    </div>
-                </div>
-                
-                <div v-if="!tempInfo.has_space" class="bg-red-50 border border-red-200 rounded p-4 mb-4">
-                    <p class="text-red-800 font-medium">⚠️ Insufficient space for largest session</p>
-                    <p class="text-red-700 text-sm">Need {{ formatBytes(tempInfo.required_with_buffer) }}, have {{ formatBytes(tempInfo.free) }}</p>
-                </div>
-                <div v-else-if="tempInfo.largest_session_id" class="bg-green-50 border border-green-200 rounded p-4 mb-4">
-                    <p class="text-green-800 font-medium">✓ Sufficient space for largest session</p>
-                </div>
-                
-                <div v-if="tempInfo.orphaned_archives > 0" class="bg-yellow-50 border border-yellow-200 rounded p-4 flex justify-between items-center">
-                    <p class="text-yellow-800">{{ tempInfo.orphaned_archives }} orphaned archive(s): {{ formatBytes(tempInfo.orphaned_size) }}</p>
-                    <button class="px-4 py-2 rounded font-medium transition bg-gray-600 hover:bg-gray-700 text-white text-sm" @click="cleanupOrphans">Clean Up</button>
-                </div>
+            <!-- Health checks -->
+            <div class="bg-white rounded-lg shadow-md p-6" data-health>
+                <h2 class="text-xl font-bold text-gray-800 mb-3">Backup Health</h2>
+                <p v-if="!health.length" class="text-sm text-gray-500">{{ healthError || 'Checking…' }}</p>
+                <ul v-else class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2 text-sm">
+                    <li v-for="check in health" :key="check.name" class="flex gap-2">
+                        <span :class="check.ok ? 'text-green-600' : check.ok === false ? 'text-yellow-600' : 'text-gray-400'" class="font-bold">{{ check.ok ? '✓' : check.ok === false ? '⚠' : '–' }}</span>
+                        <span class="min-w-0">
+                            <span class="text-gray-900">{{ check.text }}</span>
+                            <button v-if="check.action && !hasAnyBackupRunning" class="ml-2 text-blue-600 hover:underline" @click="runHealthAction(check)">{{ healthActions[check.action] }}</button>
+                            <button v-if="check.warning !== undefined" class="ml-2 text-gray-500 hover:underline" @click="setWarnIntermediate(!check.warning)">{{ check.warning ? "Don't warn" : 'Warn me' }}</button>
+                            <span v-if="check.detail" class="block text-xs text-gray-500 break-words">{{ check.detail }}</span>
+                        </span>
+                    </li>
+                </ul>
             </div>
         </div>
     </div>
@@ -579,11 +568,9 @@
                                 processing_sessions_total: 0, processing_sessions_backed_up: 0,
                                 processing_files_backed_up: 0
                             },
-                            tempInfo: {
-                                path: '', total: 0, free: 0, usage_percent: 0,
-                                largest_session_id: null, largest_session_size: 0,
-                                required_with_buffer: 0, has_space: true, orphaned_archives: 0, orphaned_size: 0
-                            },
+                            health: [],
+                            healthError: null,
+                            healthActions: { clean_up: 'Clean up', validate: 'Validate now', backup: 'Back up' },
                             storageCategories: [],
                             pricing: null,
                             pricingError: null,
@@ -746,9 +733,28 @@
                             const res = await axios.get(`${this.apiBase}/api/status`);
                             this.status = res.data;
                         },
-                        async loadTempInfo() {
-                            const res = await axios.get(`${this.apiBase}/api/temp-info`);
-                            this.tempInfo = res.data;
+                        runHealthAction(check) {
+                            if (check.action === 'clean_up') this.cleanupOrphans();
+                            else if (check.action === 'validate') this.validateBackups();
+                            else this.startBackup(check.category);
+                        },
+                        async setWarnIntermediate(warn) {
+                            try {
+                                await axios.post(`${this.apiBase}/api/health/warn-intermediate`, { warn });
+                            } catch (error) {
+                                alert(`Could not save: ${error.response?.data?.detail || error.message}`);
+                            }
+                            await this.loadHealth();
+                        },
+                        async loadHealth() {
+                            try {
+                                const res = await axios.get(`${this.apiBase}/api/health`);
+                                this.health = res.data.checks;
+                                this.healthError = null;
+                            } catch (error) {
+                                this.health = [];
+                                this.healthError = `Could not run the checks: ${error.response?.data?.detail || error.message}`;
+                            }
                         },
                         async loadStorageCategories(forceRefresh = false) {
                             const url = forceRefresh ? `${this.apiBase}/api/storage-categories?force_refresh=true` : `${this.apiBase}/api/storage-categories`;
@@ -1029,6 +1035,7 @@
                                 alert(`Could not save: ${error.response?.data?.detail || error.message}`);
                             }
                             await this.loadValidation();
+                            this.loadHealth();
                         },
                         async validateBackups() {
                             const category = 'Backup Validation';
@@ -1086,9 +1093,9 @@
                             return text;
                         },
                         async refreshData(forceStorageRefresh = false) {
+                            this.loadHealth();  // Not waited for, because S3 may not answer
                             await Promise.all([
                                 this.loadStatus(), 
-                                this.loadTempInfo(), 
                                 this.loadDatabaseBackup(),
                                 this.loadOnlyInS3(),
                                 this.loadValidation(),
@@ -1373,7 +1380,7 @@
                             }
                             try {
                                 await axios.post(`${this.apiBase}/api/cleanup-orphans`);
-                                await this.loadTempInfo();
+                                await this.loadHealth();
                             } catch (error) {
                                 alert(`Could not clean up: ${error.response?.data?.detail || error.message}`);
                             }
