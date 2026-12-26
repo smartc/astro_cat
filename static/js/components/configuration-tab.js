@@ -22,6 +22,7 @@ const ConfigurationTab = {
             statusPolling: null,
             // Login
             username: '',
+            minPasswordLength: null,
             password: { current: '', new: '', repeat: '' },
             passwordFields: [
                 { name: 'current', label: 'Current password' },
@@ -338,7 +339,7 @@ const ConfigurationTab = {
             <!-- Login Section -->
             <form class="bg-white rounded-lg shadow p-6" @submit.prevent="changePassword">
                 <h2 class="text-2xl font-bold mb-2">Login</h2>
-                <p class="text-sm text-gray-600 mb-4">Logged in as <strong>{{ username }}</strong>. Changing your password logs you out everywhere else.</p>
+                <p class="text-sm text-gray-600 mb-4">Logged in as <strong>{{ username }}</strong>. A new password needs at least {{ minPasswordLength }} characters, and logs you out everywhere else.</p>
                 <input type="text" :value="username" autocomplete="username" hidden>
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div v-for="field in passwordFields" :key="field.name">
@@ -400,6 +401,7 @@ const ConfigurationTab = {
         async loadUsername() {
             const response = await axios.get('/api/auth/status');
             this.username = response.data.username;
+            this.minPasswordLength = response.data.min_password_length;
         },
 
         async loadPasskeys() {

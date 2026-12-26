@@ -13,11 +13,16 @@ from datetime import datetime, timedelta
 from typing import List, Optional
 
 from sqlalchemy import func
+from zxcvbn import zxcvbn
 
 from models import LoginSession, Passkey, User
 
-MIN_PASSWORD_LENGTH = 8
+# NIST's minimum for a password used on its own. Length helps more than required symbols.
+MIN_PASSWORD_LENGTH = 15
 MAX_PASSWORD_LENGTH = 1024
+# zxcvbn scores passwords from 0 (guessed at once) to 4
+MIN_PASSWORD_SCORE = 3
+ZXCVBN_MAX_LENGTH = 72
 
 # A login lasts this long after its last use
 SESSION_LIFETIME = timedelta(days=30)
@@ -63,11 +68,17 @@ _UNKNOWN_USER_HASH = "$".join(["scrypt", str(SCRYPT_N), str(SCRYPT_R), str(SCRYP
                                b64encode(bytes(16)).decode(), b64encode(bytes(32)).decode()])
 
 
-def _check_password_rules(password: str) -> None:
+def check_password_rules(password: str, username: str) -> None:
+    """Raise AuthError if a new password is too short, too long or easy to guess."""
     if len(password) < MIN_PASSWORD_LENGTH:
         raise AuthError(f"Use a password of at least {MIN_PASSWORD_LENGTH} characters")
     if len(password) > MAX_PASSWORD_LENGTH:
         raise AuthError(f"Use a password of at most {MAX_PASSWORD_LENGTH} characters")
+    result = zxcvbn(password[:ZXCVBN_MAX_LENGTH], user_inputs=[username, "astrocat"])
+    if result["score"] < MIN_PASSWORD_SCORE:
+        reason = result["feedback"]["warning"].rstrip(".")
+        raise AuthError("This password is too easy to guess" + (f": {reason[0].lower()}{reason[1:]}" if reason else "")
+                        + ". Try a few unrelated words, or one made by a password manager.")
 
 
 def _token_hash(token: str) -> str:
@@ -84,7 +95,7 @@ def create_user(session, username: str, password: str) -> User:
     username = username.strip()
     if not username or len(username) > 50:
         raise AuthError("Enter a username of up to 50 characters")
-    _check_password_rules(password)
+    check_password_rules(password, username)
     if find_user(session, username):
         raise AuthError(f"There is already a user called {username}")
     user = User(username=username, password_hash=hash_password(password))
@@ -95,7 +106,7 @@ def create_user(session, username: str, password: str) -> User:
 
 def set_password(session, user: User, password: str, keep_token: Optional[str] = None) -> None:
     """Change a user's password and log them out everywhere, except for the session of keep_token."""
-    _check_password_rules(password)
+    check_password_rules(password, user.username)
     user.password_hash = hash_password(password)
     sessions = session.query(LoginSession).filter(LoginSession.user_id == user.id)
     if keep_token:

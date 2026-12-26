@@ -78,17 +78,17 @@ Files are matched to your gear using three JSON files. Edit them directly or use
 
 ### Login
 
-The first time you open the web interface, it asks you to create a username and password. Do this right after installing, because anyone who can reach the page can do it until then. A login lasts 30 days after its last use. Change your password on the **Configuration** page.
+The first time you open the web interface, it asks you to create a username and a password of at least 15 characters. Passwords that are easy to guess are refused. Do this right after installing, because anyone who can reach the page can do it until then. A login lasts 30 days after its last use. Change your password on the **Configuration** page.
 
-You can also log in with a **passkey** (fingerprint, face, PIN or security key). Add one on the Configuration page. Browsers only allow passkeys over HTTPS or on `localhost`, and each one only works on the address it was added on.
+You can also log in with a **passkey** (fingerprint, face, PIN or security key). AstroCat offers to add one when you create your login, and you can add more on the Configuration page. Browsers only allow passkeys over HTTPS or on `localhost`, and each one only works on the address it was added on.
 
 If you forget your password, set a new one on the computer that runs AstroCat:
 
 ```bash
-python main.py user set-password
+python main.py user reset-password
 ```
 
-A new password doesn't remove your passkeys. If a device is lost, or someone else may have your passkeys, remove them too:
+It also asks whether to remove your passkeys. Say yes if someone else may have them. To manage passkeys without changing the password:
 
 ```bash
 python main.py user list-passkeys
@@ -96,7 +96,7 @@ python main.py user remove-passkeys --name "My phone"  # just this one
 python main.py user remove-passkeys                    # all of them
 ```
 
-Setting a password or removing passkeys this way logs you out everywhere, within 30 seconds.
+Resetting the password or removing passkeys this way logs you out everywhere, within 30 seconds.
 
 The login protects the web interface on port 8000, including the database browser, WebDAV and S3 pages inside it. It does **not** protect ports 8081 to 8083, so leave `ASTROCAT_BIND_HOST` at `127.0.0.1`. Use HTTPS if you open AstroCat from other computers, so your password isn't sent as plain text. `docs/apache-reverse-proxy.conf` is an example.
 

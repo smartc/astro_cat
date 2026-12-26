@@ -91,3 +91,4 @@ WsgiDAV==4.3.5
 xisf==0.9.5
 zipp==3.23.0
 zstandard==0.25.0
+zxcvbn==4.5.0

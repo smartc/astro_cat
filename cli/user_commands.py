@@ -53,16 +53,17 @@ def register_commands(cli):
     def user_group():
         """Manage the login for the web interface."""
 
-    @user_group.command('set-password')
+    @user_group.command('reset-password')
     @click.argument('username', required=False)
     @click.pass_context
-    def set_password(ctx, username):
+    def reset_password(ctx, username):
         """Set a new password, for example if you forgot it.
 
-        Creates the user if there isn't one yet. Logs the user out everywhere.
+        Asks whether to remove the user's passkeys too. Logs the user out
+        everywhere. Creates the user if there isn't one yet.
 
         Examples:
-            python -m main user set-password
+            python -m main user reset-password
         """
         with _database(ctx) as session:
             user = None
@@ -73,9 +74,20 @@ def register_commands(cli):
 
             password = click.prompt(f"New password for {user.username if user else username}",
                                     hide_input=True, confirmation_prompt=True)
+            auth.check_password_rules(password, user.username if user else username)
             if user:
+                passkeys = _get_passkeys(session, user)
+                remove = False
+                if passkeys:
+                    click.echo("These passkeys can still log in:")
+                    for passkey in passkeys:
+                        click.echo(f"  {_describe(passkey)}")
+                    remove = click.confirm("Remove them too?")
                 auth.set_password(session, user, password)
                 click.echo(f"✓ Password changed for {user.username}")
+                if remove:
+                    auth.remove_passkeys(session, user, passkeys)
+                    click.echo(f"✓ Removed {len(passkeys)} passkey{'' if len(passkeys) == 1 else 's'}")
             else:
                 user = auth.create_user(session, username, password)
                 click.echo(f"✓ Created user {user.username}")
