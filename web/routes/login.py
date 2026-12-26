@@ -61,8 +61,9 @@ def add_failure(address: str, what: str) -> None:
 
 
 def logged_in(request: Request, session, user: User) -> JSONResponse:
+    token = auth.start_session(session, user, get_address(request), request.headers.get("user-agent", ""))
     response = JSONResponse({"username": user.username})
-    set_session_cookie(response, auth.start_session(session, user), request.url.scheme == "https")
+    set_session_cookie(response, token, request.url.scheme == "https")
     return response
 
 
@@ -134,6 +135,42 @@ def log_out(request: Request):
     response = JSONResponse({"message": "Logged out"})
     response.delete_cookie(SESSION_COOKIE, path="/")
     return response
+
+
+@router.get("/api/auth/sessions")
+def list_sessions(request: Request):
+    """List the browsers you are logged in on."""
+    session = get_session()
+    try:
+        return auth.list_sessions(session, request.state.user["id"], get_token(request.headers))
+    finally:
+        session.close()
+
+
+@router.post("/api/auth/sessions/log-out-others")
+def log_out_others(request: Request):
+    """Log out everywhere except in this browser."""
+    session = get_session()
+    try:
+        count = auth.end_sessions(session, request.state.user["id"], keep_token=get_token(request.headers))
+    finally:
+        session.close()
+        forget_logins()
+    return {"logged_out": count}
+
+
+@router.delete("/api/auth/sessions/{session_id}")
+def log_out_session(session_id: str, request: Request):
+    """Log out one browser."""
+    session = get_session()
+    try:
+        count = auth.end_sessions(session, request.state.user["id"], session_id=session_id)
+    finally:
+        session.close()
+        forget_logins()
+    if not count:
+        raise HTTPException(404, "That browser is already logged out")
+    return {"logged_out": count}
 
 
 @router.post("/api/auth/password")

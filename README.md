@@ -78,7 +78,7 @@ Files are matched to your gear using three JSON files. Edit them directly or use
 
 ### Login
 
-The first time you open the web interface, it asks you to create a username and a password of at least 15 characters. Passwords that are easy to guess are refused. Do this right after installing, because anyone who can reach the page can do it until then. A login lasts 30 days after its last use. To change your password or log out, use the user icon at the top of the page.
+The first time you open the web interface, it asks you to create a username and a password of at least 15 characters. Passwords that are easy to guess are refused. Do this right after installing, because anyone who can reach the page can do it until then. A login lasts 30 days after its last use, and at most 60 days. To change your password or log out, use the user icon at the top of the page. The Account page also shows where you are logged in, and can log out other browsers.
 
 You can also log in with a **passkey** (fingerprint, face, PIN or security key). AstroCat offers to add one when you create your login, and you can add more there. Browsers only allow passkeys over HTTPS or on `localhost`, and each one only works on the address it was added on.
 

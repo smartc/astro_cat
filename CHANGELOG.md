@@ -10,7 +10,7 @@
 
 ### Added
 
-- **Login.** The web interface now needs a username and password, including the database browser, WebDAV and S3 pages. The user icon at the top of each page has your account settings and "Log out". If you forget it, run `python main.py user reset-password`.
+- **Login.** The web interface now needs a username and password, including the database browser, WebDAV and S3 pages. The user icon at the top of each page has your account settings and "Log out". The Account page lists the browsers you are logged in on, and can log them out. A login lasts 30 days after its last use, and at most 60 days. If you forget it, run `python main.py user reset-password`.
 - **Passkeys.** Log in with your fingerprint, face, PIN or security key. AstroCat offers to add one when you create your login. Add and remove passkeys later on the Account page, or with `python main.py user list-passkeys` and `remove-passkeys`. They need HTTPS.
 
 ### Security

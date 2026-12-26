@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from typing import List, Optional
 
 from sqlalchemy import func
+from sqlalchemy.exc import OperationalError
 from zxcvbn import zxcvbn
 
 from models import LoginSession, Passkey, User
@@ -26,8 +27,12 @@ ZXCVBN_MAX_LENGTH = 72
 
 # A login lasts this long after its last use
 SESSION_LIFETIME = timedelta(days=30)
+# but never longer than this after logging in
+SESSION_MAX_AGE = timedelta(days=60)
 # How often using a session moves its end date
 SESSION_RENEW_INTERVAL = timedelta(days=1)
+# How often using a session updates when and where it was last used
+SESSION_TOUCH_INTERVAL = timedelta(minutes=5)
 
 # scrypt settings. Each hash stores the ones it was made with, so they can change.
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 15, 8, 3
@@ -130,19 +135,20 @@ def check_login(session, username: str, password: str) -> Optional[User]:
     return user if user and password_ok else None
 
 
-def start_session(session, user: User) -> str:
+def start_session(session, user: User, address: str, user_agent: str) -> str:
     """Log a user in. Returns the token for their browser; only its hash is stored."""
     now = datetime.utcnow()
     token = secrets.token_urlsafe(32)
     session.query(LoginSession).filter(LoginSession.expires_at < now).delete(synchronize_session=False)
     session.add(LoginSession(token_hash=_token_hash(token), user_id=user.id, renewed_at=now,
-                             expires_at=now + SESSION_LIFETIME))
+                             expires_at=now + SESSION_LIFETIME, last_used_at=now,
+                             address=address, user_agent=user_agent[:300]))
     user.last_login_at = now
     session.commit()
     return token
 
 
-def use_session(session, token: str) -> Optional[dict]:
+def use_session(session, token: str, address: str, user_agent: str) -> Optional[dict]:
     """
     Get the user a token belongs to.
 
@@ -152,18 +158,57 @@ def use_session(session, token: str) -> Optional[dict]:
     """
     now = datetime.utcnow()
     row = session.query(LoginSession, User).join(User, User.id == LoginSession.user_id).filter(
-        LoginSession.token_hash == _token_hash(token), LoginSession.expires_at > now
+        LoginSession.token_hash == _token_hash(token), LoginSession.expires_at > now,
+        LoginSession.created_at > now - SESSION_MAX_AGE
     ).first()
     if not row:
         return None
     login, user = row
     result = {"id": user.id, "username": user.username, "renewed": False}
-    if now - login.renewed_at > SESSION_RENEW_INTERVAL:
-        login.renewed_at = now
-        login.expires_at = now + SESSION_LIFETIME
-        session.commit()
-        result["renewed"] = True
+    if login.last_used_at is None or now - login.last_used_at > SESSION_TOUCH_INTERVAL:
+        renew = now - login.renewed_at > SESSION_RENEW_INTERVAL
+        login.last_used_at = now
+        login.address = address
+        login.user_agent = user_agent[:300]
+        if renew:
+            login.renewed_at = now
+            login.expires_at = min(now + SESSION_LIFETIME, login.created_at + SESSION_MAX_AGE)
+        try:
+            session.commit()
+            result["renewed"] = renew
+        except OperationalError:
+            # The database is busy. The login is still valid, so update it next time.
+            session.rollback()
     return result
+
+
+def list_sessions(session, user_id: int, current_token: str) -> List[dict]:
+    """List where a user is logged in, the current session first and then the last used."""
+    current = _token_hash(current_token)
+    rows = session.query(LoginSession).filter(
+        LoginSession.user_id == user_id, LoginSession.expires_at > datetime.utcnow()
+    ).all()
+    rows.sort(key=lambda row: (row.token_hash == current, row.last_used_at or row.renewed_at), reverse=True)
+    return [{
+        "id": row.token_hash,
+        "current": row.token_hash == current,
+        "created_at": row.created_at.isoformat() + "Z",
+        "last_used_at": (row.last_used_at or row.renewed_at).isoformat() + "Z",
+        "address": row.address,
+        "user_agent": row.user_agent,
+    } for row in rows]
+
+
+def end_sessions(session, user_id: int, session_id: Optional[str] = None, keep_token: Optional[str] = None) -> int:
+    """Log a user out of one session, or of all except that of keep_token. Returns how many ended."""
+    rows = session.query(LoginSession).filter(LoginSession.user_id == user_id)
+    if session_id:
+        rows = rows.filter(LoginSession.token_hash == session_id)
+    if keep_token:
+        rows = rows.filter(LoginSession.token_hash != _token_hash(keep_token))
+    count = rows.delete(synchronize_session=False)
+    session.commit()
+    return count
 
 
 def end_session(session, token: str) -> None:

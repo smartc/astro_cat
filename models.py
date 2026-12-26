@@ -496,6 +496,9 @@ class LoginSession(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     renewed_at = Column(DateTime, nullable=False)
     expires_at = Column(DateTime, nullable=False)
+    last_used_at = Column(DateTime)
+    address = Column(String(45))  # IP address it was last used from
+    user_agent = Column(String(300))
 
 
 class Passkey(Base):

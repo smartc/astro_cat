@@ -21,7 +21,9 @@ const AccountTab = {
             passkeysSupported: Passkeys.supported(),
             passkeyName: '',
             passkeyMessage: '',
-            addingPasskey: false
+            addingPasskey: false,
+            sessions: [],
+            sessionMessage: ''
         };
     },
 
@@ -83,6 +85,25 @@ const AccountTab = {
                 <p v-else class="text-sm text-gray-600">To add a passkey, open AstroCat at its HTTPS address.</p>
                 <p v-if="passkeyMessage" class="text-sm mt-2 text-red-600" role="status">{{ passkeyMessage }}</p>
             </div>
+
+            <div class="bg-white rounded-lg shadow px-6 py-4">
+                <h2 class="text-xl font-semibold mb-2">Where you're logged in</h2>
+                <p class="text-sm text-gray-600 mb-3">If you don't recognize one, log it out and change your password.</p>
+                <ul class="space-y-2 mb-3 max-w-xl">
+                    <li v-for="session in sessions" :key="session.id" class="px-3 py-2 flex items-center bg-gray-50 border border-gray-300 rounded">
+                        <span v-html="icons.monitor" class="flex-shrink-0 text-blue-600 mr-3"></span>
+                        <div class="flex-1 min-w-0">
+                            <p class="text-sm font-semibold text-gray-800 break-words" :title="session.user_agent">{{ describeBrowser(session.user_agent) }}</p>
+                            <p class="text-xs text-gray-500 break-words">{{ session.address || 'Unknown address' }} · Logged in {{ formatDate(session.created_at) }}<template v-if="!session.current"> · Last used {{ formatTime(session.last_used_at) }}</template></p>
+                        </div>
+                        <span v-if="session.current" class="flex-shrink-0 ml-3 text-sm text-green-700">This browser</span>
+                        <button v-else type="button" @click="logOutSession(session)" :aria-label="'Log out ' + describeBrowser(session.user_agent)"
+                                class="flex-shrink-0 ml-3 px-3 py-1 text-sm text-red-600 bg-white border border-gray-300 rounded hover:bg-red-50">Log out</button>
+                    </li>
+                </ul>
+                <button v-if="sessions.length > 1" type="button" @click="logOutOthers" class="px-3 py-1 text-sm text-red-600 bg-white border border-gray-300 rounded hover:bg-red-50">Log out everywhere else</button>
+                <p v-if="sessionMessage" class="text-sm mt-2 text-red-600" role="status">{{ sessionMessage }}</p>
+            </div>
         </div>
     `,
 
@@ -122,6 +143,42 @@ const AccountTab = {
             }
         },
 
+        async loadSessions() {
+            this.sessions = (await axios.get('/api/auth/sessions')).data;
+        },
+
+        async endSessions(request) {
+            this.sessionMessage = '';
+            try {
+                await request;
+            } catch (error) {
+                this.sessionMessage = error.response?.data?.detail || 'Failed to log out';
+            }
+            await this.loadSessions();
+        },
+
+        logOutSession(session) {
+            return this.endSessions(axios.delete(`/api/auth/sessions/${session.id}`));
+        },
+
+        logOutOthers() {
+            return this.endSessions(axios.post('/api/auth/sessions/log-out-others'));
+        },
+
+        // Such as "Firefox on Windows". The order matters: Edge also says it is Chrome, for example.
+        describeBrowser(userAgent) {
+            const find = names => (names.find(([pattern]) => pattern.test(userAgent || '')) || [])[1];
+            const browser = find([[/Edg/, 'Edge'], [/OPR\//, 'Opera'], [/SamsungBrowser/, 'Samsung Internet'],
+                [/Firefox|FxiOS/, 'Firefox'], [/Chrome|CriOS/, 'Chrome'], [/Safari/, 'Safari']]);
+            const system = find([[/iPhone/, 'iPhone'], [/iPad/, 'iPad'], [/Android/, 'Android'], [/Windows/, 'Windows'],
+                [/CrOS/, 'ChromeOS'], [/Mac OS X/, 'Mac'], [/Linux/, 'Linux']]);
+            return (browser || 'Unknown browser') + (system ? ` on ${system}` : '');
+        },
+
+        formatTime(date) {
+            return new Date(date).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+        },
+
         formatDate(date) {
             return new Date(date).toLocaleDateString();
         },
@@ -138,6 +195,7 @@ const AccountTab = {
                 });
                 this.passwordMessage = response.data.message;
                 this.password = { current: '', new: '', repeat: '' };
+                await this.loadSessions();
             } catch (error) {
                 this.passwordFailed = true;
                 this.passwordMessage = error.response?.data?.detail || 'Failed to change the password';
@@ -150,6 +208,7 @@ const AccountTab = {
     mounted() {
         this.loadUsername();
         this.loadPasskeys();
+        this.loadSessions();
     }
 };
 

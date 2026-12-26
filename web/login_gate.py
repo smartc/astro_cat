@@ -51,22 +51,22 @@ def set_session_cookie(response, token: str, secure: bool) -> None:
     )
 
 
-def _look_up(token: str) -> Optional[dict]:
+def _look_up(token: str, address: str, user_agent: str) -> Optional[dict]:
     session = sys.modules["web.app"].db_manager.get_session()
     try:
-        return auth.use_session(session, token)
+        return auth.use_session(session, token, address, user_agent)
     finally:
         session.close()
 
 
-async def _get_user(token: Optional[str]) -> Optional[dict]:
+async def _get_user(token: Optional[str], address: str, user_agent: str) -> Optional[dict]:
     if not token:
         return None
     cached = _cache.get(token)
     if cached and cached[0] > time.monotonic():
         return cached[1]
     _cache.pop(token, None)
-    user = await run_in_threadpool(_look_up, token)
+    user = await run_in_threadpool(_look_up, token, address, user_agent)
     if user:
         _cache[token] = (time.monotonic() + CACHE_SECONDS, {**user, "renewed": False})
     return user
@@ -97,7 +97,8 @@ class LoginGate:
 
         token = get_token(headers)
         try:
-            user = await _get_user(token)
+            address = scope["client"][0] if scope.get("client") else "unknown"
+            user = await _get_user(token, address, headers.get("user-agent", ""))
         except Exception as e:
             logger.error(f"Could not check the login: {e}")
             if path not in PUBLIC_PATHS and not path.startswith(PUBLIC_PREFIXES):
