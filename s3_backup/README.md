@@ -127,6 +127,7 @@ For better security, you can create a custom IAM policy with only the required p
         "s3:PutObject",
         "s3:GetObject",
         "s3:DeleteObject",
+        "s3:DeleteObjectVersion",
         "s3:PutObjectTagging",
         "s3:GetObjectTagging"
       ],
