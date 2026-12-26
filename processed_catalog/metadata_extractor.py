@@ -70,6 +70,21 @@ def get_directory_size(path: Path) -> int:
     return total
 
 
+def last_modified(filepath: Path) -> datetime:
+    """When a file, or anything in a project folder, last changed.
+
+    For .xosm files this includes the .data folder beside it.
+    """
+    paths = [filepath]
+    if filepath.is_dir():
+        paths += filepath.rglob('*')
+    elif filepath.suffix == '.xosm':
+        data_folder = filepath.with_suffix('.data')
+        if data_folder.is_dir():
+            paths += [data_folder, *data_folder.rglob('*')]
+    return datetime.fromtimestamp(max(p.lstat().st_mtime for p in paths))
+
+
 def extract_jpg_metadata(filepath: Path) -> Dict:
     """
     Extract metadata from JPG/JPEG files.
@@ -329,7 +344,7 @@ def extract_processed_file_metadata(filepath: Path, file_type: str) -> Dict:
         'file_type': file_type.lower(),
         'file_size': stat.st_size,
         'created_date': datetime.fromtimestamp(stat.st_ctime),
-        'modified_date': datetime.fromtimestamp(stat.st_mtime),
+        'modified_date': last_modified(filepath),
         'has_companion': False,
         'companion_path': None,
         'companion_size': None,

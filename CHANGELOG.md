@@ -6,6 +6,7 @@
 
 - **Stop button for S3 backups.** What is already uploaded is kept, the upload in progress is discarded, and the next backup picks up the rest.
 - **Database backup card** on the S3 page, showing when the database was last backed up and whether sessions have been uploaded since.
+- **Processed files are checked for changes** at the start of each processed file backup, or with **Check now** on the S3 page. Moved and renamed files keep their backup, and entries for deleted files are removed. Files deleted locally stay in S3 and are listed on the page, where you can delete them one by one.
 - Old database backups are deleted after each new one, keeping the newest 10 and anything less than 30 days old. Set `keep_backups` in `s3_config.json` to change this.
 
 ### Changed
@@ -14,6 +15,9 @@
 
 ### Fixed
 
+- PixInsight projects inside other folders are now cataloged and backed up whole. Before, only the small `.xosm` file was backed up, without its `.data` folder.
+- Projects changed after their first backup are now backed up again.
+- Processed files with the same name in different folders of a session no longer overwrite each other in S3. New uploads keep their folder names.
 - **Database backups could miss recent changes.** They now include everything, and a damaged database is reported instead of being uploaded. Make a new backup after updating.
 - Temporary archives are deleted when an S3 upload fails, and the **Clean Up** button on the S3 page now works.
 

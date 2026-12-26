@@ -389,6 +389,17 @@ Each backup is a complete, checked copy of the database, taken safely while astr
 
 Database backups stay in S3 Standard so they can be restored without waiting.
 
+### Processed Files
+
+Each backup of processed files starts by checking the session folders for new, edited, moved and deleted files. You can also run this with **Check now** on the S3 page or `python main.py scan processed --all-sessions`.
+
+- **Edited** files and projects replace their copy in S3.
+- **Moved or renamed** files keep their copy and aren't uploaded again.
+- **Deleted** files stay in S3. The S3 page lists them, with a button to delete each one.
+- If a session folder is missing, or all of its files are, that session is left alone.
+
+PixInsight projects (`.pxiproject` folders, or a `.xosm` file with its `.data` folder) are uploaded as one tar.
+
 ### Customizing Lifecycle Policy
 
 Use the generator script to create custom policies:

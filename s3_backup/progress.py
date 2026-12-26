@@ -35,6 +35,7 @@ class BackupProgress:
         self._sent = 0
         self._sent_samples: Deque[Tuple[float, int]] = deque()
         self._sizes_are_uploads = False
+        self._note: Optional[str] = None
         self._clear_item()
 
     def stop(self):
@@ -99,6 +100,12 @@ class BackupProgress:
             with self._lock:
                 self._finished += 1
                 self._clear_item()
+
+    def scanning(self, name: str):
+        """Report a file being checked before the backup itself starts."""
+        self.check_stopped()
+        with self._lock:
+            self._note = f"Checking {name}"
 
     def start_file(self, name: str, number: int, count: int):
         """Start on one file of an item whose files are uploaded separately."""
@@ -189,6 +196,7 @@ class BackupProgress:
             return {
                 "noun": self.noun,
                 "stopping": self.stopping,
+                "note": self._note,
                 "total": self._total,
                 "finished": self._finished,
                 "failed": self._stats.get("failed", 0),
