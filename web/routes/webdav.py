@@ -5,7 +5,7 @@ WebDAV access API routes.
 import logging
 from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Request
-from webdav_server import get_webdav_server
+from webdav_server import RESTORED_SHARE, get_webdav_server
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +82,7 @@ async def get_session_webdav_info(session_id: str, request: Request):
             logger.info(f"WebDAV direct mode - returning base_url: {base_url}")
 
             # For Windows UNC path, use the hostname without http/https
-            windows_unc = f"\\\\{host_header}@{webdav_port}\\{session_id}"
+            windows_unc = f"\\\\{host_header}@{webdav_port}\\" + session_id.replace("/", "\\")
 
             return {
                 "session_id": session_id,
@@ -110,6 +110,16 @@ async def get_session_webdav_info(session_id: str, request: Request):
     except Exception as e:
         logger.error(f"Error getting WebDAV info: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/restored/{path:path}")
+async def get_restored_webdav_info(path: str, request: Request):
+    """Get WebDAV connection info for a folder in the restore folder."""
+    server = get_webdav_server()
+    if server and not server.restore_dir:
+        raise HTTPException(status_code=404, detail="The restore folder was missing when astro_cat started. Restart it to browse restored files")
+    # Without the last slash, WsgiDAV redirects to an address that lacks the share name
+    return await get_session_webdav_info(f"{RESTORED_SHARE}/{path.rstrip('/')}/", request)
 
 
 @router.get("/browse/{session_id}")

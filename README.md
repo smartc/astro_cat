@@ -73,7 +73,7 @@ Files are matched to your gear using three JSON files. Edit them directly or use
 | `ASTROCAT_PORT` | `8000` | Web interface port |
 | `ASTROCAT_BIND_HOST` | `127.0.0.1` | Address the three services below listen on |
 | `ASTROCAT_DB_BROWSER_PORT` | `8081` | Database browser |
-| `ASTROCAT_WEBDAV_PORT` | `8082` | WebDAV access to processing sessions |
+| `ASTROCAT_WEBDAV_PORT` | `8082` | WebDAV access to processing sessions, and to restored files under `/restored` |
 | `ASTROCAT_S3_BACKUP_PORT` | `8083` | S3 backup interface |
 
 **There is no login.** Anyone who can reach these ports can change or delete your data, so keep them on a trusted network or behind a proxy that handles authentication.

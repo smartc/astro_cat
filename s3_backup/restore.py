@@ -180,6 +180,10 @@ class RestoreManager:
             item["downloaded_to"] = str(path) if (
                 downloaded and downloaded["etag"] == item["etag"] and path.exists()
             ) else None
+            # A single file is shown in its folder
+            item["browse"] = str(
+                PurePosixPath(item["local"]) if path.is_dir() else PurePosixPath(item["local"]).parent
+            ) if item["downloaded_to"] else None
 
     def select(self, ids: List[str]) -> List[dict]:
         """The items with these IDs. Raises KeyError if one is no longer in S3."""

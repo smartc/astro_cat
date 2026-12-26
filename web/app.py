@@ -224,7 +224,9 @@ async def startup_event():
                 from webdav_server import start_webdav_server
 
                 processing_dir = Path(config.paths.processing_dir)
-                webdav_server = start_webdav_server(processing_dir, port=ports['webdav'])
+                webdav_server = start_webdav_server(
+                    processing_dir, port=ports['webdav'], restore_dir=Path(config.paths.restore_folder)
+                )
                 if webdav_server:
                     logger.info("✓ WebDAV server ready for file access")
                 else:

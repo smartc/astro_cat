@@ -410,7 +410,10 @@
                                     <p class="text-gray-900 break-all">{{ item.name }}</p>
                                     <p class="text-gray-500 break-all">{{ restoreStatus(item) }}</p>
                                 </div>
-                                <button v-if="item.downloaded_to && item.kind !== 'database'" @click="putBack([item])" :disabled="hasAnyBackupRunning" :class="restoreButton()" class="px-3 py-1 rounded text-xs font-medium transition whitespace-nowrap">Put back</button>
+                                <div v-if="item.downloaded_to" class="flex gap-2">
+                                    <a :href="browseUrl(item)" target="_blank" class="px-3 py-1 rounded text-xs font-medium transition whitespace-nowrap bg-gray-200 hover:bg-gray-300 text-gray-700">Browse files</a>
+                                    <button v-if="item.kind !== 'database'" @click="putBack([item])" :disabled="hasAnyBackupRunning" :class="restoreButton()" class="px-3 py-1 rounded text-xs font-medium transition whitespace-nowrap">Put back</button>
+                                </div>
                                 <button v-else-if="item.status === 'ready' && !item.downloaded_to" @click="downloadRestore([item])" :disabled="hasAnyBackupRunning" :class="restoreButton()" class="px-3 py-1 rounded text-xs font-medium transition whitespace-nowrap">Download</button>
                             </div>
                         </div>
@@ -527,6 +530,7 @@
 
                         return {
                             apiBase: apiBase,
+                            mainOrigin: mainOrigin,
                             status: {
                                 total_sessions: 0, backed_up: 0, remaining: 0, progress_percentage: 0,
                                 total_files: 0, total_compressed_size: 0, bucket: '', region: '', enabled: false,
@@ -747,6 +751,9 @@
                                 alert(`Could not list backups: ${error.response?.data?.detail || error.message}`);
                             }
                             this.restore.loading = false;
+                        },
+                        browseUrl(item) {
+                            return `${this.mainOrigin}/file-browser?restored=${encodeURIComponent(item.browse)}`;
                         },
                         restoreStatus(item) {
                             if (item.downloaded_to) return `Downloaded to ${item.downloaded_to}`;

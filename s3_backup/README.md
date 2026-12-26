@@ -704,6 +704,7 @@ python -m s3_backup.cli restore put-back 20210317_4B647307
 - Raw frames are matched to the catalog by file name and capture time. Any that don't match stay in the restore folder, and are listed.
 - A raw session is one archive, so to get one frame back you restore the whole session.
 - Database backups are only downloaded. To use one, stop astro_cat, rename the current database (and any `-wal` and `-shm` files beside it), and copy the backup into its place.
+- **Browse files** opens a download in the file browser, where you can save single files to your computer. The address shown there also works in Windows Explorer. It is read-only.
 - Downloads stay in the restore folder until you delete them.
 - If you lost the database, listing and downloading still work. Restore the database first, so that files can be put back.
 

@@ -20,11 +20,15 @@ from cheroot import wsgi
 
 logger = logging.getLogger(__name__)
 
+# Address of the folder with files restored from S3
+RESTORED_SHARE = "restored"
+
 
 class WebDAVServer:
     """WebDAV server for serving processing session files."""
     
-    def __init__(self, processing_dir: Path, host: str = "127.0.0.1", port: int = 8082):
+    def __init__(self, processing_dir: Path, host: str = "127.0.0.1", port: int = 8082,
+                 restore_dir: Optional[Path] = None):
         """
         Initialize WebDAV server.
         
@@ -32,8 +36,10 @@ class WebDAVServer:
             processing_dir: Root directory containing processing sessions
             host: Host address to bind to
             port: Port to listen on
+            restore_dir: Folder with files restored from S3, shared read-only
         """
         self.processing_dir = Path(processing_dir)
+        self.restore_dir = Path(restore_dir) if restore_dir and Path(restore_dir).is_dir() else None
         self.host = host
         self.port = port
         self.server = None
@@ -56,13 +62,15 @@ class WebDAVServer:
                 fs_opts={'follow_symlinks': True}
             )
             
+            shares = {"/": provider}
+            if self.restore_dir:
+                shares[f"/{RESTORED_SHARE}"] = FilesystemProvider(str(self.restore_dir), readonly=True)
+
             # Configure WebDAV
             config = {
                 "host": self.host,
                 "port": self.port,
-                "provider_mapping": {
-                    "/": provider
-                },
+                "provider_mapping": shares,
                 "verbose": 1,
                 "logging": {
                     "enable_loggers": [],  # Disable verbose logging in production
@@ -141,7 +149,8 @@ class WebDAVServer:
 _webdav_server: Optional[WebDAVServer] = None
 
 
-def start_webdav_server(processing_dir: Path, host: str = None, port: int = 8082) -> Optional[WebDAVServer]:
+def start_webdav_server(processing_dir: Path, host: str = None, port: int = 8082,
+                        restore_dir: Optional[Path] = None) -> Optional[WebDAVServer]:
     """
     Start the global WebDAV server instance.
 
@@ -149,6 +158,7 @@ def start_webdav_server(processing_dir: Path, host: str = None, port: int = 8082
         processing_dir: Root directory for processing sessions
         host: Host to bind to (default: based on ASTROCAT_BIND_EXTERNAL env var)
         port: Port to listen on
+        restore_dir: Folder with files restored from S3
 
     Returns:
         WebDAVServer instance if successful, None otherwise
@@ -163,7 +173,7 @@ def start_webdav_server(processing_dir: Path, host: str = None, port: int = 8082
         return _webdav_server
 
     try:
-        _webdav_server = WebDAVServer(processing_dir, host, port)
+        _webdav_server = WebDAVServer(processing_dir, host, port, restore_dir)
         if _webdav_server.start():
             return _webdav_server
         else:
