@@ -132,7 +132,7 @@
                         <details :open="!config.key" data-key-help>
                             <summary class="cursor-pointer text-blue-600">{{ config.key ? 'Use another access key' : 'How to get an access key' }}</summary>
                             <ol class="list-decimal ml-6 mt-2 space-y-2">
-                                <li>Open <a href="https://console.aws.amazon.com/iam/home#/users/create" target="_blank" rel="noopener" class="text-blue-600 underline">Create user</a> in the AWS console. Enter a name such as <code>astrocat</code>. Leave console access off, and create the user without permissions.</li>
+                                <li>Open <a :href="createUserLink" target="_blank" rel="noopener" class="text-blue-600 underline">Create user</a> in the AWS console. Enter a name such as <code>astrocat</code>. Leave console access off, and create the user without permissions. Users work in every region, so it doesn't matter if AWS shows another region or "Global".</li>
                                 <li>Open the new user. Choose <strong>Add permissions → Create inline policy → JSON</strong>, and replace what is there with this. It only gives access to the bucket above.
                                     <div class="mt-2">
                                         <button @click="copyPolicy" :disabled="!setup.name" class="px-3 py-1 rounded bg-gray-200 hover:bg-gray-300 text-gray-700" data-copy>{{ setup.copied ? '✓ Copied' : 'Copy permissions' }}</button>
@@ -689,6 +689,14 @@
                         };
                     },
                     computed: {
+                        newBucket() {
+                            const { create, name, region } = this.setup || {};
+                            return create && name ? JSON.stringify({ name, region }) : null;
+                        },
+                        createUserLink() {
+                            const region = this.setup.create ? `?region=${this.setup.region}` : '';
+                            return `https://console.aws.amazon.com/iam/home${region}#/users/create`;
+                        },
                         keyText() {
                             const key = this.config.key;
                             if (!key) return 'No access key yet';
@@ -1210,7 +1218,9 @@
                             };
                             await this.whileBusy('Loading…', async () => {
                                 const { data } = await axios.get(`${this.apiBase}/api/setup`);
-                                this.setup = { ...setup, regions: data.regions, buckets: data.buckets, name: data.suggested_name, suggested: data.suggested_name };
+                                // The permissions at AWS are for this name, so keep it if the page is reloaded
+                                const { name = data.suggested_name, region = setup.region } = JSON.parse(localStorage.getItem('newBucket') || '{}');
+                                this.setup = { ...setup, regions: data.regions, buckets: data.buckets, name, region, suggested: name };
                             });
                         },
                         // Runs one thing at a time, and shows what went wrong
@@ -1276,6 +1286,7 @@
                                     return;
                                 }
                                 this.setup = null;
+                                localStorage.removeItem('newBucket');
                                 await this.loadConfig();
                                 this.settingsMessage = { ok: true, text: `Connected to ${name}.` + (data.used_before
                                     ? ' It already has backups. If they are missing below, run "python -m s3_backup.cli sync-database" on the server to add them.' : '') };
@@ -1531,6 +1542,9 @@
                     watch: {
                         validationLogs(logs) {
                             this.selectedLogs = this.selectedLogs.filter(log => logs.includes(log));
+                        },
+                        newBucket(bucket) {
+                            if (bucket) localStorage.setItem('newBucket', bucket);
                         },
                         async 'setup.name'(name) {
                             if (!this.setup) return;
