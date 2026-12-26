@@ -110,9 +110,11 @@ def start_sqlite_web(db_path: str, port: int = 8081):
             [sys.executable, "-m", "sqlite_web", db_path,
              "--host", bind_host,
              "--port", str(port),
+             "--url-prefix", "/db-browser",  # its path in web/routes/proxy.py
              "--no-browser"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE
+            # Not a pipe: nothing reads it, so it would fill up and block
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
         )
         logger.info(f"✓ sqlite_web started - Database browser at http://{bind_host}:{port}")
     except Exception as e:
