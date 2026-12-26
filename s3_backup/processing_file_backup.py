@@ -8,7 +8,7 @@ import logging
 from pathlib import Path
 from typing import List, Dict, Optional, Tuple
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 import boto3
 from botocore.exceptions import ClientError
@@ -16,7 +16,9 @@ from tqdm import tqdm
 
 # Import all models from main models.py
 from models import ProcessingSession, ProcessedFile, DatabaseManager
+from processed_catalog.metadata_extractor import get_directory_size, last_modified
 from s3_backup.models import S3BackupProcessedFileRecord
+from s3_backup.progress import BackupStopped
 
 logger = logging.getLogger(__name__)
 
@@ -106,14 +108,18 @@ class ProcessingSessionFileBackup:
 
 
         
-    def calculate_md5(self, filepath: Path) -> str:
+    def calculate_md5(self, filepath: Path, progress=None) -> str:
         """Calculate MD5 hash of a file."""
         hash_md5 = hashlib.md5()
         try:
             with open(filepath, "rb") as f:
                 for chunk in iter(lambda: f.read(8192), b""):
+                    if progress:
+                        progress.check_stopped()
                     hash_md5.update(chunk)
             return hash_md5.hexdigest()
+        except BackupStopped:
+            raise
         except Exception as e:
             logger.error(f"Error calculating MD5 for {filepath}: {e}")
             return ""
@@ -131,6 +137,51 @@ class ProcessingSessionFileBackup:
                 logger.warning(f"Could not remove {tarball}: {e}")
 
   
+    @staticmethod
+    def _project_parts(file_record: ProcessedFile) -> List[Path]:
+        """What to pack into one tar for a project. Empty for ordinary files."""
+        path = Path(file_record.file_path)
+        if path.is_dir():
+            return [path]
+        data_folder = path.with_suffix('.data')
+        if path.suffix == '.xosm' and data_folder.is_dir():
+            return [path, data_folder]
+        return []
+
+    def _choose_s3_key(self, file_record: ProcessedFile, extension: str) -> str:
+        """The S3 key for a file: where its last copy is, or its path in the session."""
+        path = Path(file_record.file_path)
+        folders = list(path.parts[:-1])
+        if file_record.processing_session_id in folders:
+            folders = folders[folders.index(file_record.processing_session_id) + 1:]
+        # Without the folder names, files with the same name would overwrite each other
+        subfolder = '/'.join(folders) if folders[:1] == [file_record.subfolder] else file_record.subfolder
+
+        session = self.db_service.db_manager.get_session()
+        try:
+            records = session.query(S3BackupProcessedFileRecord)
+            current = records.filter(
+                S3BackupProcessedFileRecord.processed_file_id == file_record.id
+            ).first()
+            if current and current.s3_key.endswith(path.suffix + extension):
+                return current.s3_key
+
+            key = self._get_file_s3_key(
+                file_record.processing_session_id, subfolder, file_record.filename + extension
+            )
+            if records.filter(
+                S3BackupProcessedFileRecord.s3_key == key,
+                S3BackupProcessedFileRecord.processed_file_id != file_record.id
+            ).first():
+                # Taken by a file that was moved since it was uploaded
+                key = self._get_file_s3_key(
+                    file_record.processing_session_id, subfolder,
+                    f"{path.stem}_{file_record.id}{path.suffix}{extension}"
+                )
+            return key
+        finally:
+            session.close()
+
     def _get_file_s3_key(self, session_id: str, subfolder: str, filename: str) -> str:
         """
         Generate S3 key for a processing session file.
@@ -164,7 +215,16 @@ class ProcessingSessionFileBackup:
             
             file_path = Path(file_record.file_path)
             if not file_path.exists():
-                return False, "Source file not found locally"
+                return False, "Deleted locally, only in S3"
+            
+            if self._project_parts(file_record):
+                # The upload is a tar, so compare dates and not size or content
+                if not backup_record.uploaded_at:
+                    return True, "Upload date unknown"
+                changed = last_modified(file_path).astimezone(timezone.utc).replace(tzinfo=None)
+                if changed > backup_record.uploaded_at:
+                    return True, "Project changed since it was backed up"
+                return False, "Project already backed up and unchanged"
             
             current_md5 = file_record.md5sum
             if not current_md5:
@@ -190,10 +250,22 @@ class ProcessingSessionFileBackup:
         file_record: ProcessedFile,
         force: bool = False,
         file_num: int = 1,
-        total_files: int = 1
+        total_files: int = 1,
+        progress=None
     ) -> FileBackupResult:
         """Backup a single processed file to S3."""
         file_path = Path(file_record.file_path)
+        
+        # Checked before packing a project, which can take a while
+        if not force or not file_path.exists():
+            needs_backup, reason = self.check_file_needs_backup(file_record)
+            if not needs_backup:
+                return FileBackupResult(
+                    success=True,
+                    file_path=str(file_path),
+                    needs_backup=False,
+                    reason=reason
+                )
         
         if not file_path.exists():
             return FileBackupResult(
@@ -202,26 +274,12 @@ class ProcessingSessionFileBackup:
                 error=f"File not found: {file_path}"
             )
         
-        # Check if this is a directory that needs tarballing
-        needs_tarball = file_path.is_dir()
+        # Projects are packed into a tar. Changes made after this are for the next backup
+        started_at = datetime.utcnow()
+        project_parts = self._project_parts(file_record)
+        needs_tarball = bool(project_parts)
         temp_tarball = None
         upload_path = file_path
-        
-        # Skip re-uploading existing directory backups BEFORE creating tarball
-        if needs_tarball and not force:
-            session = self.db_service.db_manager.get_session()
-            backup_record = session.query(S3BackupProcessedFileRecord).filter(
-                S3BackupProcessedFileRecord.processed_file_id == file_record.id
-            ).first()
-            session.close()
-            
-            if backup_record:
-                return FileBackupResult(
-                    success=True,
-                    file_path=str(file_path),
-                    needs_backup=False,
-                    reason="Directory already backed up (use --force to re-upload)"
-                )
         
         if needs_tarball:
             import tarfile
@@ -229,46 +287,40 @@ class ProcessingSessionFileBackup:
             
             temp_tarball = self.temp_dir / f"{file_path.name}.tar"
             
+            def check_stopped(member):
+                if progress:
+                    progress.check_stopped()
+                return member
+            
             try:
                 with tarfile.open(temp_tarball, 'w') as tar:
-                    tar.add(file_path, arcname=file_path.name)
+                    for part in project_parts:
+                        tar.add(part, arcname=part.name, filter=check_stopped)
                 upload_path = temp_tarball
                 logger.info(f"Created tarball: {temp_tarball.name}")
             except Exception as e:
+                temp_tarball.unlink(missing_ok=True)
                 return FileBackupResult(
                     success=False,
                     file_path=str(file_path),
                     error=f"Failed to create tarball: {e}"
                 )
         
-        if not force:
-            needs_backup, reason = self.check_file_needs_backup(file_record)
-            if not needs_backup:
-                if temp_tarball and temp_tarball.exists():
-                    temp_tarball.unlink()
-                return FileBackupResult(
-                    success=True,
-                    file_path=str(file_path),
-                    needs_backup=False,
-                    reason=reason
-                )
-        
         # Calculate MD5 of upload file (tarball for directories, original file otherwise)
         # Always recalculate for tarballs since directory content may have changed
         if not file_record.md5sum or needs_tarball:
-            file_record.md5sum = self.calculate_md5(upload_path)
+            try:
+                file_record.md5sum = self.calculate_md5(upload_path, progress)
+            except BackupStopped as e:
+                if temp_tarball:
+                    temp_tarball.unlink(missing_ok=True)
+                return FileBackupResult(success=False, file_path=str(file_path), error=str(e))
             session = self.db_service.db_manager.get_session()
             session.merge(file_record)
             session.commit()
             session.close()
         
-        # Add .tar to S3 key if tarballed
-        s3_filename = file_record.filename + '.tar' if needs_tarball else file_record.filename
-        s3_key = self._get_file_s3_key(
-            file_record.processing_session_id,
-            file_record.subfolder,
-            s3_filename
-        )
+        s3_key = self._choose_s3_key(file_record, '.tar' if needs_tarball else '')
         
         file_size = upload_path.stat().st_size
         
@@ -298,8 +350,15 @@ class ProcessingSessionFileBackup:
                     }
                 }
                 
-                if progress_callback:
-                    upload_kwargs['Callback'] = progress_callback
+                def upload_callback(bytes_transferred):
+                    progress_callback(bytes_transferred)
+                    if progress:
+                        progress.uploading(bytes_transferred, file_size)
+                
+                upload_kwargs['Callback'] = upload_callback
+                
+                if progress:
+                    progress.uploading(0, file_size)
                 
                 self.s3_client.upload_fileobj(
                     f,
@@ -321,7 +380,8 @@ class ProcessingSessionFileBackup:
                 file_record,
                 s3_key,
                 etag,
-                file_size
+                file_size,
+                started_at
             )
             
             logger.info(f"✓ Uploaded: {file_record.filename}")
@@ -362,7 +422,8 @@ class ProcessingSessionFileBackup:
         file_record: ProcessedFile,
         s3_key: str,
         etag: str,
-        file_size: int
+        file_size: int,
+        uploaded_at: datetime
     ):
         """Update or create backup record in database."""
         session = self.db_service.db_manager.get_session()
@@ -379,7 +440,7 @@ class ProcessingSessionFileBackup:
                 backup_record.s3_region = self.s3_config.region
                 backup_record.file_size = file_size
                 backup_record.md5sum = file_record.md5sum
-                backup_record.uploaded_at = datetime.utcnow()
+                backup_record.uploaded_at = uploaded_at
             else:
                 backup_record = S3BackupProcessedFileRecord(
                     processed_file_id=file_record.id,
@@ -390,7 +451,7 @@ class ProcessingSessionFileBackup:
                     s3_etag=etag,
                     file_size=file_size,
                     md5sum=file_record.md5sum,
-                    uploaded_at=datetime.utcnow()
+                    uploaded_at=uploaded_at
                 )
                 session.add(backup_record)
             
@@ -399,14 +460,54 @@ class ProcessingSessionFileBackup:
         finally:
             session.close()
     
+    def pending_upload_size(self, session_id: str, subfolders: List[str], force: bool = False) -> int:
+        """Bytes that backup_session_files is expected to upload for a session.
+
+        A quick estimate for showing progress: it doesn't read file contents.
+        """
+        session = self.db_service.db_manager.get_session()
+        try:
+            rows = session.query(ProcessedFile, S3BackupProcessedFileRecord).outerjoin(
+                S3BackupProcessedFileRecord,
+                S3BackupProcessedFileRecord.processed_file_id == ProcessedFile.id
+            ).filter(
+                ProcessedFile.processing_session_id == session_id,
+                ProcessedFile.subfolder.in_(subfolders)
+            ).all()
+
+            total = 0
+            for file_record, backup_record in rows:
+                path = Path(file_record.file_path)
+                if not path.exists():
+                    continue
+                parts = self._project_parts(file_record)
+                if parts:
+                    size = sum(get_directory_size(p) if p.is_dir() else p.stat().st_size for p in parts)
+                    changed = backup_record and self.check_file_needs_backup(file_record)[0]
+                else:
+                    size = path.stat().st_size
+                    changed = backup_record and (
+                        backup_record.file_size != size
+                        or backup_record.md5sum != (file_record.md5sum or backup_record.md5sum)
+                    )
+                if force or not backup_record or changed:
+                    total += size
+            return total
+        finally:
+            session.close()
+
     def backup_session_files(
         self,
         session_id: str,
         subfolders: Optional[List[str]] = None,
         file_types: Optional[List[str]] = None,
-        force: bool = False
+        force: bool = False,
+        progress=None
     ) -> Dict:
-        """Backup all files from a processing session."""
+        """Backup all files from a processing session.
+
+        `progress` is an optional BackupProgress to report to.
+        """
         session = self.db_service.db_manager.get_session()
         
         try:
@@ -446,7 +547,16 @@ class ProcessingSessionFileBackup:
             
             with tqdm(total=len(files), desc="Backing up files", unit="files") as pbar:
                 for idx, file_record in enumerate(files, 1):
-                    result = self.backup_file(file_record, force=force, file_num=idx, total_files=len(files))
+                    if progress and progress.stopping:
+                        break
+                    if progress:
+                        progress.start_file(file_record.filename, idx, len(files))
+                    result = self.backup_file(
+                        file_record, force=force, file_num=idx, total_files=len(files), progress=progress
+                    )
+                    
+                    if progress and progress.stopping and not result.success:
+                        break
                     
                     if result.success:
                         if result.needs_backup:
@@ -460,6 +570,8 @@ class ProcessingSessionFileBackup:
                             'file': file_record.filename,
                             'error': result.error
                         })
+                        if progress:
+                            progress.failed(file_record.filename, result.error)
                     
                     pbar.update(1)
                     pbar.set_postfix({

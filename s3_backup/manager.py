@@ -10,8 +10,10 @@ import tempfile
 import logging
 import hashlib
 import shutil
+import sqlite3
+from contextlib import closing
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
 
@@ -21,9 +23,15 @@ from botocore.exceptions import ClientError
 from tqdm import tqdm
 
 from models import DatabaseService, FitsFile, ImagingSession as SessionModel
+from s3_backup.progress import BackupStopped
 from s3_backup.models import S3BackupArchive
 
 logger = logging.getLogger(__name__)
+
+DATABASE_PREFIX = "backups/database/"
+DEFAULT_DATABASE_BACKUPS_TO_KEEP = 10
+# Newer backups than this are never removed, whatever the limit
+DATABASE_BACKUP_MIN_DAYS = 30
 
 
 def format_size(bytes_size: int) -> str:
@@ -618,6 +626,7 @@ class S3BackupManager:
             Path to created archive, or None on error
         """
         session_db = self.db_service.db_manager.get_session()
+        partial_archive = None
         
         try:
             # Get session info
@@ -658,6 +667,7 @@ class S3BackupManager:
             
             total_size = 0
             added_count = 0
+            partial_archive = archive_path
             
             # Try pigz for parallel compression if requested and available
             if use_pigz and compression_level > 0:
@@ -744,7 +754,12 @@ class S3BackupManager:
             return archive_path
             
         except Exception as e:
-            logger.error(f"Error creating archive for {session_id}: {e}")
+            if isinstance(e, BackupStopped):
+                logger.info(f"Stopped while creating archive for {session_id}")
+            else:
+                logger.error(f"Error creating archive for {session_id}: {e}")
+            if partial_archive:
+                self.safe_unlink(partial_archive)
             return None
         finally:
             session_db.close()
@@ -987,6 +1002,7 @@ class S3BackupManager:
             ArchiveResult with operation details
         """
         session_db = self.db_service.db_manager.get_session()
+        archive_path = None
         
         try:
             # Get session info
@@ -1202,14 +1218,6 @@ class S3BackupManager:
             session_db.commit()
             logger.info(f"✓ Created database record for backup: {session_id}")
 
-            # Clean up temporary archive if requested
-            if cleanup_archive and archive_path.exists():
-                try:
-                    archive_path.unlink()
-                    logger.info(f"✓ Cleaned up local archive: {archive_path}")
-                except Exception as e:
-                    logger.warning(f"Failed to clean up archive {archive_path}: {e}")
-
             return ArchiveResult(
                 success=True,
                 session_id=session_id,
@@ -1224,93 +1232,162 @@ class S3BackupManager:
         finally:
             session_db.close()
 
+            # Also after a failed or stopped upload: the next try makes a new archive
+            if cleanup_archive and archive_path and archive_path.exists():
+                try:
+                    archive_path.unlink()
+                    logger.info(f"✓ Cleaned up local archive: {archive_path}")
+                except Exception as e:
+                    logger.warning(f"Failed to clean up archive {archive_path}: {e}")
+
         
 # ========================================================================
     # DATABASE BACKUP METHODS WITH VERSIONING
     # Add these 3 methods to the end of your S3BackupManager class
     # ========================================================================
     
+    def _snapshot_database(self, db_path: Path) -> Path:
+        """Make a complete, checked copy of the database while it is in use.
+
+        Copying the file itself would miss recent changes, which SQLite keeps
+        in a separate -wal file.
+        """
+        self.temp_dir.mkdir(parents=True, exist_ok=True)
+        snapshot = self.temp_dir / f"database_{datetime.now():%Y%m%d_%H%M%S_%f}.db"
+        try:
+            with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=30)) as source, \
+                    closing(sqlite3.connect(snapshot)) as copy:
+                source.backup(copy)
+                copy.execute("PRAGMA journal_mode=DELETE")
+                result = copy.execute("PRAGMA integrity_check").fetchone()[0]
+            if result != "ok":
+                raise RuntimeError(f"The database is damaged, so it was not backed up: {result[:200]}")
+            return snapshot
+        except Exception:
+            snapshot.unlink(missing_ok=True)
+            raise
+
     def backup_database(self, db_path: Path, description: str = None) -> Dict:
         """
-        Backup database file to S3 with versioning.
+        Back up the database to S3, then remove backups over the limit.
         
         Args:
             db_path: Path to the database file
-            description: Optional description for this backup version
+            description: Optional description for this backup
             
         Returns:
-            Dict with backup results including version info
+            Dict with backup results, including how many old backups were removed
         """
         if not db_path.exists():
             return {'success': False, 'error': f'Database file not found: {db_path}'}
         
+        snapshot = None
         try:
-            # S3 key for database backups
-            s3_key = f"backups/database/{db_path.name}"
+            snapshot = self._snapshot_database(db_path)
+            file_size = snapshot.stat().st_size
+            s3_key = f"{DATABASE_PREFIX}fits_cataloger_{datetime.now():%Y%m%d_%H%M%S}.db"
             
-            # Prepare metadata
-
-            # Get archive policies from config - default to 'fast' / 'deep' for database files
-            archive_policy = self.s3_config.config.get('backup_rules', {}).get('database_files', {}).get('archive_policy', 'standard')
-            backup_policy = self.s3_config.config.get('backup_rules', {}).get('database_files', {}).get('backup_policy', 'flexible')
-            
-            # Prepare tags - use correct key names for AWS lifecycle rules
-            tags = f"archive_policy={archive_policy}&backup_policy={backup_policy}"
-                       
             metadata = {
                 'original_filename': db_path.name,
                 'backup_timestamp': datetime.now(timezone.utc).isoformat(),
-                'file_size': str(db_path.stat().st_size)
+                'file_size': str(file_size)
             }
             
             if description:
                 metadata['description'] = description[:255]  # S3 metadata limit
             
-            logger.info(f"Uploading database backup to S3...")
-            logger.info(f"  Source: {db_path}")
-            logger.info(f"  Destination: s3://{self.s3_config.bucket}/{s3_key}")
+            logger.info(f"Uploading database backup to s3://{self.s3_config.bucket}/{s3_key}")
             
-            # Upload to S3
-            file_size = db_path.stat().st_size
-            
-            with open(db_path, 'rb') as f:
+            with open(snapshot, 'rb') as f:
                 self.s3_client.upload_fileobj(
                     f,
                     self.s3_config.bucket,
                     s3_key,
                     ExtraArgs={
+                        # Stays in Standard, so it can be restored without waiting
                         'StorageClass': 'STANDARD',
-                        'Tagging': tags,
+                        'Tagging': 'archive_policy=never&backup_policy=never',
                         'Metadata': metadata,
                         'ContentType': 'application/x-sqlite3'
                     }
                 )
             
-            # Get version ID if versioning is enabled
             response = self.s3_client.head_object(
                 Bucket=self.s3_config.bucket,
                 Key=s3_key
             )
+            if response['ContentLength'] != file_size:
+                raise RuntimeError(f"Uploaded size {response['ContentLength']} does not match {file_size}")
             
-            version_id = response.get('VersionId')
+            logger.info("✅ Database backup uploaded successfully")
             
-            logger.info(f"✅ Database backup uploaded successfully")
-            if version_id:
-                logger.info(f"  Version ID: {version_id}")
-            else:
-                logger.warning(f"  No version ID (bucket versioning may not be enabled)")
-            
-            return {
+            result = {
                 'success': True,
                 's3_key': s3_key,
-                'version_id': version_id,
+                'version_id': response.get('VersionId'),
                 'size': file_size,
-                'description': description
+                'description': description,
+                'removed': 0
             }
+            try:
+                result['removed'] = self.remove_old_database_backups()
+            except Exception as e:
+                logger.error(f"Could not remove old database backups: {e}")
+                result['cleanup_error'] = str(e)
+            return result
             
         except Exception as e:
             logger.error(f"Error backing up database: {e}")
             return {'success': False, 'error': str(e)}
+        finally:
+            if snapshot:
+                snapshot.unlink(missing_ok=True)
+    
+    @property
+    def database_backups_to_keep(self) -> int:
+        """How many database backups to keep. 0 keeps them all."""
+        rules = self.s3_config.config.get('backup_rules', {}).get('database_files', {})
+        return max(0, int(rules.get('keep_backups', DEFAULT_DATABASE_BACKUPS_TO_KEEP)))
+    
+    def database_backups(self) -> List[dict]:
+        """All database backups in S3, newest first."""
+        backups = []
+        paginator = self.s3_client.get_paginator('list_object_versions')
+        for page in paginator.paginate(Bucket=self.s3_config.bucket, Prefix=DATABASE_PREFIX):
+            for version in page.get('Versions', []):
+                if version['Key'].endswith('.db'):
+                    backups.append({
+                        's3_key': version['Key'],
+                        'version_id': version['VersionId'],
+                        'uploaded_at': version['LastModified'],
+                        'size': version['Size']
+                    })
+        return sorted(backups, key=lambda b: b['uploaded_at'], reverse=True)
+    
+    def remove_old_database_backups(self) -> int:
+        """Permanently delete the oldest database backups over the limit.
+
+        Backups from the last DATABASE_BACKUP_MIN_DAYS days are always kept, so
+        a burst of new backups can't push out all the older ones.
+        """
+        keep = self.database_backups_to_keep
+        if not keep:
+            return 0
+        
+        cutoff = datetime.now(timezone.utc) - timedelta(days=DATABASE_BACKUP_MIN_DAYS)
+        removed = 0
+        for backup in self.database_backups()[keep:]:
+            if backup['uploaded_at'] >= cutoff:
+                continue
+            # Without the version ID, S3 would only hide it
+            self.s3_client.delete_object(
+                Bucket=self.s3_config.bucket,
+                Key=backup['s3_key'],
+                VersionId=backup['version_id']
+            )
+            logger.info(f"Removed old database backup {backup['s3_key']} from {backup['uploaded_at']:%Y-%m-%d}")
+            removed += 1
+        return removed
     
     def list_database_versions(self) -> List[dict]:
         """

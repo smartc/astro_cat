@@ -126,7 +126,7 @@ A processing session collects the files for one project in its own folder. Files
 1. **Choose lights** from Files or Imaging Sessions, and add them to a new or existing session.
 2. **Find Calibration** suggests matching darks, flats and bias. Flats come from the same night when available, otherwise the closest night within 90 days with the same camera, telescope and filter.
 3. **Process** the files in PixInsight or another program. The session folder is available on disk or over WebDAV.
-4. **Save results** in the session's `intermediate` or `final` folder. Monitoring picks them up, or run `python main.py scan processed --all-sessions`.
+4. **Save results** in the session's `intermediate` or `final` folder. They are picked up the next time you back up processed files, or run `python main.py scan processed --all-sessions`.
 5. **Track progress** with the session's status and Markdown notes.
 
 **Calibration Scoring** rates how well the available calibration frames suit the session's lights.

@@ -127,6 +127,7 @@ For better security, you can create a custom IAM policy with only the required p
         "s3:PutObject",
         "s3:GetObject",
         "s3:DeleteObject",
+        "s3:DeleteObjectVersion",
         "s3:PutObjectTagging",
         "s3:GetObjectTagging"
       ],
@@ -373,8 +374,31 @@ The lifecycle policy includes 6 tag-based rules covering all combinations:
 **Plus cleanup rules:**
 - Expire old RAW file versions after 1 day (if versioning enabled)
 - Expire old PROCESSED file versions after 1 day
-- Keep 5 newest DATABASE versions, delete rest after 90 days
+- Replaced versions of a DATABASE file: keep the 5 newest, delete the rest after 90 days. Backups have a new name each time, so astro_cat removes old ones itself (see below)
 - Abort incomplete multipart uploads after 3 days
+
+### Database Backups
+
+Each backup is a complete, checked copy of the database, taken safely while astro_cat is running. After a successful upload, astro_cat keeps the 10 newest backups and permanently deletes older ones. Backups less than 30 days old are never deleted. To change the limit, set `keep_backups` in `s3_config.json` (`0` keeps everything):
+
+```json
+"backup_rules": {
+  "database_files": { "keep_backups": 10 }
+}
+```
+
+Database backups stay in S3 Standard so they can be restored without waiting.
+
+### Processed Files
+
+Each backup of processed files starts by checking the session folders for new, edited, moved and deleted files. You can also run this with **Check now** on the S3 page or `python main.py scan processed --all-sessions`.
+
+- **Edited** files and projects replace their copy in S3.
+- **Moved or renamed** files keep their copy and aren't uploaded again.
+- **Deleted** files stay in S3. The S3 page lists them, with a button to delete each one.
+- If a session folder is missing, or all of its files are, that session is left alone.
+
+PixInsight projects (`.pxiproject` folders, or a `.xosm` file with its `.data` folder) are uploaded as one tar.
 
 ### Customizing Lifecycle Policy
 
@@ -492,7 +516,7 @@ python -m s3_backup.run_web
 
 By default, it runs on `http://127.0.0.1:8083`. When running through the main AstroCat app, access it via the `/s3-backup` proxy route.
 
-While a backup runs, the page shows how many items are finished, any failures and a rough time left. For imaging sessions it also shows the current session, whether it is compressing or uploading, and the upload speed. The backup runs on the server, so you can close the page and come back. Restarting the server stops it; starting it again backs up the sessions that are left.
+While a backup runs, the page shows how many items are finished, any failures and a rough time left. It also shows the amount uploaded, the upload speed, and the session and file it is working on. Backups of processed files show the total to upload. The backup runs on the server, so you can close the page and come back. **Stop** ends it early: finished uploads are kept, the one in progress is discarded, and the next backup continues with the rest. Restarting the server also stops it. Parts of an upload interrupted that way are removed from S3 by the bucket's lifecycle rule after 3 days.
 
 ### Environment Variables
 

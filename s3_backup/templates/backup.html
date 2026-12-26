@@ -35,10 +35,16 @@
             <!-- Backup Progress -->
             <div v-for="(task, category) in runningTasks" :key="category" class="bg-white rounded-lg shadow-md p-6 mb-6" data-backup-progress>
                 <div class="flex flex-wrap justify-between items-center mb-2">
-                    <h2 class="text-lg font-bold text-gray-800">Backing up {{ category }}</h2>
-                    <span v-if="task.progress && task.progress.seconds_left !== null" class="text-sm text-gray-600">About {{ formatDuration(task.progress.seconds_left) }} left</span>
+                    <h2 class="text-lg font-bold text-gray-800">{{ category === 'Processed File Check' ? 'Checking processed files' : 'Backing up ' + category }}</h2>
+                    <div class="flex items-center gap-4">
+                        <span v-if="task.progress && task.progress.stopping" class="text-sm text-gray-600">Stopping…</span>
+                        <span v-else-if="task.progress && task.progress.seconds_left !== null" class="text-sm text-gray-600">About {{ formatDuration(task.progress.seconds_left) }} left</span>
+                        <button v-if="task.taskId && task.progress" @click="stopBackup(category)" :disabled="task.progress.stopping"
+                                :class="task.progress.stopping ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-red-500 hover:bg-red-600 text-white'"
+                                class="px-4 py-1 rounded font-medium transition text-sm">Stop</button>
+                    </div>
                 </div>
-                <p v-if="!task.progress || task.progress.total === null" class="text-sm text-gray-600">Preparing…</p>
+                <p v-if="!task.progress || task.progress.total === null" class="text-sm text-gray-600 break-all">{{ task.progress?.note || 'Preparing' }}…</p>
                 <template v-else>
                     <div class="w-full bg-gray-200 rounded-full h-3 mb-2">
                         <div class="bg-blue-600 h-3 rounded-full" :style="{ width: task.progress.percent + '%' }"></div>
@@ -46,11 +52,16 @@
                     <p class="text-sm text-gray-700">
                         {{ task.progress.finished }} of {{ task.progress.total }} {{ task.progress.noun }} finished ({{ task.progress.percent }}%)<span v-if="task.progress.failed" class="text-red-600">, {{ task.progress.failed }} failed</span>
                     </p>
+                    <p v-if="task.progress.uploaded_bytes || task.progress.upload_total_bytes" class="text-sm text-gray-700">
+                        Uploaded {{ formatBytes(task.progress.uploaded_bytes) }}<span v-if="task.progress.upload_total_bytes"> of {{ formatBytes(Math.max(task.progress.upload_total_bytes, task.progress.uploaded_bytes)) }}</span><span v-else> so far</span><span v-if="task.progress.upload_bytes_per_second !== null" class="font-medium"> at {{ formatBytes(task.progress.upload_bytes_per_second) }}/s</span>
+                    </p>
                     <div v-if="task.progress.item" class="mt-3 text-sm text-gray-600">
                         <p class="break-all">Now: <span class="font-medium">{{ task.progress.item }}</span></p>
                         <template v-if="task.progress.stage">
-                            <p v-if="task.progress.stage === 'compressing'">Compressing file {{ task.progress.stage_done }} of {{ task.progress.stage_total }}</p>
-                            <p v-else>Uploading {{ formatBytes(task.progress.stage_done) }} of {{ formatBytes(task.progress.stage_total) }}<span v-if="task.progress.upload_bytes_per_second"> ({{ formatBytes(task.progress.upload_bytes_per_second) }}/s)</span></p>
+                            <p v-if="task.progress.file" class="break-all">File {{ task.progress.file_number }} of {{ task.progress.file_count }}: {{ task.progress.file }}</p>
+                            <p v-if="task.progress.stage === 'preparing'">Preparing file…</p>
+                            <p v-else-if="task.progress.stage === 'compressing'">Compressing file {{ task.progress.stage_done }} of {{ task.progress.stage_total }}</p>
+                            <p v-else>Uploading {{ formatBytes(task.progress.stage_done) }} of {{ formatBytes(task.progress.stage_total) }}</p>
                             <div class="w-full bg-gray-200 rounded-full h-2 mt-1">
                                 <div class="bg-green-500 h-2 rounded-full" :style="{ width: task.progress.stage_percent + '%' }"></div>
                             </div>
@@ -139,6 +150,58 @@
                 </div>
             </div>
             
+
+            <!-- Database Backup -->
+            <div v-if="status.enabled && (databaseBackup || databaseBackupError)" class="bg-white rounded-lg shadow-md p-6 mb-6" data-database-backup>
+                <div class="flex flex-wrap justify-between items-center gap-4">
+                    <div>
+                        <h2 class="text-xl font-bold text-gray-800 mb-1">Database Backup</h2>
+                        <p v-if="databaseBackupError" class="text-red-600">Could not check: {{ databaseBackupError }}</p>
+                        <template v-else>
+                            <p class="text-lg font-medium" :class="databaseBackupState.color">
+                                {{ databaseBackup.last_backup ? 'Last backed up ' + formatTimestamp(databaseBackup.last_backup) : 'Never backed up' }}
+                            </p>
+                            <p v-if="databaseBackupState.reason" class="text-sm text-yellow-800">{{ databaseBackupState.reason }}</p>
+                            <p v-if="databaseBackup.last_backup" class="text-sm text-gray-600">
+                                {{ new Date(databaseBackup.last_backup).toLocaleString() }}, {{ formatBytes(databaseBackup.last_size) }}.
+                                {{ databaseBackup.count }} in S3{{ databaseBackup.keep ? `, keeping the newest ${databaseBackup.keep}` : '' }}.
+                            </p>
+                        </template>
+                    </div>
+                    <button @click="startBackup('Database Backups')"
+                            :disabled="hasAnyBackupRunning"
+                            :title="getBackupButtonTitle('Database Backups')"
+                            :class="hasAnyBackupRunning ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-blue-500 hover:bg-blue-600 text-white'"
+                            class="px-4 py-2 rounded font-medium transition text-sm">
+                        {{ isBackingUp('Database Backups') ? 'Backing up…' : '📤 Back up now' }}
+                    </button>
+                </div>
+            </div>
+
+            <!-- Processed Files -->
+            <div v-if="status.enabled" class="bg-white rounded-lg shadow-md p-6 mb-6" data-processed-files>
+                <div class="flex flex-wrap justify-between items-center gap-4">
+                    <div>
+                        <h2 class="text-xl font-bold text-gray-800 mb-1">Processed Files</h2>
+                        <p class="text-sm text-gray-600">New, edited, moved and deleted files are picked up at the start of each processed file backup, or when you check here.</p>
+                    </div>
+                    <button @click="checkProcessedFiles" :disabled="hasAnyBackupRunning"
+                            :class="hasAnyBackupRunning ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-blue-500 hover:bg-blue-600 text-white'"
+                            class="px-4 py-2 rounded font-medium transition text-sm">🔍 Check now</button>
+                </div>
+                <div v-if="onlyInS3.length" class="mt-4">
+                    <p class="font-medium text-gray-800">{{ onlyInS3.length }} deleted here, still in S3 ({{ formatBytes(onlyInS3.reduce((sum, f) => sum + (f.size || 0), 0)) }})</p>
+                    <div class="overflow-y-auto max-h-64 mt-2 divide-y divide-gray-200">
+                        <div v-for="file in onlyInS3" :key="file.id" class="flex justify-between items-center gap-4 py-2 text-sm">
+                            <div>
+                                <p class="text-gray-900 break-all">{{ file.session_id }}/{{ file.path }}</p>
+                                <p class="text-gray-500">{{ formatBytes(file.size) }}, uploaded {{ new Date(file.uploaded_at).toLocaleDateString() }}</p>
+                            </div>
+                            <button @click="deleteS3Copy(file)" class="px-3 py-1 rounded text-xs font-medium transition bg-red-500 hover:bg-red-600 text-white whitespace-nowrap">Delete from S3</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
 
             <!-- Storage Summary Table -->
             <div class="bg-white rounded-lg shadow-md p-6 mb-6">
@@ -320,6 +383,9 @@
                             storageCategories: [],
                             usingFallbackPricing: false,
                             lastUpdated: null,
+                            databaseBackup: null,
+                            databaseBackupError: null,
+                            onlyInS3: [],
                             backupTasks: {},
                             showSettings: false,
                             configForm: {
@@ -368,6 +434,18 @@
                                 Object.entries(this.backupTasks).filter(([, task]) => task.status === 'running')
                             );
                         },
+                        databaseBackupState() {
+                            const { last_backup, sessions_since } = this.databaseBackup;
+                            if (!last_backup) return { color: 'text-red-600' };
+                            const days = Math.floor((Date.now() - new Date(last_backup)) / 86400000);
+                            if (sessions_since) {
+                                return {
+                                    color: 'text-yellow-600',
+                                    reason: `${sessions_since} imaging session${sessions_since > 1 ? 's' : ''} uploaded since then.`
+                                };
+                            }
+                            return { color: days >= 30 ? 'text-yellow-600' : 'text-green-600' };
+                        },
                         hasAnyBackupRunning() {
                             return Object.values(this.backupTasks).some(task => task.status === 'running');
                         }
@@ -384,14 +462,70 @@
                         async loadStorageCategories(forceRefresh = false) {
                             const url = forceRefresh ? `${this.apiBase}/api/storage-categories?force_refresh=true` : `${this.apiBase}/api/storage-categories`;
                             const res = await axios.get(url);
-                            this.storageCategories = res.data.categories || res.data;
+                            // The database has its own card
+                            this.storageCategories = (res.data.categories || res.data).filter(c => c.name !== 'Database Backups');
                             this.usingFallbackPricing = res.data.using_fallback_pricing || false;
                             this.lastUpdated = res.data.last_updated;
+                        },
+                        async loadDatabaseBackup() {
+                            try {
+                                const res = await axios.get(`${this.apiBase}/api/database-backups`);
+                                this.databaseBackup = res.data;
+                                this.databaseBackupError = null;
+                            } catch (error) {
+                                this.databaseBackupError = error.response?.data?.detail || error.message;
+                            }
+                        },
+                        async loadOnlyInS3() {
+                            try {
+                                const res = await axios.get(`${this.apiBase}/api/processed-files/only-in-s3`);
+                                this.onlyInS3 = res.data.files;
+                            } catch (error) {
+                                console.error('Failed to load files only in S3:', error);
+                            }
+                        },
+                        async checkProcessedFiles() {
+                            const category = 'Processed File Check';
+                            this.backupTasks[category] = { status: 'running' };
+                            try {
+                                const { data } = await axios.post(`${this.apiBase}/api/processed-files/check`);
+                                if (data.success) {
+                                    this.pollBackupTask(category, data.task_id);
+                                    return;
+                                }
+                                alert(data.message);
+                            } catch (error) {
+                                alert(`Could not check: ${error.response?.data?.detail || error.message}`);
+                            }
+                            delete this.backupTasks[category];
+                        },
+                        async deleteS3Copy(file) {
+                            if (!confirm(`Delete the S3 copy of ${file.path}?\n\nIt no longer exists on this computer, so this removes the last copy.`)) {
+                                return;
+                            }
+                            try {
+                                await axios.delete(`${this.apiBase}/api/processed-files/${file.id}/s3-copy`);
+                            } catch (error) {
+                                alert(`Could not delete: ${error.response?.data?.detail || error.message}`);
+                            }
+                            await this.loadOnlyInS3();
+                        },
+                        describeCheck(check) {
+                            const changes = [['new', 'new'], ['updated', 'edited'], ['moved', 'moved'], ['removed', 'removed from the catalog'], ['errors', 'errors']]
+                                .filter(([key]) => check[key]).map(([key, label]) => `${check[key]} ${label}`);
+                            let text = changes.length ? changes.join(', ') : 'No changes';
+                            if (check.only_in_s3) text += `. ${check.only_in_s3} deleted here but still in S3`;
+                            if (check.unavailable_sessions.length) {
+                                text += `. Left alone because their files are not available: ${check.unavailable_sessions.join(', ')}`;
+                            }
+                            return text;
                         },
                         async refreshData(forceStorageRefresh = false) {
                             await Promise.all([
                                 this.loadStatus(), 
                                 this.loadTempInfo(), 
+                                this.loadDatabaseBackup(),
+                                this.loadOnlyInS3(),
                                 this.loadStorageCategories(forceStorageRefresh)
                             ]);
                         },
@@ -428,7 +562,7 @@
                                 // Restore backup state for each active task
                                 for (const [taskId, taskInfo] of Object.entries(activeTasks)) {
                                     if (taskInfo.category) {
-                                        this.backupTasks[taskInfo.category] = { status: 'running', progress: taskInfo.progress };
+                                        this.backupTasks[taskInfo.category] = { status: 'running', taskId, progress: taskInfo.progress };
                                         // Start polling for this task
                                         this.pollBackupTask(taskInfo.category, taskId);
                                     }
@@ -527,7 +661,9 @@
                                 return;
                             }
                             
-                            const confirmMsg = `Start backing up ${categoryName}?\n\nThis will upload files that haven't been backed up yet.`;
+                            const confirmMsg = categoryName === 'Database Backups'
+                                ? 'Back up the database now?'
+                                : `Start backing up ${categoryName}?\n\nThis will upload files that haven't been backed up yet.`;
                             if (!confirm(confirmMsg)) {
                                 return;
                             }
@@ -547,7 +683,7 @@
                                         this.pollBackupTask(categoryName, response.data.task_id);
                                     } else {
                                         this.backupTasks[categoryName] = { status: 'complete' };
-                                        await this.refreshData(true);
+                                        await this.refreshData(true).catch(e => console.error('Refresh error:', e));
                                     }
                                 } else {
                                     alert(`Backup failed: ${response.data.message}`);
@@ -582,13 +718,19 @@
                                 if (task.status === 'complete') {
                                     this.backupTasks[categoryName] = { status: 'complete' };
                                     await this.refreshData(true).catch(e => console.error('Refresh error:', e));
-                                    alert(`Backup finished for ${categoryName}: ${this.describeResult(task.result)}`);
+                                    if (categoryName === 'Processed File Check') {
+                                        alert(task.result?.check ? `Check finished. ${this.describeCheck(task.result.check)}` : 'Check stopped');
+                                        return;
+                                    }
+                                    const outcome = task.result?.stopped ? 'stopped' : 'finished';
+                                    const rest = task.result?.stopped ? '\n\nStart it again to back up the rest.' : '';
+                                    alert(`Backup ${outcome} for ${categoryName}: ${this.describeResult(task.result)}${task.result?.check ? '\n\nFile check: ' + this.describeCheck(task.result.check) : ''}${rest}`);
                                 } else if (task.status === 'error') {
                                     delete this.backupTasks[categoryName];
                                     alert(`Backup failed: ${task.error}`);
                                 } else {
                                     const before = this.backupTasks[categoryName]?.progress?.finished;
-                                    this.backupTasks[categoryName] = { status: 'running', progress: task.progress };
+                                    this.backupTasks[categoryName] = { status: 'running', taskId, progress: task.progress };
                                     if (before !== undefined && task.progress?.finished !== before) {
                                         this.loadStatus().catch(e => console.error('Status error:', e));
                                     }
@@ -597,6 +739,18 @@
                             };
 
                             setTimeout(poll, 1000);
+                        },
+                        async stopBackup(categoryName) {
+                            const task = this.backupTasks[categoryName];
+                            if (categoryName !== 'Processed File Check' && !confirm(`Stop backing up ${categoryName}?\n\nEverything already uploaded is kept. The upload in progress is discarded and starts over next time.`)) {
+                                return;
+                            }
+                            try {
+                                await axios.post(`${this.apiBase}/api/backup/task/${task.taskId}/stop`);
+                                if (task.progress) task.progress.stopping = true;
+                            } catch (error) {
+                                alert(`Could not stop the backup: ${error.response?.data?.detail || error.message}`);
+                            }
                         },
                         formatDuration(seconds) {
                             const minutes = Math.max(1, Math.round(seconds / 60));
@@ -636,8 +790,14 @@
                             return date.toLocaleDateString() + ' ' + date.toLocaleTimeString();
                         },
                         async cleanupOrphans() {
-                            if (confirm('Delete orphaned archives?')) {
-                                alert('Cleanup will be implemented next');
+                            if (!confirm('Delete archives left behind by interrupted backups? These are temporary copies; your library is not touched.')) {
+                                return;
+                            }
+                            try {
+                                await axios.post(`${this.apiBase}/api/cleanup-orphans`);
+                                await this.loadTempInfo();
+                            } catch (error) {
+                                alert(`Could not clean up: ${error.response?.data?.detail || error.message}`);
                             }
                         }
                     },

@@ -23,7 +23,8 @@ from config import load_config
 # Import all models from main models.py
 from models import DatabaseManager, DatabaseService, ImagingSession as SessionModel, ProcessedFile
 from s3_backup.manager import S3BackupManager, S3BackupConfig
-from s3_backup.progress import BackupProgress
+from s3_backup.progress import BackupProgress, BackupStopped
+from processed_catalog import ProcessedFileCataloger
 from s3_backup.processing_file_backup import ProcessingSessionFileBackup
 from s3_backup.models import Base as BackupBase, S3BackupArchive, S3BackupSessionNote, S3BackupProcessingSession, S3BackupProcessedFileRecord, S3BackupProcessingSessionSummary
 
@@ -882,6 +883,8 @@ backup_tasks = {}
 # Structure: {session_id: {"status": "running"|"complete"|"error", "started_at": datetime, ...}}
 backup_tasks_by_session = {}
 
+PROCESSED_CHECK = "Processed File Check"
+
 # BackupProgress for each bulk backup, by task_id
 backup_progress = {}
 
@@ -1015,7 +1018,7 @@ async def backup_raw_files(request: BackupRequest):
 
                     if result.success:
                         stats["uploaded"] += 1
-                    else:
+                    elif not progress.stopping:
                         logger.error(f"Failed to backup session {session_id}: {result.error}")
                         stats["failed"] += 1
                         progress.failed(session_id, result.error)
@@ -1394,13 +1397,22 @@ async def backup_processed_intermediate(request: BackupRequest):
         def do_backup():
             stats = {"uploaded": 0, "skipped": 0, "failed": 0}
 
-            for session_id in progress.track(session_ids, name=str, stats=stats):
+            # Pick up new, edited, moved and deleted files first
+            check = check_processed_files(progress)
+            if check:
+                stats["check"] = check
+
+            for session_id in progress.track(
+                session_ids, name=str, stats=stats, sizes_are_uploads=True,
+                size=lambda sid: processing_file_backup.pending_upload_size(sid, ['intermediate'], request.force)
+            ):
                 try:
                     result = processing_file_backup.backup_session_files(
                         session_id=session_id,
                         subfolders=['intermediate'],
                         file_types=None,
-                        force=request.force
+                        force=request.force,
+                        progress=progress
                     )
 
                     stats['uploaded'] += result.get('uploaded', 0)
@@ -1410,6 +1422,7 @@ async def backup_processed_intermediate(request: BackupRequest):
                 except Exception as e:
                     logger.error(f"Failed to backup intermediate files for {session_id}: {e}")
                     stats['failed'] += 1
+                    progress.failed(session_id, str(e))
 
             return stats
 
@@ -1457,13 +1470,22 @@ async def backup_processed_final(request: BackupRequest):
         def do_backup():
             stats = {"uploaded": 0, "skipped": 0, "failed": 0}
 
-            for session_id in progress.track(session_ids, name=str, stats=stats):
+            # Pick up new, edited, moved and deleted files first
+            check = check_processed_files(progress)
+            if check:
+                stats["check"] = check
+
+            for session_id in progress.track(
+                session_ids, name=str, stats=stats, sizes_are_uploads=True,
+                size=lambda sid: processing_file_backup.pending_upload_size(sid, ['final'], request.force)
+            ):
                 try:
                     result = processing_file_backup.backup_session_files(
                         session_id=session_id,
                         subfolders=['final'],
                         file_types=None,
-                        force=request.force
+                        force=request.force,
+                        progress=progress
                     )
 
                     stats['uploaded'] += result.get('uploaded', 0)
@@ -1473,6 +1495,7 @@ async def backup_processed_final(request: BackupRequest):
                 except Exception as e:
                     logger.error(f"Failed to backup final files for {session_id}: {e}")
                     stats['failed'] += 1
+                    progress.failed(session_id, str(e))
 
             return stats
 
@@ -1488,6 +1511,144 @@ async def backup_processed_final(request: BackupRequest):
     except Exception as e:
         logger.error(f"Error starting final backup: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+def check_processed_files(progress: BackupProgress) -> Optional[dict]:
+    """Update the catalog of processed files. None if the user stopped it."""
+    cataloger = ProcessedFileCataloger(load_config()[0].paths.database_path)
+    try:
+        return cataloger.check_all(on_file=progress.scanning)
+    except BackupStopped:
+        return None
+    finally:
+        cataloger.engine.dispose()
+
+
+@app.post("/api/processed-files/check", response_model=BackupResponse)
+async def start_processed_file_check():
+    """Update the catalog of processed files without backing anything up."""
+    if not db_service:
+        raise HTTPException(status_code=503, detail="Database not initialized")
+
+    if any(task["status"] == "running" for task in backup_tasks.values()):
+        return BackupResponse(success=False, message="A backup is running. It checks processed files itself")
+
+    progress = BackupProgress("files")
+
+    def do_check():
+        check = check_processed_files(progress)
+        return {"check": check} if check else {"stopped": True}
+
+    task_id = f"processed_check_{asyncio.current_task().get_name()}"
+    asyncio.create_task(run_backup_task(task_id, task_id, do_check, category=PROCESSED_CHECK, progress=progress))
+    return BackupResponse(success=True, message="Checking processed files", task_id=task_id)
+
+
+def _only_in_s3(session_db) -> list:
+    """Backup records of processed files that no longer exist locally."""
+    rows = session_db.query(S3BackupProcessedFileRecord, ProcessedFile).join(
+        ProcessedFile, ProcessedFile.id == S3BackupProcessedFileRecord.processed_file_id
+    ).all()
+
+    missing = []
+    for record, processed_file in rows:
+        path = Path(processed_file.file_path)
+        # Without the session folder, the drive is probably just not mounted
+        folder = next((p for p in path.parents if p.name == record.processing_session_id), None)
+        if not path.exists() and folder and folder.exists():
+            missing.append((record, processed_file))
+    return missing
+
+
+@app.get("/api/processed-files/only-in-s3")
+def get_files_only_in_s3():
+    """Processed files that were deleted locally but still have a copy in S3."""
+    if not db_service:
+        raise HTTPException(status_code=503, detail="Database not initialized")
+
+    session_db = db_service.db_manager.get_session()
+    try:
+        return {"files": [
+            {
+                "id": processed_file.id,
+                "session_id": record.processing_session_id,
+                "path": processed_file.file_path.split(f"/{record.processing_session_id}/", 1)[-1],
+                "s3_key": record.s3_key,
+                "size": record.file_size,
+                "uploaded_at": record.uploaded_at.isoformat() + "Z" if record.uploaded_at else None
+            }
+            for record, processed_file in _only_in_s3(session_db)
+        ]}
+    finally:
+        session_db.close()
+
+
+@app.delete("/api/processed-files/{file_id}/s3-copy")
+def delete_s3_copy(file_id: int):
+    """Delete the S3 copy and catalog entry of a file that was deleted locally."""
+    if not backup_manager or not backup_manager.s3_config.enabled:
+        raise HTTPException(status_code=400, detail="S3 backup is disabled")
+
+    session_db = db_service.db_manager.get_session()
+    try:
+        match = next((m for m in _only_in_s3(session_db) if m[1].id == file_id), None)
+        if not match:
+            raise HTTPException(status_code=409, detail="This file exists locally or is not in S3")
+
+        record, processed_file = match
+        backup_manager.s3_client.delete_object(Bucket=record.s3_bucket, Key=record.s3_key)
+        logger.info(f"Deleted S3 copy at the user's request: {record.s3_key}")
+        session_db.delete(record)
+        session_db.flush()
+        session_db.delete(processed_file)
+        session_db.commit()
+        return {"success": True}
+    except HTTPException:
+        raise
+    except Exception as e:
+        session_db.rollback()
+        logger.error(f"Error deleting S3 copy of file {file_id}: {e}")
+        raise HTTPException(status_code=502, detail=str(e))
+    finally:
+        session_db.close()
+
+
+@app.get("/api/database-backups")
+def get_database_backups():
+    """When the database was last backed up, and what has changed since."""
+    if not backup_manager:
+        raise HTTPException(status_code=503, detail="Backup manager not initialized")
+
+    if not backup_manager.s3_config.enabled:
+        raise HTTPException(status_code=400, detail="S3 backup is disabled")
+
+    try:
+        backups = backup_manager.database_backups()
+    except Exception as e:
+        logger.error(f"Error listing database backups: {e}")
+        raise HTTPException(status_code=502, detail=str(e))
+
+    last = backups[0] if backups else None
+    sessions_since = 0
+    if last:
+        # S3BackupArchive.uploaded_at is in local time
+        since = last["uploaded_at"].astimezone().replace(tzinfo=None)
+        session_db = db_service.db_manager.get_session()
+        try:
+            sessions_since = session_db.query(S3BackupArchive).filter(
+                S3BackupArchive.uploaded_at > since
+            ).count()
+        finally:
+            session_db.close()
+
+    return {
+        "last_backup": last["uploaded_at"].isoformat() if last else None,
+        "last_size": last["size"] if last else 0,
+        "count": len(backups),
+        "oldest_backup": backups[-1]["uploaded_at"].isoformat() if backups else None,
+        "keep": backup_manager.database_backups_to_keep,
+        "sessions_since": sessions_since
+    }
 
 
 @app.post("/api/backup/database", response_model=BackupResponse)
@@ -1513,43 +1674,17 @@ async def backup_database(request: BackupRequest):
                 message="Database file not found"
             )
         
-        def do_backup():
-            try:
-                # Create timestamped backup key
-                timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-                s3_key = f"backups/database/fits_cataloger_{timestamp}.db"
-                
-                # Upload database
-                with open(db_path, 'rb') as f:
-                    backup_manager.s3_client.upload_fileobj(
-                        f,
-                        backup_manager.s3_config.bucket,
-                        s3_key,
-                        ExtraArgs={
-                            'ContentType': 'application/x-sqlite3',
-                            'Tagging': 'backup_policy=standard'
-                        }
-                    )
-                
-                file_size = db_path.stat().st_size
-                
-                return {
-                    "uploaded": 1,
-                    "size": file_size,
-                    "s3_key": s3_key
-                }
-                
-            except Exception as e:
-                logger.error(f"Failed to backup database: {e}")
-                raise
+        result = await asyncio.to_thread(backup_manager.backup_database, db_path)
+        if not result['success']:
+            return BackupResponse(success=False, message=result['error'])
         
-        result = await asyncio.to_thread(do_backup)
+        message = "Database backed up successfully"
+        if result['removed']:
+            message += f". Removed {result['removed']} old backup(s)"
+        if result.get('cleanup_error'):
+            message += f". Old backups could not be removed: {result['cleanup_error']}"
         
-        return BackupResponse(
-            success=True,
-            message="Database backed up successfully",
-            stats=result
-        )
+        return BackupResponse(success=True, message=message, stats=result)
         
     except Exception as e:
         logger.error(f"Error backing up database: {e}")
@@ -1563,6 +1698,34 @@ async def get_backup_task_status(task_id: str):
         raise HTTPException(status_code=404, detail="Task not found")
 
     return with_progress(task_id, backup_tasks[task_id])
+
+
+@app.post("/api/backup/task/{task_id}/stop")
+async def stop_backup_task(task_id: str):
+    """Ask a running bulk backup to stop. What is already uploaded is kept."""
+    task = backup_tasks.get(task_id)
+    if not task or task_id not in backup_progress:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    if task["status"] != "running":
+        return {"success": False, "message": "This backup has already finished"}
+
+    logger.info(f"Stopping backup task {task_id}")
+    backup_progress[task_id].stop()
+    return {"success": True, "message": "Stopping"}
+
+
+@app.post("/api/cleanup-orphans")
+async def cleanup_orphans():
+    """Delete archives left in the temp directory by interrupted backups."""
+    if not backup_manager:
+        raise HTTPException(status_code=503, detail="Backup manager not initialized")
+
+    if any(task["status"] == "running" for task in backup_tasks.values()):
+        raise HTTPException(status_code=409, detail="A backup is running and may be using these files")
+
+    removed = sum(backup_manager.safe_unlink(f) for f in backup_manager.temp_dir.glob("*.tar*"))
+    return {"removed": removed}
 
 
 @app.get("/api/backup/tasks/active")

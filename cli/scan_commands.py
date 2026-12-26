@@ -122,7 +122,14 @@ def _scan_processed_files(config, session_id, scan_all, verbose):
             click.echo(f"Scanning session: {session_id}")
             cataloger.run(Path('.'), session_id)
 
+        summary = cataloger.summary()
         click.echo("✓ Scan complete")
+        click.echo(f"  New: {summary['new']}, updated: {summary['updated']}, "
+                   f"moved: {summary['moved']}, removed from catalog: {summary['removed']}")
+        if summary['only_in_s3']:
+            click.echo(f"  Deleted locally, still in S3: {summary['only_in_s3']}")
+        for unavailable in summary['unavailable_sessions']:
+            click.echo(f"  Left alone, files not available: {unavailable}")
         click.echo("\nNote: Processed files are automatically cataloged during scan")
 
     except Exception as e:
