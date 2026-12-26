@@ -1827,6 +1827,7 @@ def restore():
     thaw       ask AWS to thaw older backups (costs money, takes hours)
     download   download and unpack to the restore folder
     put-back   copy missing files back to the library
+    remove     delete downloads from the restore folder
 
     Backups are given by session ID, or any part of what `list` shows.
     """
@@ -1969,6 +1970,31 @@ def restore_put_back(ctx, search, kind):
             return
         result = manager.put_back(items, BackupProgress())
         click.echo(f"✓ {result['copied']} put back")
+        for error in result['errors']:
+            click.echo(f"✗ {error}")
+    _with_restore_manager(ctx, action)
+
+
+@restore.command('remove')
+@click.argument('search', nargs=-1, required=True)
+@kind_option
+@click.pass_context
+def restore_remove(ctx, search, kind):
+    """Delete downloads from the restore folder.
+
+    The backups in S3 and your library are not changed.
+    """
+    def action(manager):
+        items = [i for i in _find_items(manager, search, kind) if i['downloaded_to']]
+        if not items:
+            click.echo("No downloads found")
+            return
+        for item in items:
+            click.echo(item['downloaded_to'])
+        if not click.confirm(f"Remove {len(items)} downloads?"):
+            return
+        result = manager.remove(items)
+        click.echo(f"✓ Removed {result['removed']}")
         for error in result['errors']:
             click.echo(f"✗ {error}")
     _with_restore_manager(ctx, action)

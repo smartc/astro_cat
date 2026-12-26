@@ -413,6 +413,7 @@
                                 <div v-if="item.downloaded_to" class="flex gap-2">
                                     <a :href="browseUrl(item)" target="_blank" class="px-3 py-1 rounded text-xs font-medium transition whitespace-nowrap bg-gray-200 hover:bg-gray-300 text-gray-700">Browse files</a>
                                     <button v-if="item.kind !== 'database'" @click="putBack([item])" :disabled="hasAnyBackupRunning" :class="restoreButton()" class="px-3 py-1 rounded text-xs font-medium transition whitespace-nowrap">Put back</button>
+                                    <button @click="removeDownloads([item])" :disabled="hasAnyBackupRunning" :class="hasAnyBackupRunning ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-red-500 hover:bg-red-600 text-white'" class="px-3 py-1 rounded text-xs font-medium transition whitespace-nowrap">Remove</button>
                                 </div>
                                 <button v-else-if="item.status === 'ready' && !item.downloaded_to" @click="downloadRestore([item])" :disabled="hasAnyBackupRunning" :class="restoreButton()" class="px-3 py-1 rounded text-xs font-medium transition whitespace-nowrap">Download</button>
                             </div>
@@ -444,6 +445,7 @@
                             <button v-if="restoreIn('frozen').length" @click="estimateRestore" class="px-3 py-1 rounded text-xs font-medium transition bg-blue-500 hover:bg-blue-600 text-white">Thaw {{ restoreIn('frozen').length }}…</button>
                             <button v-if="restoreIn('ready').length" @click="downloadRestore(restoreIn('ready'))" :disabled="hasAnyBackupRunning" :class="restoreButton()" class="px-3 py-1 rounded text-xs font-medium transition">Download {{ restoreIn('ready').length }}</button>
                             <button v-if="restoreIn('downloaded').length" @click="putBack(restoreIn('downloaded'))" :disabled="hasAnyBackupRunning" :class="restoreButton()" class="px-3 py-1 rounded text-xs font-medium transition">Put back {{ restoreIn('downloaded').length }}</button>
+                            <button v-if="restoreIn('removable').length" @click="removeDownloads(restoreIn('removable'))" :disabled="hasAnyBackupRunning" :class="hasAnyBackupRunning ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-red-500 hover:bg-red-600 text-white'" class="px-3 py-1 rounded text-xs font-medium transition">Remove {{ restoreIn('removable').length }}</button>
                             <button @click="restore.selected = []" class="px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700">Clear</button>
                         </div>
                         <p v-if="restoreIn('ready').length" class="mt-2 text-xs text-gray-500" data-download-cost>
@@ -765,6 +767,7 @@
                             return item.status === 'ready' ? 'Ready to download' : 'Needs thawing';
                         },
                         restoreIn(step) {
+                            if (step === 'removable') return this.selectedRestores.filter(i => i.downloaded_to);
                             return this.selectedRestores.filter(i => step === 'downloaded'
                                 ? i.downloaded_to && i.kind !== 'database'
                                 : i.status === step && !i.downloaded_to);
@@ -815,6 +818,17 @@
                         },
                         async downloadRestore(items) {
                             await this.startRestoreTask('download', items);
+                        },
+                        async removeDownloads(items) {
+                            const what = items.length === 1 ? `the download of ${items[0].name}` : `${items.length} downloads`;
+                            if (!confirm(`Remove ${what} from the restore folder?\n\nThe backup in S3 and your library are not changed.`)) return;
+                            try {
+                                const { data } = await axios.post(`${this.apiBase}/api/restore/remove`, { ids: items.map(i => i.id) });
+                                if (data.errors.length) alert(`Problems:\n${this.firstLines(data.errors)}`);
+                            } catch (error) {
+                                alert(`Could not remove: ${error.response?.data?.detail || error.message}`);
+                            }
+                            await this.loadRestore();
                         },
                         async putBack(items) {
                             let preview;

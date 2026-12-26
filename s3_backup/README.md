@@ -698,6 +698,7 @@ python -m s3_backup.cli restore list M13
 python -m s3_backup.cli restore thaw 20210317_4B647307 --kind raw
 python -m s3_backup.cli restore download 20210317_4B647307
 python -m s3_backup.cli restore put-back 20210317_4B647307
+python -m s3_backup.cli restore remove 20210317_4B647307
 ```
 
 - Nothing is ever overwritten.
@@ -705,7 +706,7 @@ python -m s3_backup.cli restore put-back 20210317_4B647307
 - A raw session is one archive, so to get one frame back you restore the whole session.
 - Database backups are only downloaded. To use one, stop astro_cat, rename the current database (and any `-wal` and `-shm` files beside it), and copy the backup into its place.
 - **Browse files** opens a download in the file browser, where you can save single files to your computer. The address shown there also works in Windows Explorer. It is read-only.
-- Downloads stay in the restore folder until you delete them.
+- Downloads stay in the restore folder until you click **Remove**. This doesn't change S3 or your library.
 - If you lost the database, listing and downloading still work. Restore the database first, so that files can be put back.
 
 ## Future Enhancements

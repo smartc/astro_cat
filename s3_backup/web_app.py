@@ -1842,6 +1842,15 @@ async def put_back_restore(request: RestoreRequest):
     )
 
 
+@app.post("/api/restore/remove")
+def remove_restore(request: RestoreRequest):
+    """Delete downloads from the restore folder."""
+    if any(task["status"] == "running" for task in backup_tasks.values()):
+        raise HTTPException(status_code=409, detail="Wait for the running backup, validation or restore to finish")
+    manager = _restore_manager()
+    return manager.remove(_select_for_restore(manager, request.ids))
+
+
 @app.get("/api/database-backups")
 def get_database_backups():
     """When the database was last backed up, and what has changed since."""

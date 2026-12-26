@@ -9,6 +9,7 @@ Everything needed to list and download comes from S3 itself, so this also
 works when the database is lost.
 """
 
+import glob
 import hashlib
 import json
 import logging
@@ -395,6 +396,38 @@ class RestoreManager:
                     shutil.copyfileobj(source, out, 1024**2)
                 os.utime(path, (member.mtime, member.mtime))
 
+    def remove(self, items: List[dict]) -> dict:
+        """Delete downloads from the restore folder. S3 and the library are not touched."""
+        result = {"removed": 0, "errors": []}
+        for item in items:
+            if not item["downloaded_to"]:
+                continue
+            path = self.folder / item["local"]
+            try:
+                # Also earlier downloads of the same backup, which _download_one sets aside
+                for copy in [path, *path.parent.glob(f"{glob.escape(path.name)}.old_*")]:
+                    if copy.is_dir() and not copy.is_symlink():
+                        shutil.rmtree(copy)
+                    else:
+                        copy.unlink()
+                self._save_state("downloaded", item["id"], None)
+                result["removed"] += 1
+                logger.info(f"Removed {path}")
+            except OSError as e:
+                logger.error(f"Could not remove {path}: {e}")
+                result["errors"].append(f"{item['name']}: {e}")
+                continue
+
+            for parent in path.parents:
+                if parent == self.folder:
+                    break
+                try:
+                    parent.rmdir()
+                except OSError:
+                    # Holds other downloads
+                    break
+        return result
+
     # ---- Putting files back ----
 
     def put_back(self, items: List[dict], progress: BackupProgress, dry_run: bool = False) -> dict:
@@ -529,10 +562,14 @@ class RestoreManager:
             logger.warning(f"Ignoring {self.folder / STATE_FILE}: {e}")
         return state
 
-    def _save_state(self, section: str, item_id: str, value: dict):
+    def _save_state(self, section: str, item_id: str, value: Optional[dict]):
+        """Save one entry, or delete it if value is None."""
         with _state_lock:
             state = self._load_state()
-            state[section][item_id] = value
+            if value is None:
+                state[section].pop(item_id, None)
+            else:
+                state[section][item_id] = value
             self.folder.mkdir(parents=True, exist_ok=True)
             temp_path = self.folder / f"{STATE_FILE}.tmp"
             temp_path.write_text(json.dumps(state, indent=2))
