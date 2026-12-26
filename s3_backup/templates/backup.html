@@ -333,8 +333,8 @@
                     </details>
                     <details v-if="validationLogs.length" class="mt-2 text-sm">
                         <summary class="cursor-pointer text-blue-600">Saved logs ({{ validationLogs.length }})</summary>
-                        <div class="overflow-y-auto max-h-64">
-                            <p v-for="log in validationLogs" :key="log" class="py-1"><a :href="`${apiBase}/api/validation/logs/${log}`" target="_blank" class="text-blue-600">{{ log }}</a></p>
+                        <div class="overflow-y-auto max-h-64" style="margin-left: 2rem">
+                            <p v-for="log in validationLogs" :key="log" class="py-1 break-all"><a :href="`${apiBase}/api/validation/logs/${log}`" target="_blank" class="text-blue-600">{{ log }}</a></p>
                         </div>
                     </details>
                     <div v-if="onlyInS3.length" class="mt-4">
