@@ -391,7 +391,7 @@ Database backups stay in S3 Standard so they can be restored without waiting.
 
 ### Processed Files
 
-Each backup of processed files starts by checking the session folders for new, edited, moved and deleted files. You can also run this with **Check now** on the S3 page or `python main.py scan processed --all-sessions`.
+Each backup of processed files starts by checking the session folders for new, edited, moved and deleted files. You can also run this with **Validate Backups** on the S3 page or `python main.py scan processed --all-sessions`.
 
 - **Edited** files and projects replace their copy in S3.
 - **Moved or renamed** files keep their copy and aren't uploaded again.
@@ -399,6 +399,24 @@ Each backup of processed files starts by checking the session folders for new, e
 - If a session folder is missing, or all of its files are, that session is left alone.
 
 PixInsight projects (`.pxiproject` folders, or a `.xosm` file with its `.data` folder) are uploaded as one tar.
+
+### Validating Backups
+
+**Validate Backups** on the S3 page checks that:
+
+- every backup on record is in S3, with the right size
+- nothing in S3 is missing from the records
+- notes in S3 match your local notes
+- every cataloged FITS file is on disk
+- raw sessions haven't changed since they were backed up
+- the catalog of processed files is up to date
+- the newest database backup opens and is current (this downloads it)
+
+It never uploads or deletes backups. If a raw session has changed, **Back up again** replaces its archive in S3. Check the number of files first: if the session has fewer than before, the old archive may be the only copy of the others.
+
+Archives are not opened, because files in Deep Archive have to be restored first.
+
+Tick **Save log** to keep the results as a text file in `Validation_Logs`, next to your image library. Saved logs are listed on the page and are not deleted automatically.
 
 ### Customizing Lifecycle Policy
 

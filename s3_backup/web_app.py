@@ -12,7 +12,7 @@ from typing import Optional
 import json
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -24,6 +24,7 @@ from config import load_config
 from models import DatabaseManager, DatabaseService, ImagingSession as SessionModel, ProcessedFile
 from s3_backup.manager import S3BackupManager, S3BackupConfig
 from s3_backup.progress import BackupProgress, BackupStopped
+from s3_backup.validation import BackupValidator, save_log, saved_logs
 from processed_catalog import ProcessedFileCataloger
 from s3_backup.processing_file_backup import ProcessingSessionFileBackup
 from s3_backup.models import Base as BackupBase, S3BackupArchive, S3BackupSessionNote, S3BackupProcessingSession, S3BackupProcessedFileRecord, S3BackupProcessingSessionSummary
@@ -866,6 +867,12 @@ class BackupRequest(BaseModel):
     """Request model for backup operations."""
     force: bool = False
     limit: Optional[int] = None
+    session_id: Optional[str] = None  # Only this imaging session, even if backed up before
+
+
+class ValidationRequest(BaseModel):
+    """Options for a validation."""
+    save_log: bool = False
 
 
 class BackupResponse(BaseModel):
@@ -883,7 +890,10 @@ backup_tasks = {}
 # Structure: {session_id: {"status": "running"|"complete"|"error", "started_at": datetime, ...}}
 backup_tasks_by_session = {}
 
-PROCESSED_CHECK = "Processed File Check"
+VALIDATION = "Backup Validation"
+
+# Latest validation report
+last_validation: Optional[dict] = None
 
 # BackupProgress for each bulk backup, by task_id
 backup_progress = {}
@@ -973,6 +983,8 @@ async def backup_raw_files(request: BackupRequest):
         from s3_backup.models import S3BackupArchive
 
         query = session_db.query(SessionModel).order_by(SessionModel.date)
+        if request.session_id:
+            query = query.filter(SessionModel.id == request.session_id)
         sessions = query.all()
 
         # Filter to not-backed-up sessions
@@ -982,7 +994,7 @@ async def backup_raw_files(request: BackupRequest):
                 S3BackupArchive.session_id == session.id
             ).first()
 
-            if not archive or request.force:
+            if not archive or request.force or request.session_id:
                 sessions_to_backup.append(session)
 
                 if request.limit and len(sessions_to_backup) >= request.limit:
@@ -1524,24 +1536,74 @@ def check_processed_files(progress: BackupProgress) -> Optional[dict]:
         cataloger.engine.dispose()
 
 
-@app.post("/api/processed-files/check", response_model=BackupResponse)
-async def start_processed_file_check():
-    """Update the catalog of processed files without backing anything up."""
-    if not db_service:
-        raise HTTPException(status_code=503, detail="Database not initialized")
+def validation_log_dir() -> Path:
+    """Where validation logs are saved: next to the image library."""
+    return Path(load_config()[0].paths.image_dir).parent / "Validation_Logs"
+
+
+@app.post("/api/validation", response_model=BackupResponse)
+async def start_validation(request: ValidationRequest):
+    """Check the backups in S3, the local files and the database against each other."""
+    if not backup_manager or not backup_manager.s3_config.enabled:
+        raise HTTPException(status_code=400, detail="S3 backup is disabled")
 
     if any(task["status"] == "running" for task in backup_tasks.values()):
-        return BackupResponse(success=False, message="A backup is running. It checks processed files itself")
+        return BackupResponse(success=False, message="Wait for the running backup or validation to finish")
 
-    progress = BackupProgress("files")
+    progress = BackupProgress("checks")
 
-    def do_check():
-        check = check_processed_files(progress)
-        return {"check": check} if check else {"stopped": True}
+    def do_validation():
+        global last_validation
+        validator = BackupValidator(
+            backup_manager, db_service, load_config()[0], progress, check_processed_files
+        )
+        try:
+            report = validator.run()
+        except BackupStopped:
+            return {"stopped": True}
+        last_validation = report
 
-    task_id = f"processed_check_{asyncio.current_task().get_name()}"
-    asyncio.create_task(run_backup_task(task_id, task_id, do_check, category=PROCESSED_CHECK, progress=progress))
-    return BackupResponse(success=True, message="Checking processed files", task_id=task_id)
+        result = {"validated": True}
+        if request.save_log:
+            try:
+                result["log"] = save_log(report, validation_log_dir())
+            except OSError as e:
+                logger.error(f"Could not save the validation log: {e}")
+                result["log_error"] = str(e)
+        return result
+
+    task_id = f"validation_{asyncio.current_task().get_name()}"
+    asyncio.create_task(run_backup_task(task_id, task_id, do_validation, category=VALIDATION, progress=progress))
+    return BackupResponse(success=True, message="Validating backups", task_id=task_id)
+
+
+@app.get("/api/validation")
+def get_validation():
+    """The latest validation report since the server started, and the saved logs."""
+    report = last_validation
+    if report:
+        # Leave out sessions that were backed up again since
+        session_db = db_service.db_manager.get_session()
+        try:
+            since = datetime.fromisoformat(report["validated_at"])
+            done = {session_id for session_id, in session_db.query(S3BackupArchive.session_id).filter(
+                S3BackupArchive.uploaded_at > since
+            )}
+        finally:
+            session_db.close()
+        report = {**report, "checks": [
+            {**check, "sessions": [s for s in check["sessions"] if s["session_id"] not in done]}
+            for check in report["checks"]
+        ]}
+    return {"report": report, "logs": saved_logs(validation_log_dir())}
+
+
+@app.get("/api/validation/logs/{name}", response_class=PlainTextResponse)
+def get_validation_log(name: str):
+    """One saved validation log."""
+    if name not in saved_logs(validation_log_dir()):
+        raise HTTPException(status_code=404, detail="Log not found")
+    return (validation_log_dir() / name).read_text(encoding="utf-8")
 
 
 def _only_in_s3(session_db) -> list:
