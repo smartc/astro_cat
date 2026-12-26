@@ -387,13 +387,21 @@
                     </details>
                     <details v-if="validationLogs.length" class="mt-2 text-sm">
                         <summary class="cursor-pointer text-blue-600">Saved logs ({{ validationLogs.length }})</summary>
-                        <div class="overflow-y-auto max-h-64" style="margin-left: 2rem">
-                            <p v-for="log in validationLogs" :key="log" class="flex flex-wrap items-center gap-2 py-1 break-all">
+                        <div style="margin-left: 2rem" data-logs>
+                            <label v-for="log in logsOnPage" :key="log" class="flex items-center gap-2 py-1 break-all">
+                                <input type="checkbox" :value="log" v-model="selectedLogs" :aria-label="'Select ' + log">
                                 <a :href="`${apiBase}/api/validation/logs/${log}`" target="_blank" class="text-blue-600">{{ log }}</a>
-                                <button @click="deleteLogs([log])" :aria-label="'Delete ' + log" class="text-xs text-red-600">Delete</button>
-                            </p>
+                            </label>
+                            <div v-if="logPages > 1" class="flex items-center gap-2 mt-2 text-xs text-gray-500">
+                                <button @click="logPage = currentLogPage - 1" :disabled="currentLogPage === 0" :class="currentLogPage === 0 ? 'text-gray-400 cursor-not-allowed' : 'text-blue-600'">Previous</button>
+                                Page {{ currentLogPage + 1 }} of {{ logPages }}
+                                <button @click="logPage = currentLogPage + 1" :disabled="currentLogPage === logPages - 1" :class="currentLogPage === logPages - 1 ? 'text-gray-400 cursor-not-allowed' : 'text-blue-600'">Next</button>
+                            </div>
+                            <div class="flex flex-wrap gap-2 mt-2">
+                                <button @click="selectedLogs = allLogsSelected ? [] : [...validationLogs]" class="px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700">{{ allLogsSelected ? 'Select none' : 'Select all' }}</button>
+                                <button v-if="selectedLogs.length" @click="deleteLogs(selectedLogs)" class="px-3 py-1 rounded text-xs font-medium transition bg-red-500 hover:bg-red-600 text-white">Delete {{ selectedLogs.length }} selected</button>
+                            </div>
                         </div>
-                        <button v-if="validationLogs.length > 1" @click="deleteLogs(validationLogs.slice(1))" class="mt-2 px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700" style="margin-left: 2rem">Delete all but the newest</button>
                     </details>
                     <div v-if="onlyInS3.length" class="mt-4">
                         <p class="font-medium text-gray-800">{{ onlyInS3.length }} deleted here, still in S3 ({{ formatBytes(onlyInS3.reduce((sum, f) => sum + (f.size || 0), 0)) }})</p>
@@ -621,6 +629,9 @@
                             validation: null,
                             showValidation: false,
                             validationLogs: [],
+                            selectedLogs: [],
+                            logPage: 0,
+                            logsPerPage: 10,
                             saveValidationLog: localStorage.getItem('saveValidationLog') !== 'false',
                             backupTasks: {},
                             showSettings: false,
@@ -637,6 +648,20 @@
                         };
                     },
                     computed: {
+                        logPages() {
+                            return Math.ceil(this.validationLogs.length / this.logsPerPage);
+                        },
+                        currentLogPage() {
+                            // The last page can disappear when logs are deleted
+                            return Math.max(0, Math.min(this.logPage, this.logPages - 1));
+                        },
+                        logsOnPage() {
+                            const start = this.currentLogPage * this.logsPerPage;
+                            return this.validationLogs.slice(start, start + this.logsPerPage);
+                        },
+                        allLogsSelected() {
+                            return this.selectedLogs.length === this.validationLogs.length;
+                        },
                         activeRestores() {
                             return this.restore.items.filter(i => i.status === 'thawing' || i.expires_at || i.downloaded_to || i.auto_error);
                         },
@@ -1355,13 +1380,14 @@
                         }
                     },
                     watch: {
+                        validationLogs(logs) {
+                            this.selectedLogs = this.selectedLogs.filter(log => logs.includes(log));
+                        },
                         showSettings(newVal) {
                             if (newVal) {
                                 this.loadConfig();
                             }
-                        }
-                    },
-                    watch: {
+                        },
                         'restore.selected'() {
                             this.restore.estimate = null;
                         },
