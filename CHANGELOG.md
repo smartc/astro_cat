@@ -12,7 +12,7 @@
 
 ### Changed
 
-- Costs on the S3 page and in `estimate-costs` use AWS's current prices for your region, downloaded weekly from their public price list.
+- Costs on the S3 page and in `estimate-costs` use AWS's current prices for your region, downloaded weekly from their public price list. **Edit prices** on the S3 page lets you use your own instead.
 - S3 backup progress shows the live upload speed and the amount uploaded. Backups of processed files show the total to upload, and their progress and time left are based on size instead of the number of sessions.
 
 ### Fixed

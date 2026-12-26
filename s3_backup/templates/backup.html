@@ -240,11 +240,41 @@
                     </table>
                 </div>
                 
-                <div v-if="pricing && pricing.source === 'aws'" class="mt-2 text-xs" :class="pricing.outdated ? 'text-yellow-800' : 'text-gray-500'">
-                    Costs use AWS prices for {{ pricing.region }} in USD, checked {{ new Date(pricing.checked_at).toLocaleDateString() }}<span v-if="pricing.outdated">. Newer prices could not be downloaded</span>
+                <div v-if="pricing" class="mt-2 text-xs" :class="pricing.outdated || pricing.source === 'config' ? 'text-yellow-800' : 'text-gray-500'">
+                    <span v-if="pricing.source === 'aws'">Costs use AWS prices for {{ pricing.region }} in USD, checked {{ new Date(pricing.checked_at).toLocaleDateString() }}</span>
+                    <span v-else-if="pricing.source === 'manual'">Costs use your own prices</span>
+                    <span v-else>⚠️ AWS prices are not available. Costs use your own prices</span>
+                    <span v-if="pricing.outdated">. Newer prices could not be downloaded</span>
+                    <button @click="editPrices" class="ml-2 text-blue-600">Edit prices</button>
                 </div>
-                <div v-else-if="pricing" class="mt-2 text-xs text-yellow-800">
-                    ⚠️ AWS prices are not available. Costs use the prices in s3_config.json
+                <div v-if="priceForm" class="mt-2 p-4 rounded border border-gray-200 text-sm" data-price-form>
+                    <label class="flex items-center gap-2 mb-1"><input type="radio" :value="false" v-model="priceForm.own_prices"> Use AWS prices, updated weekly</label>
+                    <label class="flex items-center gap-2 mb-2"><input type="radio" :value="true" v-model="priceForm.own_prices"> Use my own prices</label>
+                    <div class="overflow-x-auto">
+                        <table>
+                            <thead>
+                                <tr class="text-left text-xs text-gray-500">
+                                    <th class="pr-4 py-1">USD per GB per month</th>
+                                    <th class="pr-4 py-1">AWS</th>
+                                    <th class="py-1">My prices</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="(label, storageClass) in priceLabels" :key="storageClass">
+                                    <td class="pr-4 py-1 text-gray-700">{{ label }}</td>
+                                    <td class="pr-4 py-1 text-gray-700">{{ priceForm.aws ? priceForm.aws.rates[storageClass] : '—' }}</td>
+                                    <td class="py-1"><input type="number" step="any" min="0" v-model.number="priceForm.rates[storageClass]" :aria-label="'My price for ' + label" class="w-24 px-2 py-1 border border-gray-300 rounded"></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="mt-1 text-xs text-gray-500">Your prices are also used if AWS's are not available.</p>
+                    <div class="flex flex-wrap gap-2 mt-3">
+                        <button @click="savePrices" class="px-3 py-1 rounded text-xs font-medium transition bg-blue-500 hover:bg-blue-600 text-white">Save</button>
+                        <button @click="downloadPrices" class="px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700">Check AWS now</button>
+                        <button v-if="priceForm.aws" @click="priceForm.rates = { ...priceForm.aws.rates }" class="px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700">Copy AWS prices to mine</button>
+                        <button @click="priceForm = null" class="px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700">Cancel</button>
+                    </div>
                 </div>
                 <div v-if="lastUpdated" class="mt-2 text-xs text-gray-500">
                     Last refreshed: {{ formatTimestamp(lastUpdated) }}
@@ -440,6 +470,14 @@
                             },
                             storageCategories: [],
                             pricing: null,
+                            priceForm: null,
+                            priceLabels: {
+                                STANDARD: 'Standard',
+                                STANDARD_IA: 'Standard, infrequent access',
+                                GLACIER_IR: 'Glacier Instant',
+                                GLACIER: 'Glacier Flexible',
+                                DEEP_ARCHIVE: 'Deep Archive'
+                            },
                             lastUpdated: null,
                             databaseBackup: null,
                             databaseBackupError: null,
@@ -554,6 +592,32 @@
                             } catch (error) {
                                 console.error('Failed to load files only in S3:', error);
                             }
+                        },
+                        async editPrices() {
+                            try {
+                                this.priceForm = (await axios.get(`${this.apiBase}/api/prices`)).data;
+                            } catch (error) {
+                                alert(`Could not load prices: ${error.response?.data?.detail || error.message}`);
+                            }
+                        },
+                        async downloadPrices() {
+                            try {
+                                const { data } = await axios.get(`${this.apiBase}/api/prices`, { params: { refresh: true } });
+                                this.priceForm.aws = data.aws;
+                            } catch (error) {
+                                alert(`Could not check: ${error.response?.data?.detail || error.message}`);
+                            }
+                        },
+                        async savePrices() {
+                            try {
+                                await axios.post(`${this.apiBase}/api/prices`, { own_prices: this.priceForm.own_prices, rates: this.priceForm.rates });
+                            } catch (error) {
+                                const detail = error.response?.data?.detail;
+                                alert(typeof detail === 'string' ? detail : 'Enter a price above 0 for every storage class');
+                                return;
+                            }
+                            this.priceForm = null;
+                            await this.loadStorageCategories(true);
                         },
                         async loadValidation() {
                             try {

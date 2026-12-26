@@ -94,13 +94,14 @@
   
   "cost_tracking": {
     "track_costs": true,
+    "price_source": "aws",
     "storage_cost_per_gb_per_month": {
       "STANDARD": 0.025,
       "STANDARD_IA": 0.0138,
       "GLACIER_IR": 0.005,
       "GLACIER_FLEXIBLE": 0.00405,
       "DEEP_ARCHIVE": 0.0018,
-      "_comment": "USD. Only used if AWS's current prices for your region can't be downloaded"
+      "_comment": "USD. Used if price_source is manual, or if AWS's prices for your region can't be downloaded"
     },
     "data_transfer_cost_per_gb": {
       "upload": 0.0,

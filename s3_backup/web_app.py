@@ -9,7 +9,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 from datetime import datetime, timedelta
-from typing import List, Optional
+from typing import Dict, List, Optional
 import json
 
 from fastapi import FastAPI, HTTPException, Query
@@ -24,7 +24,15 @@ from config import load_config
 # Import all models from main models.py
 from models import DatabaseManager, DatabaseService, ImagingSession as SessionModel, ProcessedFile
 from s3_backup.manager import S3BackupManager, S3BackupConfig
-from s3_backup.pricing import annual_cost as yearly_cost, get_storage_prices
+from s3_backup.pricing import (
+    DEFAULT_RATES,
+    annual_cost as yearly_cost,
+    configured_rates,
+    get_aws_prices,
+    get_storage_prices,
+    save_own_prices,
+    uses_own_prices,
+)
 from s3_backup.progress import BackupProgress, BackupStopped
 from s3_backup.validation import BackupValidator, ignored_sessions, save_log, saved_logs, set_ignored
 from processed_catalog import ProcessedFileCataloger
@@ -488,6 +496,46 @@ async def update_config(config_update: dict):
         "message": "Configuration updated. Restart the service to apply changes.",
         "requires_restart": True
     }
+
+
+class PriceSettings(BaseModel):
+    """Which storage prices to use for cost estimates."""
+    own_prices: bool
+    rates: Optional[Dict[str, float]] = None  # USD per GB per month
+
+
+@app.get("/api/prices")
+def get_prices(refresh: bool = False):
+    """Your own storage prices and AWS's. `refresh` downloads AWS's again."""
+    if not backup_manager:
+        raise HTTPException(status_code=503, detail="Backup manager not initialized")
+    s3_config = backup_manager.s3_config
+    aws = get_aws_prices(s3_config.region, refresh)
+    if refresh and (not aws or aws["outdated"] or not _checked_just_now(aws)):
+        raise HTTPException(status_code=502, detail="AWS's price list could not be read. See the server log")
+    return {"own_prices": uses_own_prices(s3_config), "rates": configured_rates(s3_config), "aws": aws}
+
+
+def _checked_just_now(prices: dict) -> bool:
+    return datetime.now() - datetime.fromisoformat(prices["checked_at"]) < timedelta(minutes=2)
+
+
+@app.post("/api/prices")
+def update_prices(settings: PriceSettings):
+    """Choose AWS's prices or your own. Applies without a restart."""
+    if not backup_manager:
+        raise HTTPException(status_code=503, detail="Backup manager not initialized")
+    if settings.rates is not None and (
+        settings.rates.keys() != DEFAULT_RATES.keys()
+        or not all(0 < rate < 10 for rate in settings.rates.values())
+    ):
+        raise HTTPException(status_code=400, detail="Enter a price above 0 for every storage class")
+    try:
+        save_own_prices(backup_manager.s3_config, settings.own_prices, settings.rates)
+    except (OSError, ValueError) as e:
+        logger.error(f"Could not save the prices: {e}")
+        raise HTTPException(status_code=500, detail=f"Could not save the prices: {e}")
+    return {"success": True}
 
 
 @app.post("/api/config/validate")

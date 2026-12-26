@@ -87,24 +87,58 @@ def _load_saved(region: str) -> Optional[dict]:
     return None
 
 
-def get_storage_prices(s3_config) -> dict:
-    """Storage prices for the configured region, in USD per GB per month.
+def configured_rates(s3_config) -> Dict[str, float]:
+    """The prices in s3_config.json, by storage class as S3 names it."""
+    configured = s3_config.config.get("cost_tracking", {}).get("storage_cost_per_gb_per_month", {})
+    return {
+        storage_class: configured.get(_config_name(storage_class), default)
+        for storage_class, default in DEFAULT_RATES.items()
+    }
 
-    Uses AWS's prices, or the last ones saved if AWS can't be reached. Without
-    either, uses the prices in s3_config.json.
+
+def _config_name(storage_class: str) -> str:
+    return "GLACIER_FLEXIBLE" if storage_class == "GLACIER" else storage_class
+
+
+def uses_own_prices(s3_config) -> bool:
+    """Whether to use the prices in s3_config.json instead of AWS's."""
+    return s3_config.config.get("cost_tracking", {}).get("price_source") == "manual"
+
+
+def save_own_prices(s3_config, own_prices: bool, rates: Optional[Dict[str, float]] = None):
+    """Choose between AWS's prices and your own, and save your own if given."""
+    config = json.loads(s3_config.config_path.read_text())
+    for target in (config, s3_config.config):
+        costs = target.setdefault("cost_tracking", {})
+        costs["price_source"] = "manual" if own_prices else "aws"
+        if rates:
+            costs.setdefault("storage_cost_per_gb_per_month", {}).update(
+                {_config_name(storage_class): rate for storage_class, rate in rates.items()}
+            )
+
+    # In one step, so a crash can't leave half a file
+    temp_path = s3_config.config_path.with_suffix(".tmp")
+    temp_path.write_text(json.dumps(config, indent=2))
+    temp_path.replace(s3_config.config_path)
+
+
+def get_aws_prices(region: str, refresh: bool = False) -> Optional[dict]:
+    """AWS's prices for a region, or the last ones saved. None without either.
+
+    Args:
+        region: AWS region
+        refresh: Download them again even if the saved ones are recent
 
     Returns:
-        Dict with rates by S3 storage class, region, source ('aws' or
-        'config'), checked_at, and outdated if AWS's prices are due a refresh
-        that failed
+        Dict with region, rates, checked_at, and outdated if they are due a
+        refresh that failed
     """
     global _last_failure
-    region = s3_config.region
     saved = _load_saved(region)
-    recent = saved and datetime.now() - datetime.fromisoformat(saved["checked_at"]) < MAX_AGE
+    recent = bool(saved) and datetime.now() - datetime.fromisoformat(saved["checked_at"]) < MAX_AGE
     just_failed = _last_failure is not None and time.monotonic() - _last_failure < RETRY_SECONDS
 
-    if not recent and not just_failed:
+    if refresh or not (recent or just_failed):
         try:
             saved = {"region": region, "rates": _fetch_rates(region), "checked_at": datetime.now().isoformat()}
             recent = True
@@ -119,15 +153,32 @@ def get_storage_prices(s3_config) -> dict:
             except OSError as e:
                 logger.warning(f"Could not save the AWS prices: {e}")
 
-    if saved:
-        return {**saved, "source": "aws", "outdated": not recent}
+    return {**saved, "outdated": not recent} if saved else None
 
-    configured = s3_config.config.get("cost_tracking", {}).get("storage_cost_per_gb_per_month", {})
-    rates = {
-        storage_class: configured.get("GLACIER_FLEXIBLE" if storage_class == "GLACIER" else storage_class, default)
-        for storage_class, default in DEFAULT_RATES.items()
+
+def get_storage_prices(s3_config) -> dict:
+    """The storage prices to use, in USD per GB per month.
+
+    Uses AWS's prices, or the ones in s3_config.json if the user chose those
+    or AWS's are not available.
+
+    Returns:
+        Dict with rates by S3 storage class, region, source ('aws', 'manual'
+        or 'config' if AWS's are not available), checked_at and outdated
+    """
+    own_prices = uses_own_prices(s3_config)
+    if not own_prices:
+        prices = get_aws_prices(s3_config.region)
+        if prices:
+            return {**prices, "source": "aws"}
+
+    return {
+        "region": s3_config.region,
+        "rates": configured_rates(s3_config),
+        "checked_at": None,
+        "source": "manual" if own_prices else "config",
+        "outdated": False,
     }
-    return {"region": region, "rates": rates, "checked_at": None, "source": "config", "outdated": False}
 
 
 def annual_cost(sizes: Dict[str, int], rates: Dict[str, float], long_term_class: str) -> float:
