@@ -6,6 +6,11 @@
     <title>S3 Backup Manager</title>
     <style>
         details > :not(summary) { margin-left: 1rem; }
+        /* The settings window */
+        dialog { width: 48rem; max-width: calc(100vw - 1rem); max-height: calc(100vh - 2rem); padding: 0; border: 0; border-radius: 0.5rem; }
+        dialog[open] { display: flex; flex-direction: column; margin: auto; }
+        dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+        body:has(dialog[open]) { overflow: hidden; }
         button:disabled { opacity: 0.5; cursor: not-allowed; }
     </style>
 </head>
@@ -21,9 +26,9 @@
                         <p v-else class="text-green-600 text-sm">✓ Backing up to {{ status.bucket }} ({{ status.region }})</p>
                     </div>
                     <div class="flex gap-2">
-                        <button @click="toggleSettings" data-settings-button
+                        <button @click="openSettings" data-settings-button
                                 class="px-4 py-2 rounded font-medium transition bg-gray-500 hover:bg-gray-600 text-white">
-                            {{ showSettings ? 'Close Settings' : status.bucket ? '⚙️ Settings' : '⚙️ Set Up' }}
+                            {{ status.bucket ? '⚙️ Settings' : '⚙️ Set Up' }}
                         </button>
                         <button v-if="status.bucket" @click="toggleEnabled"
                                 :class="status.enabled ? 'bg-red-500 hover:bg-red-600' : 'bg-green-500 hover:bg-green-600'"
@@ -77,8 +82,12 @@
             </div>
 
             <!-- Settings -->
-            <div v-if="showSettings && config" class="bg-white rounded-lg shadow-md p-6 mb-6 text-sm" data-settings>
-                <h2 class="text-xl font-bold text-gray-800 mb-4">Connection</h2>
+            <dialog ref="settings" class="bg-white shadow-xl text-sm" aria-labelledby="settings-title" @cancel.prevent="closeSettings" data-settings>
+            <div class="flex justify-between items-center px-6 py-4 border-b">
+                <h2 id="settings-title" class="text-xl font-bold text-gray-800">{{ config?.bucket ? 'S3 Settings' : 'Set Up S3 Backup' }}</h2>
+                <button @click="closeSettings" :disabled="!!settingsBusy" class="text-gray-500 hover:text-gray-700 text-2xl leading-none" aria-label="Close" data-close-settings>&times;</button>
+            </div>
+            <div v-if="config" class="p-6 overflow-y-auto">
 
                 <div v-if="config.bucket && !setup" class="mb-6">
                     <p>Bucket: <strong class="break-words">{{ config.bucket }}</strong> ({{ config.aws_region }})</p>
@@ -167,17 +176,14 @@
                     </section>
                 </div>
 
-                <p v-if="settingsBusy" class="mb-4 text-gray-500" role="status">{{ settingsBusy }}</p>
-                <ul v-if="steps" class="mb-6 space-y-1" role="status" data-steps>
+                <ul v-if="steps" ref="steps" class="mb-6 space-y-1" role="status" data-steps>
                     <li v-for="step in steps" :key="step.text" :class="step.ok ? 'text-gray-700' : 'text-red-600'">
                         {{ step.ok ? '✓' : '✗' }} {{ step.text }}<template v-if="step.detail">: {{ step.detail }}</template>
                     </li>
                 </ul>
-                <p v-if="settingsMessage" class="mb-6 p-3 rounded border" :class="settingsMessage.ok ? 'bg-green-50 border-green-200 text-green-700' : 'bg-red-50 border-red-200 text-red-700'" role="status" data-settings-message>{{ settingsMessage.text }}</p>
-
-                <template v-if="config.bucket && !setup">
-                    <h2 class="text-xl font-bold text-gray-800 mb-4 pt-4 border-t">Backup Settings</h2>
-                    <form @submit.prevent="saveSettings" class="space-y-4 max-w-xl" data-backup-settings>
+                <details v-if="config.bucket && !setup" class="pt-4 border-t" data-backup-details>
+                    <summary class="cursor-pointer font-bold text-gray-800">Backup Settings</summary>
+                    <form @submit.prevent="saveSettings" class="space-y-4 max-w-xl mt-4" data-backup-settings>
                         <h3 class="font-bold text-gray-800">When backups move to cheaper storage</h3>
                         <div v-for="(label, rule) in storageLabels" :key="rule">
                             <label class="block font-medium text-gray-700 mb-1" :for="'storage-' + rule">{{ label }}</label>
@@ -209,8 +215,14 @@
                         </div>
                         <button type="submit" :disabled="settingsBusy" class="px-4 py-2 rounded font-medium bg-green-500 hover:bg-green-600 text-white" data-save-settings>Save Settings</button>
                     </form>
-                </template>
+                </details>
             </div>
+            <!-- Always in view, wherever you scrolled to -->
+            <div v-if="settingsBusy || settingsMessage" class="px-6 py-4 border-t" role="status">
+                <p v-if="settingsBusy" class="text-gray-500">{{ settingsBusy }}</p>
+                <p v-else class="p-3 rounded border" :class="settingsMessage.ok ? 'bg-green-50 border-green-200 text-green-700' : 'bg-red-50 border-red-200 text-red-700'" data-settings-message>{{ settingsMessage.text }}</p>
+            </div>
+            </dialog>
 
             <!-- Storage Summary Table -->
             <div class="bg-white rounded-lg shadow-md p-6 mb-6">
@@ -678,7 +690,6 @@
                             logsPerPage: 10,
                             saveValidationLog: localStorage.getItem('saveValidationLog') !== 'false',
                             backupTasks: {},
-                            showSettings: false,
                             config: null,
                             settingsForm: null,
                             setup: null,
@@ -1198,17 +1209,22 @@
                                 connections: data.connections, backup_bucket: data.backup_bucket || ''
                             };
                         },
-                        async toggleSettings() {
-                            this.showSettings = !this.showSettings;
+                        async openSettings() {
                             this.setup = this.steps = this.settingsMessage = null;
-                            if (!this.showSettings) return;
                             try {
                                 await this.loadConfig();
-                                if (!this.config.bucket) await this.startSetup();
                             } catch (error) {
-                                this.showSettings = false;
                                 alert(`Could not load the settings: ${this.errorText(error)}`);
+                                return;
                             }
+                            this.$refs.settings.showModal();
+                            if (!this.config.bucket) await this.startSetup();
+                        },
+                        closeSettings() {
+                            const typed = this.setup?.key_id || this.setup?.secret;
+                            if (this.settingsBusy || (typed && !confirm('Close without saving the access key?'))) return;
+                            this.setup = null;  // Don't keep a typed key
+                            this.$refs.settings.close();
                         },
                         async startSetup() {
                             this.steps = this.settingsMessage = null;
@@ -1542,6 +1558,9 @@
                     watch: {
                         validationLogs(logs) {
                             this.selectedLogs = this.selectedLogs.filter(log => logs.includes(log));
+                        },
+                        steps(steps) {
+                            if (steps) this.$nextTick(() => this.$refs.steps?.scrollIntoView({ block: 'nearest' }));
                         },
                         newBucket(bucket) {
                             if (bucket) localStorage.setItem('newBucket', bucket);
