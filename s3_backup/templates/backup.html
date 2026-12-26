@@ -306,18 +306,6 @@
                                     {{ databaseBackup.count }} in S3.
                                 </p>
                                 <p v-if="databaseBackup.next_removes" class="text-sm text-gray-600">The next backup will delete the oldest{{ databaseBackup.next_removes > 1 ? ` ${databaseBackup.next_removes}` : '' }}.</p>
-                                <details class="mt-2 text-sm" :open="!!databaseForm" data-database-form>
-                                    <summary @click.prevent="databaseForm = databaseForm ? null : { keep: databaseBackup.keep, min_age_days: databaseBackup.min_age_days }" class="cursor-pointer text-blue-600">Backup retention settings</summary>
-                                    <div v-if="databaseForm" class="mt-2">
-                                        <label class="flex flex-wrap items-center gap-2 mb-2">Always keep the newest <input type="number" min="0" step="1" v-model.number="databaseForm.keep" class="w-24 px-2 py-1 border border-gray-300 rounded"> backups</label>
-                                        <label class="flex flex-wrap items-center gap-2">Never delete backups less than <input type="number" min="0" step="1" v-model.number="databaseForm.min_age_days" class="w-24 px-2 py-1 border border-gray-300 rounded"> days old</label>
-                                        <p class="mt-2 text-xs text-gray-500">A backup is deleted only if neither applies, after the next database backup. To keep them all, set the number of backups to 0.</p>
-                                        <div class="flex gap-2 mt-3">
-                                            <button @click="saveDatabaseSettings" class="px-3 py-1 rounded text-xs font-medium transition bg-blue-500 hover:bg-blue-600 text-white">Save</button>
-                                            <button @click="databaseForm = null" class="px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700">Cancel</button>
-                                        </div>
-                                    </div>
-                                </details>
                             </template>
                         </div>
                         <button @click="startBackup('Database Backups')"
@@ -328,6 +316,18 @@
                             {{ isBackingUp('Database Backups') ? 'Backing up…' : '📤 Back up now' }}
                         </button>
                     </div>
+                    <details v-if="databaseBackup && !databaseBackupError" class="mt-2 text-sm" :open="!!databaseForm" data-database-form>
+                        <summary @click.prevent="databaseForm = databaseForm ? null : { keep: databaseBackup.keep, min_age_days: databaseBackup.min_age_days }" class="cursor-pointer text-blue-600">Backup retention settings</summary>
+                        <div v-if="databaseForm" class="mt-2">
+                            <label class="flex flex-wrap items-center gap-2 mb-2">Always keep the newest <input type="number" min="0" step="1" v-model.number="databaseForm.keep" class="w-24 px-2 py-1 border border-gray-300 rounded"> backups</label>
+                            <label class="flex flex-wrap items-center gap-2">Never delete backups less than <input type="number" min="0" step="1" v-model.number="databaseForm.min_age_days" class="w-24 px-2 py-1 border border-gray-300 rounded"> days old</label>
+                            <p class="mt-2 text-xs text-gray-500">A backup is deleted only if neither applies, after the next database backup. To keep them all, set the number of backups to 0.</p>
+                            <div class="flex gap-2 mt-3">
+                                <button @click="saveDatabaseSettings" class="px-3 py-1 rounded text-xs font-medium transition bg-blue-500 hover:bg-blue-600 text-white">Save</button>
+                                <button @click="databaseForm = null" class="px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700">Cancel</button>
+                            </div>
+                        </div>
+                    </details>
                 </div>
                 <div data-processed-files>
                     <div class="flex flex-wrap justify-between items-center gap-4">
@@ -387,8 +387,20 @@
                     </details>
                     <details v-if="validationLogs.length" class="mt-2 text-sm">
                         <summary class="cursor-pointer text-blue-600">Saved logs ({{ validationLogs.length }})</summary>
-                        <div class="overflow-y-auto max-h-64" style="margin-left: 2rem">
-                            <p v-for="log in validationLogs" :key="log" class="py-1 break-all"><a :href="`${apiBase}/api/validation/logs/${log}`" target="_blank" class="text-blue-600">{{ log }}</a></p>
+                        <div style="margin-left: 2rem" data-logs>
+                            <label v-for="log in logsOnPage" :key="log" class="flex items-center gap-2 py-1 break-all">
+                                <input type="checkbox" :value="log" v-model="selectedLogs" :aria-label="'Select ' + log">
+                                <a :href="`${apiBase}/api/validation/logs/${log}`" target="_blank" class="text-blue-600">{{ log }}</a>
+                            </label>
+                            <div v-if="logPages > 1" class="flex items-center gap-2 mt-2 text-xs text-gray-500">
+                                <button @click="logPage = currentLogPage - 1" :disabled="currentLogPage === 0" :class="currentLogPage === 0 ? 'text-gray-400 cursor-not-allowed' : 'text-blue-600'">Previous</button>
+                                Page {{ currentLogPage + 1 }} of {{ logPages }}
+                                <button @click="logPage = currentLogPage + 1" :disabled="currentLogPage === logPages - 1" :class="currentLogPage === logPages - 1 ? 'text-gray-400 cursor-not-allowed' : 'text-blue-600'">Next</button>
+                            </div>
+                            <div class="flex flex-wrap gap-2 mt-2">
+                                <button @click="selectedLogs = allLogsSelected ? [] : [...validationLogs]" class="px-3 py-1 rounded text-xs font-medium transition bg-gray-200 hover:bg-gray-300 text-gray-700">{{ allLogsSelected ? 'Select none' : 'Select all' }}</button>
+                                <button v-if="selectedLogs.length" @click="deleteLogs(selectedLogs)" class="px-3 py-1 rounded text-xs font-medium transition bg-red-500 hover:bg-red-600 text-white">Delete {{ selectedLogs.length }} selected</button>
+                            </div>
                         </div>
                     </details>
                     <div v-if="onlyInS3.length" class="mt-4">
@@ -617,6 +629,9 @@
                             validation: null,
                             showValidation: false,
                             validationLogs: [],
+                            selectedLogs: [],
+                            logPage: 0,
+                            logsPerPage: 10,
                             saveValidationLog: localStorage.getItem('saveValidationLog') !== 'false',
                             backupTasks: {},
                             showSettings: false,
@@ -633,6 +648,20 @@
                         };
                     },
                     computed: {
+                        logPages() {
+                            return Math.ceil(this.validationLogs.length / this.logsPerPage);
+                        },
+                        currentLogPage() {
+                            // The last page can disappear when logs are deleted
+                            return Math.max(0, Math.min(this.logPage, this.logPages - 1));
+                        },
+                        logsOnPage() {
+                            const start = this.currentLogPage * this.logsPerPage;
+                            return this.validationLogs.slice(start, start + this.logsPerPage);
+                        },
+                        allLogsSelected() {
+                            return this.selectedLogs.length === this.validationLogs.length;
+                        },
                         activeRestores() {
                             return this.restore.items.filter(i => i.status === 'thawing' || i.expires_at || i.downloaded_to || i.auto_error);
                         },
@@ -967,6 +996,16 @@
                             }
                             const problems = result.errors.length ? `\n\nProblems:\n${this.firstLines(result.errors)}` : '';
                             alert(`${stopped}${result.downloaded} downloaded to ${result.folder}${problems}`);
+                        },
+                        async deleteLogs(names) {
+                            if (!confirm(`Delete ${names.length === 1 ? names[0] : `${names.length} saved logs`}?`)) return;
+                            try {
+                                const { data } = await axios.post(`${this.apiBase}/api/validation/logs/delete`, { names });
+                                this.validationLogs = data.logs;
+                            } catch (error) {
+                                alert(`Could not delete: ${error.response?.data?.detail || error.message}`);
+                                await this.loadValidation();
+                            }
                         },
                         async loadValidation() {
                             try {
@@ -1341,13 +1380,14 @@
                         }
                     },
                     watch: {
+                        validationLogs(logs) {
+                            this.selectedLogs = this.selectedLogs.filter(log => logs.includes(log));
+                        },
                         showSettings(newVal) {
                             if (newVal) {
                                 this.loadConfig();
                             }
-                        }
-                    },
-                    watch: {
+                        },
                         'restore.selected'() {
                             this.restore.estimate = null;
                         },

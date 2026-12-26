@@ -966,6 +966,11 @@ class IgnoreRequest(BaseModel):
     ignored: bool = True
 
 
+class LogNames(BaseModel):
+    """Saved validation logs."""
+    names: List[str]
+
+
 class DatabaseBackupSettings(BaseModel):
     """Which old database backups to delete."""
     keep: int = Field(ge=0, le=10000)
@@ -1728,6 +1733,20 @@ def ignore_sessions(request: IgnoreRequest):
     finally:
         session_db.close()
     return {"success": True}
+
+
+@app.post("/api/validation/logs/delete")
+def delete_validation_logs(request: LogNames):
+    """Delete saved validation logs."""
+    log_dir = validation_log_dir()
+    # Only names of actual logs, so nothing else can be deleted
+    for name in set(request.names) & set(saved_logs(log_dir)):
+        try:
+            (log_dir / name).unlink(missing_ok=True)
+        except OSError as e:
+            logger.error(f"Could not delete {log_dir / name}: {e}")
+            raise HTTPException(status_code=500, detail=f"Could not delete {name}: {e}")
+    return {"logs": saved_logs(log_dir)}
 
 
 @app.get("/api/validation/logs/{name}", response_class=PlainTextResponse)
