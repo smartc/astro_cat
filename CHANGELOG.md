@@ -1,10 +1,18 @@
 # Changelog
 
-## Unreleased
+## v1.9.0
+
+Changes since v1.8.0.
+
+### Before you update
+
+- Restart the service after updating.
+- If your AWS user has a custom policy, add `s3:RestoreObject` for restoring backups and `s3:GetLifecycleConfiguration` for the health checks. `AmazonS3FullAccess` already includes both.
+- Make a new database backup, because older ones could miss recent changes (see "Fixed" below).
 
 ### Added
 
-- **Restore backups from S3**, on the S3 page or with `python -m s3_backup.cli restore`. Find a backup, see the cost and request it from Deep Archive, have it downloaded when it is ready, browse its files, and put missing files back in the library without overwriting anything. Your AWS user needs the `s3:RestoreObject` permission.
+- **Restore backups from S3**, on the S3 page or with `python -m s3_backup.cli restore`. Find a backup, see the cost and request it from Deep Archive, have it downloaded when it is ready, browse its files, and put missing files back in the library without overwriting anything.
 - **Stop button for S3 backups.** What is already uploaded is kept, the upload in progress is discarded, and the next backup picks up the rest.
 - **Validate Backups** on the S3 page compares S3, your local files and the database. It finds missing backups, files in S3 without a record, notes and raw sessions that changed since they were backed up, missing FITS files, and an outdated or damaged database backup. Changed raw sessions can be backed up again or ignored from the results. Tick **Save log** to keep a copy of the results in `Validation_Logs`, next to the image library.
 - **Backup Health** on the S3 page replaces the Temporary Storage card. It checks the S3 connection, the storage rules in S3, whether raw, intermediate and final files are backed up, temporary space and leftover files, compression, and the result of the last validation.
@@ -26,7 +34,7 @@
 - PixInsight projects inside other folders are now cataloged and backed up whole. Before, only the small `.xosm` file was backed up, without its `.data` folder.
 - Projects changed after their first backup are now backed up again.
 - Processed files with the same name in different folders of a session no longer overwrite each other in S3. New uploads keep their folder names.
-- **Database backups could miss recent changes.** They now include everything, and a damaged database is reported instead of being uploaded. Make a new backup after updating.
+- **Database backups could miss recent changes.** They now include everything, and a damaged database is reported instead of being uploaded.
 - Temporary archives are deleted when an S3 upload fails, and the **Clean Up** button on the S3 page now works.
 
 ## v1.8.0
