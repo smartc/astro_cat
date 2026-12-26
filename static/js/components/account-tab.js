@@ -25,6 +25,12 @@ const AccountTab = {
         };
     },
 
+    computed: {
+        icons() {
+            return window.Icons;
+        }
+    },
+
     template: `
         <div class="space-y-6">
             <div class="bg-white rounded-lg shadow p-6">
@@ -54,16 +60,18 @@ const AccountTab = {
                 </div>
             </form>
 
-            <div class="bg-white rounded-lg shadow p-6">
+            <div class="bg-white rounded-lg shadow px-6 py-4">
                 <h2 class="text-xl font-semibold mb-2">Passkeys</h2>
-                <p class="text-sm text-gray-600 mb-4">Log in with your fingerprint, face, PIN or security key. A passkey only works on the address you add it on. Your password keeps working too.</p>
-                <ul v-if="passkeys.length" class="divide-y divide-gray-100 mb-4">
-                    <li v-for="passkey in passkeys" :key="passkey.id" class="py-2 flex justify-between items-center">
-                        <div class="min-w-0">
-                            <p class="font-medium text-gray-800 break-words">{{ passkey.name }}</p>
-                            <p class="text-xs text-gray-500">{{ passkey.hostname }} · Added {{ formatDate(passkey.created_at) }} · {{ passkey.last_used_at ? 'Last used ' + formatDate(passkey.last_used_at) : 'Not used yet' }}</p>
+                <p class="text-sm text-gray-600 mb-3">Log in with your fingerprint, face, PIN or security key. A passkey only works on the address you add it on. Your password keeps working too.</p>
+                <ul v-if="passkeys.length" class="space-y-2 mb-3 max-w-xl">
+                    <li v-for="passkey in passkeys" :key="passkey.id" class="px-3 py-2 flex items-center bg-gray-50 border border-gray-300 rounded">
+                        <span v-html="icons.key" class="flex-shrink-0 text-blue-600 mr-3"></span>
+                        <div class="flex-1 min-w-0">
+                            <p class="text-sm font-semibold text-gray-800 break-words">{{ passkey.name }}</p>
+                            <p class="text-xs text-gray-500 break-words">{{ passkey.hostname }} · Added {{ formatDate(passkey.created_at) }} · {{ passkey.last_used_at ? 'Last used ' + formatDate(passkey.last_used_at) : 'Not used yet' }}</p>
                         </div>
-                        <button type="button" @click="removePasskey(passkey)" class="text-sm text-red-600 hover:text-red-800 ml-3">Remove</button>
+                        <button type="button" @click="removePasskey(passkey)" :aria-label="'Remove ' + passkey.name"
+                                class="flex-shrink-0 ml-3 px-3 py-1 text-sm text-red-600 bg-white border border-gray-300 rounded hover:bg-red-50">Remove</button>
                     </li>
                 </ul>
                 <div v-if="passkeysSupported" class="flex flex-wrap items-center gap-3">
