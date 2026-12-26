@@ -23,6 +23,7 @@ sys.path.append(str(Path(__file__).parent.parent))
 from config import load_config
 # Import all models from main models.py
 from models import DatabaseManager, DatabaseService, ImagingSession as SessionModel, ProcessedFile
+from s3_backup.health import run_checks
 from s3_backup.manager import S3BackupManager, S3BackupConfig
 from s3_backup.pricing import (
     DEFAULT_RATES,
@@ -36,7 +37,9 @@ from s3_backup.pricing import (
 )
 from s3_backup.progress import BackupProgress, BackupStopped
 from s3_backup.restore import RestoreManager
-from s3_backup.validation import BackupValidator, ignored_sessions, save_log, saved_logs, set_ignored
+from s3_backup.validation import (
+    BackupValidator, backed_up_since, ignored_sessions, save_log, save_result, saved_logs, set_ignored
+)
 from processed_catalog import ProcessedFileCataloger
 from s3_backup.processing_file_backup import ProcessingSessionFileBackup
 from s3_backup.models import Base as BackupBase, S3BackupArchive, S3BackupSessionNote, S3BackupProcessingSession, S3BackupProcessedFileRecord, S3BackupProcessingSessionSummary
@@ -788,68 +791,14 @@ async def get_status():
     finally:
         session_db.close()
 
-@app.get("/api/temp-info")
-async def get_temp_info():
-    """Get temp directory information."""
+@app.get("/api/health")
+def get_health():
+    """Quick checks of the backup setup."""
     if not backup_manager:
         raise HTTPException(status_code=503, detail="Backup manager not initialized")
-    
-    import shutil
-    
-    temp_dir = backup_manager.temp_dir
-    
-    if not temp_dir.exists():
-        return {
-            "exists": False,
-            "path": str(temp_dir),
-            "total": 0,
-            "used": 0,
-            "free": 0,
-            "usage_percent": 0,
-            "largest_session_id": None,
-            "largest_session_size": 0,
-            "required_with_buffer": 0,
-            "has_space": True,
-            "orphaned_archives": 0,
-            "orphaned_size": 0
-        }
-    
-    try:
-        stat = shutil.disk_usage(temp_dir)
-    except Exception as e:
-        logger.error(f"Error getting disk usage: {e}")
-        stat = type('obj', (object,), {'total': 0, 'used': 0, 'free': 0})()
-    
-    # Get largest session with error handling
-    try:
-        largest_session_id, largest_size = backup_manager.get_largest_session_size()
-    except Exception as e:
-        logger.error(f"Error getting largest session: {e}")
-        largest_session_id, largest_size = None, 0
-    
-    # Check for orphaned archives
-    try:
-        archives = list(temp_dir.glob("*.tar*"))
-        archive_size = sum(f.stat().st_size for f in archives)
-    except Exception as e:
-        logger.error(f"Error checking orphaned archives: {e}")
-        archives = []
-        archive_size = 0
-    
-    return {
-        "exists": True,
-        "path": str(temp_dir),
-        "total": stat.total,
-        "used": stat.used,
-        "free": stat.free,
-        "usage_percent": (stat.used / stat.total * 100) if stat.total > 0 else 0,
-        "largest_session_id": largest_session_id,
-        "largest_session_size": largest_size,
-        "required_with_buffer": int(largest_size * 1.1) if largest_size else 0,
-        "has_space": stat.free >= int(largest_size * 1.1) if largest_size else True,
-        "orphaned_archives": len(archives),
-        "orphaned_size": archive_size
-    }
+
+    busy = any(task["status"] == "running" for task in backup_tasks.values())
+    return {"checks": run_checks(backup_manager, db_service, busy)}
 
 
 @app.get("/api/sessions")
@@ -1676,6 +1625,13 @@ async def start_validation(request: ValidationRequest):
         except BackupStopped:
             return {"stopped": True}
         last_validation = report
+        session_db = db_service.db_manager.get_session()
+        try:
+            save_result(session_db, report)
+        except Exception as e:
+            logger.error(f"Could not remember the validation result: {e}")
+        finally:
+            session_db.close()
 
         result = {"validated": True}
         if request.save_log:
@@ -1699,10 +1655,7 @@ def get_validation():
         # Leave out sessions that were backed up again since
         session_db = db_service.db_manager.get_session()
         try:
-            since = datetime.fromisoformat(report["validated_at"])
-            done = {session_id for session_id, in session_db.query(S3BackupArchive.session_id).filter(
-                S3BackupArchive.uploaded_at > since
-            )}
+            done = backed_up_since(session_db, datetime.fromisoformat(report["validated_at"]))
             ignored = ignored_sessions(session_db)
         finally:
             session_db.close()

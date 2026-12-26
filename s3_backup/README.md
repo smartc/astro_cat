@@ -423,6 +423,17 @@ Archives are not opened, because files in Deep Archive have to be restored first
 
 Tick **Save log** to keep the results as a text file in `Validation_Logs`, next to your image library. Saved logs are listed on the page, where you can also delete them. They are not deleted automatically.
 
+### Backup Health
+
+The **Backup Health** card on the S3 page runs these quick checks each time the page loads:
+
+- the S3 bucket is reachable
+- the bucket has the lifecycle rules that move backups to cheaper storage and remove interrupted uploads (needs the `s3:GetLifecycleConfiguration` permission)
+- the temporary folder has room for the largest session
+- no temporary files are left from interrupted backups
+- `pigz` is installed, for faster compression
+- the backups were validated in the last 90 days, with nothing left to review
+
 ### Customizing Lifecycle Policy
 
 Use the generator script to create custom policies:
