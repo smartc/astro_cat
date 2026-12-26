@@ -21,7 +21,8 @@
   "backup_rules": {
     "database_files": {
       "keep_backups": 10,
-      "_comment": "Older database backups are deleted after each new one. 0 keeps them all"
+      "min_age_days": 30,
+      "_comment": "After each new database backup, those beyond keep_backups and older than min_age_days are deleted. keep_backups 0 keeps them all"
     },
     "raw_lights": {
       "archive_policy": "fast",
@@ -62,10 +63,8 @@
   },
   
   "restore_settings": {
-    "default_tier": "Standard",
     "default_days": 7,
-    "restore_path": "/path/to/restore",
-    "_comment": "Tiers: Expedited (1-5 min), Standard (3-5 hrs), Bulk (5-12 hrs)"
+    "_comment": "How long thawed copies stay available. Files are restored to restore_folder in config.json"
   },
   
   "archive_settings": {
@@ -94,13 +93,19 @@
   
   "cost_tracking": {
     "track_costs": true,
+    "price_source": "aws",
     "storage_cost_per_gb_per_month": {
       "STANDARD": 0.025,
       "STANDARD_IA": 0.0138,
       "GLACIER_IR": 0.005,
       "GLACIER_FLEXIBLE": 0.00405,
       "DEEP_ARCHIVE": 0.0018,
-      "_comment": "ca-west-1 pricing (USD) - update as needed"
+      "_comment": "USD. Used if price_source is manual, or if AWS's prices for your region can't be downloaded"
+    },
+    "retrieval_cost_per_gb": {
+      "DEEP_ARCHIVE_BULK": 0.005,
+      "DEEP_ARCHIVE_STANDARD": 0.022,
+      "GLACIER_FLEXIBLE_STANDARD": 0.011
     },
     "data_transfer_cost_per_gb": {
       "upload": 0.0,

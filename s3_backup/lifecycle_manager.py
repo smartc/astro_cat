@@ -212,27 +212,18 @@ class LifecycleManager:
         return policy
 
 
-def estimate_costs(total_gb: float, storage_class: str = 'DEEP_ARCHIVE', region: str = 'us-east-1') -> Dict[str, float]:
+def estimate_costs(total_gb: float, storage_class: str, rates: Dict[str, float]) -> Dict[str, float]:
     """Estimate monthly and annual storage costs.
 
     Args:
         total_gb: Total storage in gigabytes
         storage_class: S3 storage class
-        region: AWS region
+        rates: USD per GB per month by storage class, from s3_backup.pricing
 
     Returns:
         Dictionary with cost estimates
     """
-    # Costs per GB/month (approximate, varies by region)
-    costs_per_gb = {
-        'STANDARD': 0.023,
-        'STANDARD_IA': 0.0125,
-        'GLACIER_FLEXIBLE_RETRIEVAL': 0.0036,
-        'GLACIER_IR': 0.0040,
-        'DEEP_ARCHIVE': 0.00099
-    }
-
-    cost_per_gb = costs_per_gb.get(storage_class, 0.023)
+    cost_per_gb = rates['GLACIER' if storage_class == 'GLACIER_FLEXIBLE_RETRIEVAL' else storage_class]
     monthly_cost = total_gb * cost_per_gb
     annual_cost = monthly_cost * 12
 

@@ -50,8 +50,8 @@
                 </div>
             </div>
             <div v-else class="flex items-center gap-4">
-                <span class="text-gray-400 text-sm">Session:</span>
-                <span class="font-mono text-green-600 font-semibold">{{ sessionId || 'Loading...' }}</span>
+                <span class="text-gray-400 text-sm">{{ restoredPath ? 'Restored from S3:' : 'Session:' }}</span>
+                <span class="font-mono text-green-600 font-semibold">{{ restoredPath || sessionId || 'Loading...' }}</span>
             </div>
         </div>
 
@@ -101,6 +101,7 @@
             data() {
                 return {
                     sessionId: '',
+                    restoredPath: '',
                     sessionDetails: null,
                     webdavUrl: '',
                     iframeSrc: '',
@@ -126,16 +127,19 @@
 
                 async loadWebDAVInfo() {
                     try {
-                        const response = await fetch(`/api/webdav/session/${this.sessionId}`);
+                        const response = await fetch(this.restoredPath
+                            ? `/api/webdav/restored/${this.restoredPath.split('/').map(encodeURIComponent).join('/')}`
+                            : `/api/webdav/session/${this.sessionId}`);
                         
                         if (!response.ok) {
-                            throw new Error(`Failed to load WebDAV info: ${response.statusText}`);
+                            const { detail } = await response.json().catch(() => ({}));
+                            throw new Error(detail || `Failed to load WebDAV info: ${response.statusText}`);
                         }
 
                         const webdavInfo = await response.json();
 
                         // Set the WebDAV base URL
-                        this.webdavUrl = webdavInfo.webdav_base;
+                        this.webdavUrl = this.restoredPath ? webdavInfo.webdav_root : webdavInfo.webdav_base;
                         this.iframeSrc = webdavInfo.webdav_root;
 
                         // Debug logging
@@ -259,8 +263,11 @@
                 // Get session ID from URL parameter
                 const urlParams = new URLSearchParams(window.location.search);
                 this.sessionId = urlParams.get('session_id');
+                this.restoredPath = urlParams.get('restored') || '';
 
-                if (!this.sessionId) {
+                if (this.restoredPath) {
+                    this.loadWebDAVInfo();
+                } else if (!this.sessionId) {
                     this.showError('No session ID provided');
                 } else {
                     this.loadProcessingSessionDetails();

@@ -126,6 +126,9 @@ For better security, you can create a custom IAM policy with only the required p
         "s3:PutBucketLifecycleConfiguration",
         "s3:PutObject",
         "s3:GetObject",
+        "s3:GetObjectVersion",
+        "s3:ListBucketVersions",
+        "s3:RestoreObject",
         "s3:DeleteObject",
         "s3:DeleteObjectVersion",
         "s3:PutObjectTagging",
@@ -379,11 +382,11 @@ The lifecycle policy includes 6 tag-based rules covering all combinations:
 
 ### Database Backups
 
-Each backup is a complete, checked copy of the database, taken safely while astro_cat is running. After a successful upload, astro_cat keeps the 10 newest backups and permanently deletes older ones. Backups less than 30 days old are never deleted. To change the limit, set `keep_backups` in `s3_config.json` (`0` keeps everything):
+Each backup is a complete, checked copy of the database, taken safely while astro_cat is running. After a successful upload, astro_cat keeps the 10 newest backups and permanently deletes older ones. Backups less than 30 days old are never deleted. To change these limits, open **Backup retention settings** on the database card of the S3 page, or edit `s3_config.json` and restart (`keep_backups` `0` keeps everything):
 
 ```json
 "backup_rules": {
-  "database_files": { "keep_backups": 10 }
+  "database_files": { "keep_backups": 10, "min_age_days": 30 }
 }
 ```
 
@@ -519,6 +522,14 @@ The `lifecycle_policy.json` uses S3 object tags for flexible archival (abbreviat
 See `lifecycle_policy.json` for the complete policy with all 10 rules.
 
 ### Storage Classes & Costs
+
+The S3 page shows the yearly cost of your backups, using AWS's public price list for your region. Prices are downloaded weekly, without using your AWS account. If that fails, the last downloaded prices are used, then the ones in `s3_config.json`. New uploads are priced at the storage class they will move to.
+
+The same prices are used to estimate the cost of a restore. To verify them, use the links to AWS's pricing page and price lists under the storage summary.
+
+To use your own prices, click **Edit prices** under the storage summary. This sets `price_source` to `manual` and fills in `storage_cost_per_gb_per_month` in `s3_config.json`, which you can also edit by hand (restart afterwards).
+
+The prices below are for us-east-1 and vary by region.
 
 | Storage Class | Cost/GB/Month | Retrieval Time | Use Case |
 |--------------|---------------|----------------|----------|
@@ -675,29 +686,32 @@ If you see "Access Denied" even for `aws s3 ls`, your IAM user lacks S3 permissi
 
 ## Restoring from Backup
 
-**Note**: Restore functionality is planned for future release.
+Use **Restore** on the S3 page, or `python -m s3_backup.cli restore`. Your AWS user needs the `s3:RestoreObject` permission (see the policy above).
 
-Manual restore process:
+1. **Find** what you need by session ID, object, camera or date.
+2. **Thaw** it, if it is in Glacier or Deep Archive. You see the cost first. From Deep Archive, Bulk takes up to 48 hours and Standard up to 12. Thawed copies stay available for 7 days (`default_days` in `s3_config.json`).
+3. **Download** it. With **Download when ready** (the default), astro_cat checks every hour and downloads it for you, also after a restart. If the network is down or the disk is full, it keeps trying. The S3 page shows the state of each restore. Files are checked for damage and unpacked into `restore_folder`.
+4. **Put back** (optional) copies files that are missing from your library to where the catalog has them.
+
 ```bash
-# 1. Request restore from Glacier (via AWS Console or CLI)
-aws s3api restore-object \
-  --bucket your-bucket-name \
-  --key backups/raw/2024/SESSION_ID.tar \
-  --restore-request Days=7,GlacierJobParameters={Tier=Standard}
-
-# 2. Wait 3-5 hours for Standard tier
-
-# 3. Download
-aws s3 cp s3://your-bucket-name/backups/raw/2024/SESSION_ID.tar ./
-
-# 4. Extract
-tar -xf SESSION_ID.tar
+python -m s3_backup.cli restore list M13
+python -m s3_backup.cli restore thaw 20210317_4B647307 --kind raw
+python -m s3_backup.cli restore download 20210317_4B647307
+python -m s3_backup.cli restore put-back 20210317_4B647307
+python -m s3_backup.cli restore remove 20210317_4B647307
 ```
+
+- Nothing is ever overwritten.
+- Raw frames are matched to the catalog by file name and capture time. Any that don't match stay in the restore folder, and are listed.
+- A raw session is one archive, so to get one frame back you restore the whole session.
+- Database backups are only downloaded. To use one, stop astro_cat, rename the current database (and any `-wal` and `-shm` files beside it), and copy the backup into its place.
+- **Browse files** opens a download in the file browser, where you can save single files to your computer. The address shown there also works in Windows Explorer. It is read-only.
+- Downloads stay in the restore folder until you click **Remove**. This doesn't change S3 or your library.
+- If you lost the database, listing and downloading still work. Restore the database first, so that files can be put back.
 
 ## Future Enhancements
 
 - [ ] Web interface for backup management
-- [ ] Automated restore functionality
 - [ ] Processing session backups
 - [ ] Final output selective backups
 - [ ] Backup verification scheduling

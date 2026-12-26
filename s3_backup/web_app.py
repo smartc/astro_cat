@@ -6,15 +6,16 @@ Runs on port 8083, designed to be embedded in main app via iframe.
 import asyncio
 import logging
 import sys
+from collections import defaultdict
 from pathlib import Path
 from datetime import datetime, timedelta
-from typing import List, Optional
+from typing import Dict, List, Optional
 import json
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # Add parent directory to path
 sys.path.append(str(Path(__file__).parent.parent))
@@ -23,7 +24,18 @@ from config import load_config
 # Import all models from main models.py
 from models import DatabaseManager, DatabaseService, ImagingSession as SessionModel, ProcessedFile
 from s3_backup.manager import S3BackupManager, S3BackupConfig
+from s3_backup.pricing import (
+    DEFAULT_RATES,
+    annual_cost as yearly_cost,
+    configured_rates,
+    get_aws_prices,
+    get_storage_prices,
+    price_sources,
+    save_own_prices,
+    uses_own_prices,
+)
 from s3_backup.progress import BackupProgress, BackupStopped
+from s3_backup.restore import RestoreManager
 from s3_backup.validation import BackupValidator, ignored_sessions, save_log, saved_logs, set_ignored
 from processed_catalog import ProcessedFileCataloger
 from s3_backup.processing_file_backup import ProcessingSessionFileBackup
@@ -113,6 +125,33 @@ async def update_storage_cache():
             await asyncio.sleep(3600)  # Retry in 1 hour on error
 
 
+async def download_thawed_backups():
+    """Download requested restores once they have thawed.
+
+    What to wait for is kept in the restore folder, so this carries on after a
+    restart. S3 is only contacted while something is pending.
+    """
+    manager = None
+    restore_check["next"] = datetime.now()
+    while True:
+        try:
+            manager = manager or _restore_manager()
+            busy = any(task["status"] == "running" for task in backup_tasks.values())
+            if not busy and datetime.now() >= restore_check["next"] and await asyncio.to_thread(manager.has_pending):
+                items = await asyncio.to_thread(manager.due)
+                restore_check["last"] = datetime.now()
+                logger.info(f"Checked requested restores: {len(items)} ready to download")
+                started = not items or (await _start_restore_task(
+                    lambda progress: {"action": "download", "automatic": True, **manager.download(items, progress)}
+                )).success
+                if started:
+                    restore_check["next"] = datetime.now() + RESTORE_CHECK_INTERVAL
+        except Exception as e:
+            logger.error(f"Could not check requested restores: {e}")
+            restore_check["next"] = datetime.now() + timedelta(minutes=5)
+        await asyncio.sleep(60)
+
+
 async def _get_storage_categories_internal(session_db):
     """Internal function with all the logic from get_storage_categories."""
     from sqlalchemy import func
@@ -127,7 +166,7 @@ async def _get_storage_categories_internal(session_db):
     if not backup_manager or not backup_manager.s3_config.enabled:
         return {
             "categories": [],
-            "using_fallback_pricing": False,
+            "pricing": None,
             "s3_disabled": True
         }
 
@@ -137,11 +176,13 @@ async def _get_storage_categories_internal(session_db):
         from pathlib import Path
         
         categories = []
-        using_fallback_pricing = False
+        # Can wait on the network
+        prices = await asyncio.to_thread(get_storage_prices, backup_manager.s3_config)
+        rates = prices["rates"]
         
         def get_s3_stats(prefix):
             file_count = 0
-            total_size = 0
+            sizes = defaultdict(int)
             paginator = backup_manager.s3_client.get_paginator('list_objects_v2')
             
             for page in paginator.paginate(Bucket=backup_manager.s3_config.bucket, Prefix=prefix):
@@ -150,8 +191,8 @@ async def _get_storage_categories_internal(session_db):
                 for obj in page['Contents']:
                     if not obj['Key'].endswith('/'):
                         file_count += 1
-                        total_size += obj['Size']
-            return file_count, total_size
+                        sizes[obj.get('StorageClass', 'STANDARD')] += obj['Size']
+            return file_count, sizes
         
         # Category 1: Imaging Sessions
         all_fits = session_db.query(FitsFile).all()
@@ -174,10 +215,8 @@ async def _get_storage_categories_internal(session_db):
         local_not_backed_count = len(sessions_with_local_files - backed_up_sessions)
 
         raw_path = backup_manager.s3_config.config['s3_paths']['raw_archives']
-        s3_files_raw, s3_size_raw = get_s3_stats(raw_path)
-
-        annual_cost, is_fallback = calculate_s3_cost(s3_size_raw, "DEEP_ARCHIVE")
-        using_fallback_pricing = using_fallback_pricing or is_fallback
+        s3_files_raw, s3_sizes_raw = get_s3_stats(raw_path)
+        annual_cost = yearly_cost(s3_sizes_raw, rates, "DEEP_ARCHIVE")
 
         categories.append({
             "name": "Imaging Sessions",
@@ -185,7 +224,7 @@ async def _get_storage_categories_internal(session_db):
             "s3_files": s3_files_raw,
             "local_not_in_s3": local_not_backed_count,
             "local_storage": total_local_size,
-            "s3_storage": s3_size_raw,
+            "s3_storage": sum(s3_sizes_raw.values()),
             "backed_up_size": backed_up_size,
             "storage_class": "Deep Archive",
             "backup_pct": (backed_up_size / total_local_size * 100) if total_local_size > 0 else 0,
@@ -209,10 +248,9 @@ async def _get_storage_categories_internal(session_db):
         imaging_not_in_s3 = len([sid for sid in local_imaging_files.keys() if sid not in s3_imaging_notes])
         
         notes_path = backup_manager.s3_config.config['s3_paths']['session_notes']
-        s3_notes_count, s3_notes_size = get_s3_stats(notes_path)
+        s3_notes_count, s3_notes_sizes = get_s3_stats(notes_path)
         
-        annual_cost, is_fallback = calculate_s3_cost(s3_notes_size, "STANDARD_IA")
-        using_fallback_pricing = using_fallback_pricing or is_fallback
+        annual_cost = yearly_cost(s3_notes_sizes, rates, "STANDARD")
         
         categories.append({
             "name": "Imaging Session Notes",
@@ -220,7 +258,7 @@ async def _get_storage_categories_internal(session_db):
             "s3_files": s3_notes_count,
             "local_not_in_s3": imaging_not_in_s3,
             "local_storage": sum(local_imaging_files.values()),
-            "s3_storage": s3_notes_size,
+            "s3_storage": sum(s3_notes_sizes.values()),
             "backed_up_size": imaging_backed_up_size,
             "storage_class": "Standard",
             "backup_pct": (imaging_backed_up_size / sum(local_imaging_files.values()) * 100) if local_imaging_files else 0,
@@ -241,10 +279,9 @@ async def _get_storage_categories_internal(session_db):
         proc_not_in_s3 = len([sid for sid in local_proc_files.keys() if sid not in s3_proc_notes])
         
         proc_path = backup_manager.s3_config.config['s3_paths']['processing_notes']
-        s3_proc_count, s3_proc_size = get_s3_stats(proc_path)
+        s3_proc_count, s3_proc_sizes = get_s3_stats(proc_path)
         
-        annual_cost, is_fallback = calculate_s3_cost(s3_proc_size, "STANDARD_IA")
-        using_fallback_pricing = using_fallback_pricing or is_fallback
+        annual_cost = yearly_cost(s3_proc_sizes, rates, "STANDARD")
         
         categories.append({
             "name": "Processing Session Notes",
@@ -252,7 +289,7 @@ async def _get_storage_categories_internal(session_db):
             "s3_files": s3_proc_count,
             "local_not_in_s3": proc_not_in_s3,
             "local_storage": sum(local_proc_files.values()),
-            "s3_storage": s3_proc_size,
+            "s3_storage": sum(s3_proc_sizes.values()),
             "backed_up_size": proc_backed_up_size,
             "storage_class": "Standard",
             "backup_pct": (proc_backed_up_size / sum(local_proc_files.values()) * 100) if local_proc_files else 0,
@@ -302,7 +339,7 @@ async def _get_storage_categories_internal(session_db):
         intermediate_not_backed_up = len([s for s in sessions_with_intermediate if s not in backed_up_ids])
 
         # Get S3 size by checking for /intermediate/ in paths
-        s3_intermediate_size = 0
+        s3_intermediate_sizes = defaultdict(int)
         s3_intermediate_count = 0
         for page in paginator.paginate(Bucket=backup_manager.s3_config.bucket, Prefix=processed_base):
             if 'Contents' not in page:
@@ -310,10 +347,9 @@ async def _get_storage_categories_internal(session_db):
             for obj in page['Contents']:
                 if '/intermediate/' in obj['Key'] and not obj['Key'].endswith('/'):
                     s3_intermediate_count += 1
-                    s3_intermediate_size += obj['Size']
+                    s3_intermediate_sizes[obj.get('StorageClass', 'STANDARD')] += obj['Size']
 
-        annual_cost_intermediate, is_fallback = calculate_s3_cost(s3_intermediate_size, "FLEXIBLE")
-        using_fallback_pricing = using_fallback_pricing or is_fallback
+        annual_cost_intermediate = yearly_cost(s3_intermediate_sizes, rates, "GLACIER")
 
         categories.append({
             "name": "Processing Sessions - Intermediate",
@@ -321,7 +357,7 @@ async def _get_storage_categories_internal(session_db):
             "s3_files": s3_intermediate_file_count,
             "local_not_in_s3": intermediate_not_backed_up,
             "local_storage": total_intermediate_size,
-            "s3_storage": s3_intermediate_size,
+            "s3_storage": sum(s3_intermediate_sizes.values()),
             "backed_up_size": backed_up_size_intermediate,
             "storage_class": "Flexible",
             "backup_pct": (backed_up_size_intermediate / total_intermediate_size * 100) if total_intermediate_size > 0 else 0,
@@ -363,7 +399,7 @@ async def _get_storage_categories_internal(session_db):
         not_backed_up_count = len(sessions_with_finals - backed_up_ids)
 
         # Get S3 size by checking for /final/ in paths
-        s3_final_size = 0
+        s3_final_sizes = defaultdict(int)
         s3_final_count = 0
         for page in paginator.paginate(Bucket=backup_manager.s3_config.bucket, Prefix=processed_base):
             if 'Contents' not in page:
@@ -371,10 +407,9 @@ async def _get_storage_categories_internal(session_db):
             for obj in page['Contents']:
                 if '/final/' in obj['Key'] and not obj['Key'].endswith('/'):
                     s3_final_count += 1
-                    s3_final_size += obj['Size']
+                    s3_final_sizes[obj.get('StorageClass', 'STANDARD')] += obj['Size']
 
-        annual_cost_final, is_fallback = calculate_s3_cost(s3_final_size, "FLEXIBLE")
-        using_fallback_pricing = using_fallback_pricing or is_fallback
+        annual_cost_final = yearly_cost(s3_final_sizes, rates, "GLACIER")
 
         categories.append({
             "name": "Processing Sessions - Final",
@@ -382,7 +417,7 @@ async def _get_storage_categories_internal(session_db):
             "s3_files": s3_final_file_count,
             "local_not_in_s3": not_backed_up_count,
             "local_storage": total_final_size,
-            "s3_storage": s3_final_size,
+            "s3_storage": sum(s3_final_sizes.values()),
             "backed_up_size": backed_up_size_final,
             "storage_class": "Flexible",
             "backup_pct": (backed_up_size_final / total_final_size * 100) if total_final_size > 0 else 0,
@@ -414,8 +449,7 @@ async def _get_storage_categories_internal(session_db):
                         s3_db_count += 1
                         s3_db_size += version['Size']
 
-        annual_cost_db, is_fallback = calculate_s3_cost(s3_db_size, "STANDARD")
-        using_fallback_pricing = using_fallback_pricing or is_fallback
+        annual_cost_db = yearly_cost({"STANDARD": s3_db_size}, rates, "STANDARD")
 
         categories.append({
             "name": "Database Backups",
@@ -432,7 +466,7 @@ async def _get_storage_categories_internal(session_db):
 
         return {
             "categories": categories,
-            "using_fallback_pricing": using_fallback_pricing
+            "pricing": {key: prices[key] for key in ("source", "region", "checked_at", "outdated")}
         }
         
     except Exception as e:
@@ -491,6 +525,53 @@ async def update_config(config_update: dict):
         "message": "Configuration updated. Restart the service to apply changes.",
         "requires_restart": True
     }
+
+
+class PriceSettings(BaseModel):
+    """Which storage prices to use for cost estimates."""
+    own_prices: bool
+    rates: Optional[Dict[str, float]] = None  # USD per GB per month
+
+
+@app.get("/api/prices")
+def get_prices(refresh: bool = False):
+    """Your own storage prices and AWS's. `refresh` downloads AWS's again."""
+    if not backup_manager:
+        raise HTTPException(status_code=503, detail="Backup manager not initialized")
+    s3_config = backup_manager.s3_config
+    aws = get_aws_prices(s3_config.region, refresh)
+    if refresh and (not aws or aws["outdated"] or not _checked_just_now(aws)):
+        raise HTTPException(status_code=502, detail="AWS's price list could not be read. See the server log")
+    in_use = get_storage_prices(s3_config)
+    return {
+        "own_prices": uses_own_prices(s3_config),
+        "rates": configured_rates(s3_config),
+        "aws": aws,
+        "in_use": {key: in_use[key] for key in ("source", "region", "checked_at", "outdated")},
+        "sources": price_sources(s3_config.region),
+    }
+
+
+def _checked_just_now(prices: dict) -> bool:
+    return datetime.now() - datetime.fromisoformat(prices["checked_at"]) < timedelta(minutes=2)
+
+
+@app.post("/api/prices")
+def update_prices(settings: PriceSettings):
+    """Choose AWS's prices or your own. Applies without a restart."""
+    if not backup_manager:
+        raise HTTPException(status_code=503, detail="Backup manager not initialized")
+    if settings.rates is not None and (
+        settings.rates.keys() != DEFAULT_RATES.keys()
+        or not all(0 < rate < 10 for rate in settings.rates.values())
+    ):
+        raise HTTPException(status_code=400, detail="Enter a price above 0 for every storage class")
+    try:
+        save_own_prices(backup_manager.s3_config, settings.own_prices, settings.rates)
+    except (OSError, ValueError) as e:
+        logger.error(f"Could not save the prices: {e}")
+        raise HTTPException(status_code=500, detail=f"Could not save the prices: {e}")
+    return {"success": True}
 
 
 @app.post("/api/config/validate")
@@ -592,6 +673,10 @@ async def startup_event():
 
         # Start background cache update task
         asyncio.create_task(update_storage_cache())
+
+        if s3_config.enabled:
+            # Kept in a variable, or it could be garbage collected
+            app.state.thaw_watcher = asyncio.create_task(download_thawed_backups())
 
         logger.info("S3 Backup web app initialized successfully")
 
@@ -881,6 +966,20 @@ class IgnoreRequest(BaseModel):
     ignored: bool = True
 
 
+class DatabaseBackupSettings(BaseModel):
+    """Which old database backups to delete."""
+    keep: int = Field(ge=0, le=10000)
+    min_age_days: int = Field(ge=0, le=36500)
+
+
+class RestoreRequest(BaseModel):
+    """Backups to restore, by the IDs from /api/restore."""
+    ids: List[str]
+    tier: str = "Bulk"
+    auto_download: bool = True
+    dry_run: bool = False
+
+
 class BackupResponse(BaseModel):
     """Response model for backup operations."""
     success: bool
@@ -897,6 +996,10 @@ backup_tasks = {}
 backup_tasks_by_session = {}
 
 VALIDATION = "Backup Validation"
+RESTORE = "Restore"
+# How often to check whether requested restores can be downloaded
+RESTORE_CHECK_INTERVAL = timedelta(hours=1)
+restore_check = {"last": None, "next": None}
 
 # Latest validation report
 last_validation: Optional[dict] = None
@@ -1704,6 +1807,112 @@ def delete_s3_copy(file_id: int):
         session_db.close()
 
 
+def _restore_manager() -> RestoreManager:
+    if not backup_manager or not backup_manager.s3_config.enabled:
+        raise HTTPException(status_code=400, detail="S3 backup is disabled")
+    return RestoreManager(backup_manager, db_service, load_config()[0])
+
+
+def _select_for_restore(manager: RestoreManager, ids: List[str]) -> list:
+    if not ids:
+        raise HTTPException(status_code=400, detail="Nothing selected")
+    try:
+        return manager.select(ids)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=e.args[0])
+
+
+@app.get("/api/restore")
+def get_restore_items():
+    """Everything in S3 that can be restored, with its status."""
+    manager = _restore_manager()
+    try:
+        return {"items": manager.items(), "folder": str(manager.folder), "days": manager.days}
+    except Exception as e:
+        logger.error(f"Error listing backups to restore: {e}")
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.get("/api/restore/status")
+def get_restore_status():
+    """Whether there are restores, and when they are checked. Doesn't contact S3."""
+    manager = _restore_manager()
+    return {
+        "active": manager.has_restores(),
+        "pending": manager.has_pending(),
+        **{f"{key}_check": time.astimezone().isoformat() if time else None for key, time in restore_check.items()},
+    }
+
+
+@app.post("/api/restore/estimate")
+def estimate_restore(request: RestoreRequest):
+    """Cost and waiting time for thawing and downloading backups."""
+    manager = _restore_manager()
+    return manager.estimate(_select_for_restore(manager, request.ids))
+
+
+@app.post("/api/restore/request")
+def request_restore(request: RestoreRequest):
+    """Ask AWS to thaw backups. This costs money."""
+    manager = _restore_manager()
+    try:
+        return manager.request(
+            _select_for_restore(manager, request.ids), request.tier, request.auto_download
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/restore/auto-download")
+def set_restore_auto_download(request: RestoreRequest):
+    """Choose whether requested backups are downloaded when they are ready."""
+    manager = _restore_manager()
+    manager.set_auto_download(_select_for_restore(manager, request.ids), request.auto_download)
+    return {"success": True}
+
+
+async def _start_restore_task(run) -> BackupResponse:
+    if any(task["status"] == "running" for task in backup_tasks.values()):
+        return BackupResponse(success=False, message="Wait for the running backup, validation or restore to finish")
+    progress = BackupProgress("items", downloading=True)
+    task_id = f"restore_{datetime.now():%Y%m%d_%H%M%S_%f}"
+    asyncio.create_task(
+        run_backup_task(task_id, task_id, lambda: run(progress), category=RESTORE, progress=progress)
+    )
+    return BackupResponse(success=True, message="Started", task_id=task_id)
+
+
+@app.post("/api/restore/download", response_model=BackupResponse)
+async def download_restore(request: RestoreRequest):
+    """Download and unpack backups to the restore folder."""
+    manager = _restore_manager()
+    items = await asyncio.to_thread(_select_for_restore, manager, request.ids)
+    return await _start_restore_task(
+        lambda progress: {"action": "download", **manager.download(items, progress)}
+    )
+
+
+@app.post("/api/restore/put-back")
+async def put_back_restore(request: RestoreRequest):
+    """Copy missing files from the restore folder to the library, or count them with dry_run."""
+    manager = _restore_manager()
+    items = await asyncio.to_thread(_select_for_restore, manager, request.ids)
+    if request.dry_run:
+        return await asyncio.to_thread(manager.put_back, items, BackupProgress("items"), True)
+    return await _start_restore_task(
+        lambda progress: {"action": "put_back", **manager.put_back(items, progress)}
+    )
+
+
+@app.post("/api/restore/remove")
+def remove_restore(request: RestoreRequest):
+    """Delete downloads from the restore folder."""
+    if any(task["status"] == "running" for task in backup_tasks.values()):
+        raise HTTPException(status_code=409, detail="Wait for the running backup, validation or restore to finish")
+    manager = _restore_manager()
+    return manager.remove(_select_for_restore(manager, request.ids))
+
+
 @app.get("/api/database-backups")
 def get_database_backups():
     """When the database was last backed up, and what has changed since."""
@@ -1738,8 +1947,32 @@ def get_database_backups():
         "count": len(backups),
         "oldest_backup": backups[-1]["uploaded_at"].isoformat() if backups else None,
         "keep": backup_manager.database_backups_to_keep,
+        "min_age_days": backup_manager.database_backup_min_days,
+        # The next backup counts towards the limit too
+        "next_removes": len(backup_manager.old_database_backups(
+            [{"uploaded_at": datetime.now().astimezone()}, *backups]
+        )),
         "sessions_since": sessions_since
     }
+
+
+@app.post("/api/database-backups/settings")
+def update_database_backup_settings(settings: DatabaseBackupSettings):
+    """Change which old database backups are deleted. Applies from the next backup."""
+    if not backup_manager:
+        raise HTTPException(status_code=503, detail="Backup manager not initialized")
+
+    def change(config):
+        config.setdefault("backup_rules", {}).setdefault("database_files", {}).update(
+            keep_backups=settings.keep, min_age_days=settings.min_age_days
+        )
+
+    try:
+        backup_manager.s3_config.update(change)
+    except (OSError, ValueError) as e:
+        logger.error(f"Could not save the database backup settings: {e}")
+        raise HTTPException(status_code=500, detail=f"Could not save: {e}")
+    return {"success": True}
 
 
 @app.post("/api/backup/database", response_model=BackupResponse)
@@ -1828,38 +2061,6 @@ async def get_active_backup_tasks():
         if task_info.get('status') == 'running'
     }
     return {"active_tasks": active_tasks}
-
-
-def calculate_s3_cost(bytes_size, storage_class):
-    """Calculate estimated annual S3 storage cost using config rates.
-    
-    Returns:
-        Tuple of (annual_cost, using_fallback)
-    """
-    gb = bytes_size / (1024**3)
-    
-    try:
-        config = backup_manager.s3_config.config
-        rates = config.get('cost_tracking', {}).get('storage_cost_per_gb_per_month', {})
-        
-        rate_map = {
-            "STANDARD": "STANDARD",
-            "STANDARD_IA": "STANDARD_IA", 
-            "GLACIER": "GLACIER_FLEXIBLE",
-            "DEEP_ARCHIVE": "DEEP_ARCHIVE"
-        }
-        
-        monthly_rate = rates.get(rate_map.get(storage_class, "STANDARD"))
-        if monthly_rate is None:
-            raise KeyError("Rate not found in config")
-        using_fallback = False
-    except Exception as e:
-        logger.warning(f"Using fallback pricing: {e}")
-        monthly_rate = 0.023
-        using_fallback = True
-    
-    monthly_cost = gb * monthly_rate
-    return monthly_cost * 12, using_fallback
 
 
 @app.get("/api/processing-session/{session_id}/backup-status")
