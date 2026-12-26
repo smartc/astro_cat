@@ -11,6 +11,7 @@
         dialog[open] { display: flex; flex-direction: column; margin: auto; }
         dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
         body:has(dialog[open]) { overflow: hidden; }
+        .connection { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 1rem; }
         button:disabled { opacity: 0.5; cursor: not-allowed; }
     </style>
 </head>
@@ -90,8 +91,18 @@
             <div v-if="config" class="p-6 overflow-y-auto">
 
                 <div v-if="config.bucket && !setup" class="mb-6">
-                    <p>Bucket: <strong class="break-words">{{ config.bucket }}</strong> ({{ config.aws_region }})</p>
-                    <p class="mt-1">{{ keyText }}</p>
+                    <dl class="connection">
+                        <div class="p-4 rounded border border-gray-200 bg-gray-50">
+                            <dt class="text-xs font-medium text-gray-500 uppercase">🪣 Bucket</dt>
+                            <dd class="mt-1 font-bold text-gray-800 break-words">{{ config.bucket }}</dd>
+                            <dd class="mt-1 text-xs text-gray-500">Region: {{ config.aws_region }}</dd>
+                        </div>
+                        <div class="p-4 rounded border border-gray-200 bg-gray-50">
+                            <dt class="text-xs font-medium text-gray-500 uppercase">🔑 Access key</dt>
+                            <dd class="mt-1 font-bold" :class="config.key ? 'text-gray-800' : 'text-red-600'">{{ config.key ? `•••• ${config.key.ends_with}` : 'None' }}</dd>
+                            <dd v-if="config.key" class="mt-1 text-xs text-gray-500">{{ config.key.own ? 'Entered in AstroCat' : "From this server's AWS settings" }}</dd>
+                        </div>
+                    </dl>
                     <div class="flex flex-wrap gap-2 mt-3">
                         <button @click="testConnection" :disabled="settingsBusy" class="px-4 py-2 rounded font-medium bg-blue-500 hover:bg-blue-600 text-white" data-test>Test Connection</button>
                         <button @click="startSetup" class="px-4 py-2 rounded font-medium bg-gray-200 hover:bg-gray-300 text-gray-700" data-change>Change Bucket or Key</button>
