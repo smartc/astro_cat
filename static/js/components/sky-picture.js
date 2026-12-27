@@ -169,3 +169,102 @@ const SkyPicture = {
 
     beforeUnmount() { this.observer.disconnect(); },
 };
+
+const FRAMINGS_LISTED = 3;  // framings listed before "Show all"
+
+// How the light frames are framed, with a map. Pointing at a frame on the map or in the list marks it in both
+const SkyFramings = {
+    components: { 'sky-place': SkyPlace },
+    props: ['framings', 'map'],
+    data: () => ({ all: false, picked: null, over: null, width: 0 }),
+
+    watch: { framings() { this.all = false; this.picked = this.over = null; } },
+
+    computed: {
+        marked() { return this.over ?? this.picked; },
+        listed() { return this.all ? this.framings : this.framings.slice(0, FRAMINGS_LISTED); },
+        unit() { return this.map.width / (this.width || 400); },  // one pixel of the screen
+
+        // Each number is on a corner of its frame, as far as possible from the other numbers
+        frames() {
+            const taken = [];
+            return this.framings.map((f, index) => {
+                const gap = ([x, y]) => Math.min(Infinity, ...taken.map(([a, b]) => Math.hypot(a - x, b - y)));
+                const corner = f.outline.reduce((best, c) => gap(c) > gap(best) ? c : best);
+                taken.push(corner);
+                return { index, points: f.outline.join(' '), corner, area: this.area(f.outline) };
+            });
+        },
+        // Small frames are on top of large ones, so that each can be reached
+        shapes() { return [...this.frames].sort((a, b) => b.area - a.area); },
+        objects() {
+            const named = [];
+            return this.map.objects.map(o => {
+                const cx = o.x * this.map.width, cy = o.y * this.map.height, half = (o.name.length * 3.5 + 3) * this.unit;
+                // The name is left out where it would be cut off, or on top of another
+                const label = cx > half && cx + half < this.map.width
+                    && !named.some(n => Math.abs(n.cx - cx) < n.half + half && Math.abs(n.cy - cy) < 14 * this.unit);
+                if (label) named.push({ cx, cy, half });
+                return { ...o, cx, cy, label, rx: Math.max(o.rx, 3 * this.unit), ry: Math.max(o.ry, 3 * this.unit) };
+            });
+        },
+    },
+
+    template: `
+        <div>
+            <h4 class="text-sm font-semibold">Framing of the light frames</h4>
+            <div class="flex flex-wrap gap-6 mt-2">
+                <div v-if="map" style="flex: 1 1 280px; max-width: 420px; min-width: 0">
+                    <svg ref="map" class="sky-framings" :viewBox="'0 0 ' + map.width + ' ' + map.height" role="img" :aria-label="'Map of ' + framings.length + ' framings. North is up, east is left.'" @mouseleave="over = null">
+                        <g fill="none" stroke="#7dd3fc" stroke-opacity="0.55">
+                            <ellipse v-for="o in objects" :key="o.name" :cx="o.cx" :cy="o.cy" :rx="o.rx" :ry="o.ry" :transform="'rotate(' + o.turn + ' ' + o.cx + ' ' + o.cy + ')'" vector-effect="non-scaling-stroke"></ellipse>
+                        </g>
+                        <polygon v-if="map.final" :points="map.final.join(' ')" fill="none" stroke="#ffffff" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"></polygon>
+                        <polygon v-for="s in shapes" :key="s.index" class="sky-framing" :points="s.points" vector-effect="non-scaling-stroke" @mouseenter="over = s.index" @click="pick(s.index)"></polygon>
+                        <polygon v-if="marked !== null" class="sky-framing marked" :points="frames[marked].points" vector-effect="non-scaling-stroke"></polygon>
+                        <g pointer-events="none" text-anchor="middle" dominant-baseline="central" font-weight="600">
+                            <text v-for="o in objects.filter(o => o.label)" :key="o.name" :x="o.cx" :y="o.cy" :font-size="11 * unit" fill="#bae6fd">{{ o.name }}</text>
+                            <g v-for="f in frames" :key="f.index">
+                                <circle :cx="f.corner[0]" :cy="f.corner[1]" :r="9 * unit" :fill="marked === f.index ? '#fbbf24' : '#e5e7eb'"></circle>
+                                <text :x="f.corner[0]" :y="f.corner[1]" :font-size="11 * unit" fill="#111827">{{ f.index + 1 }}</text>
+                            </g>
+                        </g>
+                    </svg>
+                    <p class="text-xs text-gray-600 mt-1">North is up, east is left. {{ arcminutes(map.field[0]) }} across.<template v-if="map.final"> The dashed line is the final image.</template></p>
+                </div>
+                <div style="flex: 1 1 300px; min-width: 0">
+                    <ul>
+                        <li v-for="(f, i) in listed" :key="i" class="px-2 py-2 border-b border-gray-100" :class="{ 'framing-marked': map && marked === i }" @mouseenter="over = i" @mouseleave="over = null">
+                            <component :is="map ? 'button' : 'span'" :type="map ? 'button' : null" class="block w-full text-left text-sm" :aria-pressed="map ? picked === i : null" @click="pick(i)" @focus="over = i" @blur="over = null">
+                                <strong v-if="map">{{ i + 1 }}. </strong>{{ f.targets.join(', ') }} · {{ [f.camera, f.telescope].filter(Boolean).join(' · ') }} · {{ f.lights.toLocaleString() }} lights
+                            </component>
+                            <sky-place :ra="f.ra" :dec="f.dec" :rotation="f.rotation"></sky-place>
+                        </li>
+                    </ul>
+                    <button v-if="framings.length > ${FRAMINGS_LISTED}" type="button" class="dash-button small mt-2" :aria-expanded="all" @click="all = !all">{{ all ? 'Show fewer' : 'Show all ' + framings.length }}</button>
+                </div>
+            </div>
+        </div>
+    `,
+
+    methods: {
+        arcminutes,
+        area: (points) => Math.abs(points.reduce((sum, [x, y], i) => {
+            const [a, b] = points[(i + 1) % points.length];
+            return sum + x * b - a * y;
+        }, 0)) / 2,
+        pick(index) {
+            if (!this.map) return;
+            this.picked = this.picked === index ? null : index;
+            if (this.picked >= FRAMINGS_LISTED) this.all = true;
+        },
+    },
+
+    mounted() {
+        if (!this.$refs.map) return;
+        this.observer = new ResizeObserver(([entry]) => { this.width = entry.contentRect.width; });
+        this.observer.observe(this.$refs.map);
+    },
+
+    beforeUnmount() { this.observer?.disconnect(); },
+};

@@ -5,6 +5,7 @@ Solved frames: what is in the picture, and the settings of the astrometry server
 import logging
 import math
 import sys
+import threading
 from collections import Counter
 from typing import Dict, List, Optional
 from urllib.parse import urlsplit
@@ -14,9 +15,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 import sky_solver
+import xisf
 from models import FinalSolution, FitsFile, ProcessingSession, SkySolution
-from sky_catalog import Solution, directions, objects_in
-from thumbnails import chosen_final
+from sky_catalog import Solution, directions, map_of, objects_in
+from thumbnails import chosen_final, final_images
 from web.dependencies import get_config, get_db_session
 from web.routes.overview import display_name, light_frames, solved_lights
 
@@ -51,10 +53,13 @@ def get_processing_session_sky(session_id: str, db: Session = Depends(get_db_ses
         solution = sky_solver.final_solution(db, final['path'])
     else:
         solution = sky_solver.as_solution(lights[0][1]) if lights else None
+    framings = _framings(lights)
     return {
         'picture': 'final' if final else 'light' if lights else None,
         'sky': solution and _describe(solution),
-        'framings': _framings(lights),
+        'framings': framings,
+        'map': _map(framings, solution if final else None),
+        'can_save': bool(final and solution and _unsolved_xisf(final['path'])),
     }
 
 
@@ -92,10 +97,91 @@ def _framings(lights) -> List[dict]:
                 break
         else:
             framings.append({'targets': {display_name(frame.object)}, 'camera': frame.camera, 'telescope': frame.telescope,
-                             'lights': count, 'ra': row.ra, 'dec': row.dec, 'rotation': _rotation(row)})
+                             'lights': count, 'ra': row.ra, 'dec': row.dec, 'rotation': _rotation(row),
+                             'solution': sky_solver.as_solution(row)})
     for f in framings:
         f['targets'] = sorted(f['targets'])
     return sorted(framings, key=lambda f: -f['lights'])
+
+
+def _map(framings: List[dict], final: Optional[Solution]) -> Optional[dict]:
+    """A map of the framings, if there is more than one. Gives each of them its outline."""
+    frames = [f.pop('solution') for f in framings]
+    if len(frames) < 2:
+        return None
+    chart, outlines = map_of(frames + ([final] if final else []))
+    for f, outline in zip(framings, outlines):
+        f['outline'] = outline
+    objects = [o for o in objects_in(chart) if not o['partly'] and o['kind'] != 'star' and o['rx'] < chart.width / 2]
+    return {
+        'width': chart.width,
+        'height': chart.height,
+        'field': [round(side * chart.scale / 60, 1) for side in (chart.width, chart.height)],
+        'objects': objects[:6],
+        'final': outlines[-1] if final else None,
+    }
+
+
+# ----------------------------------------------------------------------------
+# Saving a solution in the XISF file of a final image
+# ----------------------------------------------------------------------------
+
+_saving = {}  # session ID: {'state': 'solving', 'writing', 'done' or 'failed', 'message'}
+_saving_lock = threading.Lock()
+
+
+class SaveSolution(BaseModel):
+    file: str = Field(max_length=1000)  # as listed by final-images
+
+
+def _unsolved_xisf(path):
+    """The XISF file of a final image, if it has no solution yet."""
+    source = path.with_suffix('.xisf')
+    return source if source.is_file() and not source.is_symlink() and not xisf.solution(source) else None
+
+
+@router.post("/processing-sessions/{session_id}/save-solution")
+def save_solution(session_id: str, request: SaveSolution, db: Session = Depends(get_db_session)) -> dict:
+    """Write a final image's solution into its XISF file. This goes on in the background."""
+    ps = db.get(ProcessingSession, session_id)
+    if not ps:
+        raise HTTPException(status_code=404, detail="Processing session not found")
+    image = next((i for i in final_images(ps.folder_path) if i['file'] == request.file), None)
+    source = image and _unsolved_xisf(image['path'])
+    solution = image and sky_solver.final_solution(db, image['path'])
+    if not source or not solution:
+        raise HTTPException(status_code=400, detail="This image has no XISF file without a solution, or isn't solved yet")
+    with _saving_lock:
+        if any(s['state'] in ('solving', 'writing') for s in _saving.values()):
+            raise HTTPException(status_code=409, detail="Another file is being saved. Try again when it's done.")
+        _saving[session_id] = {'state': 'writing' if source == image['path'] else 'solving', 'message': None}
+    threading.Thread(target=_save_solution, args=(session_id, image['path'], source, solution), daemon=True).start()
+    return _saving[session_id]
+
+
+@router.get("/processing-sessions/{session_id}/save-solution")
+def get_save_solution(session_id: str) -> dict:
+    return _saving.get(session_id, {'state': None, 'message': None})
+
+
+def _save_solution(session_id: str, image, source, solution: Solution):
+    try:
+        if source != image:
+            # The JPG may have been cut or turned after the XISF was saved, so the XISF is solved itself
+            settings = sky_solver.load_settings()
+            if not settings['enabled'] or not settings['url']:
+                raise ValueError('Solving is turned off on the Configuration page')
+            server = sky_solver.AstrometryServer(settings['url'], settings['api_key'])
+            solution = sky_solver.solve_final(server, source, solution.ra, solution.dec)
+            if not solution:
+                raise ValueError("The astrometry server couldn't solve the XISF file")
+            _saving[session_id] = {'state': 'writing', 'message': None}
+        xisf.save_solution(source, solution)
+        logger.info(f"Saved the solution in {source}")
+        _saving[session_id] = {'state': 'done', 'message': source.name}
+    except Exception as e:
+        logger.exception(f"Could not save the solution in {source}")
+        _saving[session_id] = {'state': 'failed', 'message': str(e)}
 
 
 # ----------------------------------------------------------------------------

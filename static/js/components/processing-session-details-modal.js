@@ -234,16 +234,13 @@ const ProcessingSessionDetailsModal = {
                                 <p v-else class="text-sm text-gray-600">This picture can't be shown.</p>
                             </template>
                             <p class="text-sm text-gray-600 mt-2 break-words">{{ pictureName }}</p>
+                            <div v-if="picture.can_save || saving" class="flex flex-wrap items-center gap-3 mt-2 text-sm text-gray-600">
+                                <button v-if="picture.can_save" type="button" class="dash-button small" :disabled="savingNow" @click="saveSolution">Save position in the XISF file</button>
+                                <span role="status">{{ savingText }}</span>
+                            </div>
 
                             <div v-if="picture.framings.length && (!picture.sky || picture.framings.length > 1)" class="mt-4">
-                                <h4 class="text-sm font-semibold">Framing of the light frames</h4>
-                                <ul>
-                                    <li v-for="(f, i) in shownFramings" :key="i" class="py-2 border-b border-gray-100">
-                                        <span class="block text-sm">{{ f.targets.join(', ') }} · {{ [f.camera, f.telescope].filter(Boolean).join(' · ') }} · {{ f.lights.toLocaleString() }} lights</span>
-                                        <sky-place :ra="f.ra" :dec="f.dec" :rotation="f.rotation"></sky-place>
-                                    </li>
-                                </ul>
-                                <button v-if="picture.framings.length > 3" type="button" class="dash-button small mt-2" :aria-expanded="allFramings" @click="allFramings = !allFramings">{{ allFramings ? 'Show fewer' : 'Show all ' + picture.framings.length }}</button>
+                                <sky-framings :key="currentSessionDetails.id" :framings="picture.framings" :map="picture.map"></sky-framings>
                             </div>
                         </div>
 
@@ -600,7 +597,7 @@ const ProcessingSessionDetailsModal = {
             choosingImage: false,
             picture: null,  // where the session's picture points
             pictureFailed: false,
-            allFramings: false,
+            saving: null,  // writing the picture's position into its XISF file
             astrobinInput: null,  // null when showing a saved link
 
             // Collapsible card states
@@ -620,7 +617,7 @@ const ProcessingSessionDetailsModal = {
         'starfield-background': StarfieldBackground,
         'dash-picture': DashPicture,
         'sky-picture': SkyPicture,
-        'sky-place': SkyPlace
+        'sky-framings': SkyFramings
     },
 
     computed: {
@@ -630,7 +627,15 @@ const ProcessingSessionDetailsModal = {
             return this.finalImages?.shown ? `Final image: ${this.finalImages.shown}` : 'Final image';
         },
         canChange() { return this.finalImages && (this.finalImages.images.length > 1 || this.finalImages.chosen); },
-        shownFramings() { return this.allFramings ? this.picture.framings : this.picture.framings.slice(0, 3); },
+        savingNow() { return ['solving', 'writing'].includes(this.saving?.state); },
+        savingText() {
+            return {
+                solving: 'Finding the position of the XISF file…',
+                writing: 'Writing the file. Large files take a minute or more…',
+                done: `Saved in ${this.saving?.message}.`,
+                failed: `Not saved, and the file is unchanged: ${this.saving?.message}`,
+            }[this.saving?.state] || '';
+        },
         hasPreviousSession() {
             return this.currentSessionIndex > 0;
         },
@@ -717,8 +722,9 @@ const ProcessingSessionDetailsModal = {
             this.finalImages = null;
             this.picture = null;
             this.choosingImage = false;
-            this.allFramings = false;
+            this.saving = null;
             await this.refreshPicture(sessionId);
+            if (this.picture?.can_save) this.followSaving(sessionId);
         },
 
         async refreshPicture(sessionId) {
@@ -734,10 +740,37 @@ const ProcessingSessionDetailsModal = {
             }
         },
 
+        async saveSolution() {
+            const sessionId = this.currentSessionDetails.id, file = this.finalImages.shown;
+            if (!confirm(`Write the position into the XISF file of ${file}?\n\nOnly the header changes, and the image data stays the same. The file will be uploaded again the next time you back up this session.`)) return;
+            try {
+                this.saving = (await ApiService.processingSessions.saveSolution(sessionId, file)).data;
+                this.followSaving(sessionId);
+            } catch (error) {
+                this.saving = { state: 'failed', message: error.response?.data?.detail || error.message };
+            }
+        },
+
+        // Until it's done, or another session is open
+        async followSaving(sessionId) {
+            clearTimeout(this.savingTimer);
+            try {
+                const { data } = await ApiService.processingSessions.getSaveSolution(sessionId);
+                if (this.currentSessionDetails?.id !== sessionId) return;
+                const wasRunning = this.savingNow;
+                if (['solving', 'writing'].includes(data.state) || wasRunning) this.saving = data;
+                if (this.savingNow) this.savingTimer = setTimeout(() => this.followSaving(sessionId), 2000);
+                else if (wasRunning) await this.refreshPicture(sessionId);
+            } catch (error) {
+                if (this.savingNow) this.savingTimer = setTimeout(() => this.followSaving(sessionId), 5000);
+            }
+        },
+
         async chooseImage(file) {
             const sessionId = this.currentSessionDetails.id;
             try {
                 await ApiService.processingSessions.setThumbnail(sessionId, file);
+                if (!this.savingNow) this.saving = null;
                 this.$root.pictureVersion++;
                 await this.refreshPicture(sessionId);
             } catch (error) {

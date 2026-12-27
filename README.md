@@ -158,7 +158,9 @@ On the Configuration page, enter the server's address and turn on **Solve new im
 - If the server can't be reached, AstroCat tries again every 10 minutes. If a frame can't be solved, it tries up to two others.
 - The address and key are kept in `solver.json`, which only your user can read.
 
-To frame a target the same way again, open the imaging session and click the coordinates or the rotation under the picture to copy them. In N.I.N.A. 3, paste the coordinates into the RA or Dec field of the Framing tab. Load the image there, and then paste the angle into the rotation field. Processing sessions have the same for their final images. If a final image was solved in PixInsight and saved as XISF, or as a JPG with the same name beside it, that solution is used. Otherwise a small copy is sent to the astrometry server, if solving is turned on. Until an image is solved, the window lists how the light frames were framed.
+To frame a target the same way again, open the imaging session and click the coordinates or the rotation under the picture to copy them. In N.I.N.A. 3, paste the coordinates into the RA or Dec field of the Framing tab. Load the image there, and then paste the angle into the rotation field. Processing sessions have the same for their final images. If a final image was solved in PixInsight and saved as XISF, or as a JPG with the same name beside it, that solution is used. Otherwise a small copy is sent to the astrometry server, if solving is turned on. The window also shows how the light frames were framed, with a map if there is more than one framing.
+
+AstroCat keeps the positions in its database and doesn't change your files. To have a final image's position in the XISF file as well, press **Save position in the XISF file** under the picture. The header is changed in a copy, which replaces the file after it was checked. The image data stays the same, but the next S3 backup uploads the file again.
 
 The labels come from the Messier, NGC, IC, Sharpless, Barnard and LDN catalogs and the IAU star names. [catalogs/README.md](catalogs/README.md) has the sources and their terms.
 

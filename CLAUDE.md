@@ -98,7 +98,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `thumbnails.py` | Pictures for sessions and targets, cached in `thumbnail_cache/`; only reads the originals |
 | `sky_solver.py` | Optional. Sends one frame per target and session to an astrometry server in the background, and keeps the answers in `sky_solutions`. Final images without a PixInsight solution are sent too (`final_solutions`). Settings are in `solver.json`, not `config.json`, because they may hold a key |
 | `sky_catalog.py` | Which objects of `catalogs/deep_sky.csv` are in a solved frame, and where |
-| `xisf.py` | Reads the header of PixInsight's XISF files, and the solution of images solved there |
+| `xisf.py` | Reads the header of PixInsight's XISF files, and the solution of images solved there. `save_solution` adds a solution, only when the user asks |
 | `file_monitor.py` | Interval-based quarantine scanning for auto-intake; waits while `.upload_token.*` files are present |
 | `flat_grouping.py` | Groups a session's lights with their flats in `raw/FLATSET_<date>` |
 | `validation.py` | Scores files for metadata completeness |

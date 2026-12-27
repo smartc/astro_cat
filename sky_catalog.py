@@ -38,9 +38,14 @@ def _catalog():
 
 def _to_pixels(s: Solution) -> np.ndarray:
     """Matrix from degrees east and north to pixels right and down."""
+    return np.linalg.inv(pixel_matrix(s))
+
+
+def pixel_matrix(s: Solution) -> np.ndarray:
+    """Matrix from pixels right and down to degrees east and north."""
     a, scale = math.radians(-s.orientation), s.scale / 3600
-    return np.linalg.inv(scale * np.array([[s.parity * math.cos(a), -math.sin(a)],
-                                           [s.parity * math.sin(a), math.cos(a)]]))
+    return scale * np.array([[s.parity * math.cos(a), -math.sin(a)],
+                             [s.parity * math.sin(a), math.cos(a)]])
 
 
 def _project(ra, dec, s: Solution):
@@ -171,3 +176,26 @@ def directions(s: Solution) -> Dict[str, List[float]]:
         step = _to_pixels(s) @ np.array(vector)
         result[name] = [round(float(v), 4) for v in step / np.linalg.norm(step)]
     return result
+
+
+def map_of(frames: List[Solution], width: int = 1000):
+    """A map that shows all of the frames, with north up and east to the left.
+
+    Returns it as if it were a frame itself, and the corners of each frame on it in pixels.
+    """
+    corners = []
+    for s in frames:
+        steps = [(x * s.width / 2, y * s.height / 2) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        corners.append([_from_plane(*(pixel_matrix(s) @ np.array(step)), s.ra, s.dec) for step in steps])
+    middle = Solution(frames[0].ra, frames[0].dec, 1, 180, 1, 0, 0)
+    for _ in range(2):  # the second time around the real middle
+        east, north = _project(*np.array(corners).reshape(-1, 2).T, middle)
+        ra, dec = _from_plane((east.min() + east.max()) / 2, (north.min() + north.max()) / 2, middle.ra, middle.dec)
+        middle = middle._replace(ra=ra, dec=dec)
+    east, north = _project(*np.array(corners).reshape(-1, 2).T, middle)
+    margin = max(np.ptp(east), np.ptp(north)) * 0.06
+    across, up = np.abs(east).max() + margin, np.abs(north).max() + margin
+    scale = 2 * across * 3600 / width
+    chart = middle._replace(scale=scale, width=width, height=round(2 * up * 3600 / scale))
+    x, y = _to_pixels(chart) @ np.array([east, north]) + np.array([[chart.width / 2], [chart.height / 2]])
+    return chart, np.round(np.stack([x, y], axis=1), 1).reshape(-1, 4, 2).tolist()
