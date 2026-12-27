@@ -236,13 +236,12 @@ const CalibrationModalComponent = {
             return group.sets.length - this.shownSets(group).length;
         },
 
-        // Old darks and bias are fine; flats change with the dust in the optics
         age(days, type) {
             if (days === null || days === undefined) return { text: 'Age unknown', class: 'bg-gray-100 text-gray-800' };
+            const [near, far] = type === 'flats' ? [30, 60] : [7, 30];
             return {
                 text: days === 0 ? 'Same night' : days === 1 ? '1 day apart' : `${days} days apart`,
-                class: type !== 'flats' ? 'bg-gray-100 text-gray-800' : days <= 30 ? 'bg-green-100 text-green-800'
-                    : days <= 60 ? 'bg-yellow-100 text-yellow-800' : 'bg-orange-100 text-orange-800',
+                class: days <= near ? 'bg-green-100 text-green-800' : days <= far ? 'bg-yellow-100 text-yellow-800' : 'bg-orange-100 text-orange-800',
             };
         },
     }
