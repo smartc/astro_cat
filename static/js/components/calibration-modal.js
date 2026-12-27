@@ -49,52 +49,59 @@ const CalibrationModalComponent = {
                                     <input v-if="group.sets.length" type="checkbox" class="w-5 h-5 flex-shrink-0" :aria-label="'Select all ' + group.title + ' ' + group.rig"
                                            :checked="state(shownSets(group)) === 'all'" :indeterminate="state(shownSets(group)) === 'some'"
                                            :disabled="locked(shownSets(group))" @change="tick(shownSets(group), $event.target.checked)">
-                                    <button type="button" class="flex-1 flex items-center justify-between gap-3 py-2 text-left" :aria-expanded="isOpen(group)" @click="open[group.key] = !isOpen(group)">
-                                        <span><strong>{{ group.title }}</strong> <span class="text-gray-600">{{ group.rig }}</span>
+                                    <button type="button" class="flex-1 flex items-center justify-between gap-3 py-2 text-left" style="min-width: 0" :aria-expanded="isOpen(group)" @click="open[group.key] = !isOpen(group)">
+                                        <span style="min-width: 0"><strong>{{ group.title }}</strong> <span class="text-gray-600 break-words">{{ group.rig }}</span>
                                             <span v-if="group.missing.length" class="dash-pill bg-red-100 text-red-800 ml-1">{{ group.missing.length }} without flats</span></span>
                                         <span class="flex items-center gap-2 text-gray-600 whitespace-nowrap">
-                                            {{ !group.sets.length ? 'No sets' : group.sets.filter(isTicked).length + ' of ' + group.sets.length + (group.sets.length === 1 ? ' set' : ' sets') }}
+                                            {{ type.key === 'flats' ? group.lights.length + (group.lights.length === 1 ? ' session' : ' sessions') : group.sets.filter(isTicked).length + ' of ' + group.sets.length + (group.sets.length === 1 ? ' set' : ' sets') }}
                                             <span aria-hidden="true">{{ isOpen(group) ? '▾' : '▸' }}</span>
                                         </span>
                                     </button>
                                 </div>
                                 <div v-if="isOpen(group)">
-                                    <template v-for="part in parts(group)" :key="part.name">
-                                        <p v-if="part.name === 'other' && part.sets.length" class="px-3 py-2 border-t-2 border-gray-300 bg-gray-50 text-sm text-gray-700">
-                                            <strong>Not needed.</strong>
-                                            {{ type.key === 'flats' ? "These flats aren't the best match for any of the imaging sessions in this group." : 'These sets also fit, but are further in time from your lights or have a different gain.' }}
-                                        </p>
-                                        <label v-for="set in part.sets" :key="set.key" class="flex items-start gap-3 px-3 py-2 border-t border-gray-100 text-sm"
-                                               :class="{ 'cursor-pointer hover:bg-blue-50': !inSession(set) }">
-                                            <input type="checkbox" class="w-5 h-5 flex-shrink-0" :checked="isTicked(set)" :disabled="inSession(set)" @change="tick([set], $event.target.checked)">
-                                            <span class="flex-1" style="min-width: 0">
-                                                <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
-                                                    <strong>{{ dashDate(set.capture_date) }}</strong>
-                                                    <span>{{ set.file_count }} files</span>
-                                                    <span v-if="set.gains.length">gain {{ set.gains.join(', ') }}</span>
-                                                    <span v-if="wrongGain(set)" class="dash-pill bg-yellow-100 text-yellow-800">Lights use gain {{ set.light_gains.join(', ') }}</span>
-                                                    <span v-if="inSession(set)" class="dash-pill bg-blue-100 text-blue-800">In this session</span>
-                                                    <span v-else-if="set.file_ids.length < set.file_count">{{ set.file_ids.length }} not in this session yet</span>
-                                                    <span v-if="type.key === 'flats' && !set.used_by.length" class="text-gray-600">{{ set.days_from_lights }} {{ set.days_from_lights === 1 ? 'day' : 'days' }} from the nearest lights</span>
-                                                    <span v-else-if="type.key !== 'flats'" class="dash-pill" :class="age(set.days_from_lights, type.key).class">{{ age(set.days_from_lights, type.key).text }}</span>
-                                                </span>
-                                                <span class="block text-xs text-gray-500 font-mono break-all">{{ set.capture_session_id }}</span>
-                                                <span v-if="set.used_by && set.used_by.length" class="block mt-1">
-                                                    <span class="text-gray-600">Best flats for:</span>
-                                                    <span v-for="light in set.used_by" :key="light.imaging_session_id + light.date" class="flex flex-wrap items-center gap-x-2 mt-1">
-                                                        {{ dashDate(light.date) }} · {{ light.lights }} {{ light.lights === 1 ? 'light' : 'lights' }}
-                                                        <span class="dash-pill" :class="age(light.days, type.key).class">{{ light.imaging_session_id === set.capture_session_id ? 'Same imaging session' : age(light.days, type.key).text }}</span>
-                                                        <span class="text-xs text-gray-500 font-mono">{{ light.imaging_session_id }}</span>
-                                                    </span>
-                                                </span>
+                                    <!-- Flats: a row for each imaging session. Those sharing a set are ticked together -->
+                                    <component :is="light.set ? 'label' : 'div'" v-for="light in group.lights" :key="light.imaging_session_id + light.date"
+                                               class="flex items-start gap-3 px-3 py-2 border-t border-gray-100 text-sm" :class="{ 'cursor-pointer hover:bg-blue-50': light.set && !inSession(light.set) }">
+                                        <input v-if="light.set" type="checkbox" class="w-5 h-5 flex-shrink-0" :checked="isTicked(light.set)" :disabled="inSession(light.set)" @change="tick([light.set], $event.target.checked)">
+                                        <span v-else class="w-5 flex-shrink-0 text-center text-red-800 font-bold" aria-hidden="true">!</span>
+                                        <span class="flex-1 grid sm:grid-cols-2 gap-x-4 gap-y-1" style="min-width: 0">
+                                            <span>
+                                                <strong>{{ dashDate(light.date) }}</strong> · {{ light.lights }} {{ light.lights === 1 ? 'light' : 'lights' }}
+                                                <span class="block text-xs text-gray-500 font-mono break-all">{{ light.imaging_session_id }}</span>
                                             </span>
-                                        </label>
-                                        <p v-for="light in part.missing" :key="light.imaging_session_id + light.date" class="px-3 py-2 border-t border-gray-100 text-sm text-red-800">
-                                            No flats within 90 days for {{ dashDate(light.date) }} · {{ light.lights }} {{ light.lights === 1 ? 'light' : 'lights' }} <span class="text-xs font-mono">{{ light.imaging_session_id }}</span>
-                                        </p>
-                                    </template>
+                                            <span v-if="light.set" class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                                <span v-if="light.imaging_session_id === light.set.capture_session_id" class="dash-pill bg-green-100 text-green-800">Its own flats</span>
+                                                <template v-else>
+                                                    <span>Flats from {{ dashDate(light.set.capture_date) }}</span>
+                                                    <span class="dash-pill" :class="age(light.days, type.key).class">{{ age(light.days, type.key).text }}</span>
+                                                </template>
+                                                <span class="text-gray-600">{{ light.set.file_count }} files</span>
+                                                <span v-if="inSession(light.set)" class="dash-pill bg-blue-100 text-blue-800">In this session</span>
+                                                <span v-else-if="light.set.file_ids.length < light.set.file_count" class="text-gray-600">{{ light.set.file_ids.length }} not in this session yet</span>
+                                            </span>
+                                            <span v-else class="text-red-800">No flats within 90 days</span>
+                                        </span>
+                                    </component>
+
+                                    <!-- Darks and bias: a row for each set -->
+                                    <label v-for="set in type.key === 'flats' ? [] : shownSets(group)" :key="set.key" class="flex items-start gap-3 px-3 py-2 border-t border-gray-100 text-sm"
+                                           :class="{ 'cursor-pointer hover:bg-blue-50': !inSession(set) }">
+                                        <input type="checkbox" class="w-5 h-5 flex-shrink-0" :checked="isTicked(set)" :disabled="inSession(set)" @change="tick([set], $event.target.checked)">
+                                        <span class="flex-1" style="min-width: 0">
+                                            <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                                <strong>{{ dashDate(set.capture_date) }}</strong>
+                                                <span>{{ set.file_count }} files</span>
+                                                <span v-if="set.gains.length">gain {{ set.gains.join(', ') }}</span>
+                                                <span v-if="wrongGain(set)" class="dash-pill bg-yellow-100 text-yellow-800">Lights use gain {{ set.light_gains.join(', ') }}</span>
+                                                <span v-if="inSession(set)" class="dash-pill bg-blue-100 text-blue-800">In this session</span>
+                                                <span v-else-if="set.file_ids.length < set.file_count">{{ set.file_ids.length }} not in this session yet</span>
+                                                <span class="dash-pill" :class="age(set.days_from_lights, type.key).class">{{ age(set.days_from_lights, type.key).text }}</span>
+                                            </span>
+                                            <span class="block text-xs text-gray-500 font-mono break-all">{{ set.capture_session_id }}</span>
+                                        </span>
+                                    </label>
                                     <button v-if="hiddenSets(group)" type="button" class="w-full px-3 py-2 border-t border-gray-100 text-left text-sm text-blue-700 hover:bg-gray-50"
-                                            @click="all[group.key] = true">Show {{ hiddenSets(group) }} other {{ hiddenSets(group) === 1 ? 'set' : 'sets' }} (not needed)</button>
+                                            @click="all[group.key] = true">Show {{ hiddenSets(group) }} other {{ hiddenSets(group) === 1 ? 'set' : 'sets' }}</button>
                                 </div>
                             </div>
                         </section>
@@ -138,7 +145,12 @@ const CalibrationModalComponent = {
                         : key === 'flats' ? group(match.filters.join(', '), rigOf(match)) : group(match.camera, '');
                     g.sets.push({ ...match, key: [g.key, match.capture_session_id, match.capture_date].join('|') });
                 }
+                // Flats are listed by the imaging sessions they are for
                 if (key === 'flats') (this.matches.flats_missing || []).forEach(light => group(light.filter, rigOf(light)).missing.push(light));
+                for (const g of Object.values(groups)) {
+                    g.lights = [...g.sets.flatMap(set => (set.used_by || []).map(light => ({ ...light, set }))), ...g.missing]
+                        .sort((a, b) => (a.date + a.imaging_session_id).localeCompare(b.date + b.imaging_session_id));
+                }
                 return { key, label, groups: Object.values(groups), sets: Object.values(groups).flatMap(g => g.sets) };
             }).filter(type => type.groups.length);
         },
@@ -233,16 +245,6 @@ const CalibrationModalComponent = {
         // Sets that are neither needed nor ticked stay behind a button. Select all covers the ones shown
         shownSets(group) {
             return this.all[group.key] ? group.sets : group.sets.filter(s => s.suggested || this.isTicked(s));
-        },
-
-        // Sets the lights use, with any lights that have none, and then the rest
-        parts(group) {
-            const main = (set) => set.suggested || this.inSession(set);
-            const shown = this.shownSets(group);
-            return [
-                { name: 'main', sets: shown.filter(main), missing: group.missing },
-                { name: 'other', sets: shown.filter(s => !main(s)), missing: [] },
-            ];
         },
 
         shown(type) {

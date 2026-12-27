@@ -404,8 +404,8 @@ class ProcessingSessionManager:
         Find the calibration sets that fit the session's lights.
 
         The best set for each exposure, camera, or filter and imaging session is
-        marked as suggested if the session needs it. Sets already in the session
-        and the others that fit are returned as well.
+        marked as suggested if the session needs it. Those already in the session
+        are returned as well, and for darks and bias the others that fit.
         """
         session = self.db_service.db_manager.get_session()
         
@@ -569,8 +569,7 @@ class ProcessingSessionManager:
         flat_grouping.choose_set() picks the set for each imaging session, from
         those within max_days and any already in the processing session. One set
         can serve several imaging sessions, listed in its used_by. Chosen sets
-        not in the processing session yet are suggested. The other sets within
-        max_days follow, with days_from_lights giving the closest night.
+        not in the processing session yet are suggested; others are left out.
 
         Returns:
             (sets, imaging sessions that have no usable flats)
@@ -614,14 +613,10 @@ class ProcessingSessionManager:
                 else:
                     missing.append({'camera': camera, 'telescope': telescope, 'filter': filter_name, **lights_info})
 
-            nights = [d for d in (parse(key[0]) for key in light_keys) if d]
-            sets = []
-            for key, files in flat_sets.items():
-                closest = min((abs((parse(key[0]) - night).days) for night in nights), default=None)
-                if key not in used_by and key not in in_session and (closest is None or closest > max_days):
-                    continue
+            for key, lights_info in sorted(used_by.items()):
+                files = flat_sets[key]
                 new_files = [f for f in files if f.id not in session_ids]
-                sets.append(CalibrationMatch(
+                matches.append(CalibrationMatch(
                     capture_session_id=key[1] or 'UNKNOWN',
                     camera=camera,
                     telescope=telescope,
@@ -632,13 +627,9 @@ class ProcessingSessionManager:
                     exposure_times=[],
                     files=new_files,
                     gains=sorted({f.gain for f in files if f.gain is not None}),
-                    days_from_lights=closest,
-                    used_by=used_by.get(key, []),
-                    suggested=bool(new_files) and key in used_by
+                    used_by=lights_info,
+                    suggested=bool(new_files)
                 ))
-            # The sets in use by date, then the others from the closest
-            sets.sort(key=lambda m: (not m.used_by, m.days_from_lights if not m.used_by else 0, m.capture_date))
-            matches += sets
 
         return matches, missing
 
