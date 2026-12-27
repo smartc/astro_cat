@@ -10,12 +10,13 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, func
+from sqlalchemy import case, desc, func
 
-from models import ImagingSession as SessionModel, FitsFile
+from models import ImagingSession as SessionModel, FitsFile, ProcessingSession, ProcessingSessionFile
 from web.dependencies import get_db_session, get_config
 from web.utils import generate_imaging_session_default_content
-from web.routes.session_search import SearchCriteria, matching_session_ids_query
+from web.routes.overview import display_name, light_frames
+from web.routes.session_search import NONE_VALUE, SearchCriteria, matching_session_ids_query
 
 logger = logging.getLogger(__name__)
 
@@ -26,8 +27,27 @@ def _split(value: Optional[str]):
     return [v.strip() for v in value.split(',') if v.strip()] if value else []
 
 
+def _matching_lights(objects, filters):
+    """Conditions for the light frames of the chosen targets and filters."""
+    conditions = list(light_frames())
+    if objects:
+        conditions.append(FitsFile.object.in_(_split(objects)))
+    chosen = _split(filters)
+    if chosen:
+        matches = FitsFile.filter.in_(chosen)
+        if NONE_VALUE in chosen:
+            matches = matches | FitsFile.filter.is_(None) | (FitsFile.filter == '')
+        conditions.append(matches)
+    return conditions
+
+
+def _is_used(db: Session):
+    """1 for files that are in a processing session, otherwise 0."""
+    return case((FitsFile.id.in_(db.query(ProcessingSessionFile.fits_file_id)), 1), else_=0)
+
+
 def _apply_session_filters(query, db: Session, date_start, date_end, cameras,
-                           telescopes, objects, filters, frame_types):
+                           telescopes, objects, filters, frame_types, used=None):
     """Shared filtering for the session list and the navigation id list.
 
     Dates apply to the session date. The equipment/target/filter/frame-type
@@ -45,7 +65,53 @@ def _apply_session_filters(query, db: Session, date_start, date_end, cameras,
     if any([criteria.objects, criteria.cameras, criteria.telescopes,
             criteria.filters, criteria.frame_types]):
         query = query.filter(SessionModel.id.in_(matching_session_ids_query(db, criteria)))
+    if used:
+        # Counts only the lights of the chosen targets and filters
+        total, in_processing = func.count(FitsFile.id), func.sum(_is_used(db))
+        matches = {'none': in_processing == 0, 'part': (in_processing > 0) & (in_processing < total),
+                   'all': in_processing == total}[used]
+        query = query.filter(SessionModel.id.in_(
+            db.query(FitsFile.imaging_session_id).filter(*_matching_lights(objects, filters))
+            .group_by(FitsFile.imaging_session_id).having(matches)))
     return query
+
+
+def _card_details(db: Session, session_ids, objects, filters):
+    """What each session's card shows besides the session itself."""
+    cards = {i: {'frames': {}, 'targets': {}, 'filters': {}, 'hours': 0, 'lights': 0, 'used_lights': 0,
+                 'processing_sessions': []} for i in session_ids}
+    for session_id, frame_type, count in db.query(
+        FitsFile.imaging_session_id, FitsFile.frame_type, func.count(FitsFile.id)
+    ).filter(FitsFile.imaging_session_id.in_(session_ids)).group_by(
+            FitsFile.imaging_session_id, FitsFile.frame_type):
+        cards[session_id]['frames'][frame_type or 'UNKNOWN'] = count
+
+    lights = [FitsFile.imaging_session_id.in_(session_ids), *_matching_lights(objects, filters)]
+    for session_id, target, filter_name, count, used, seconds in db.query(
+        FitsFile.imaging_session_id, FitsFile.object, FitsFile.filter,
+        func.count(FitsFile.id), func.sum(_is_used(db)), func.sum(FitsFile.exposure),
+    ).filter(*lights).group_by(FitsFile.imaging_session_id, FitsFile.object, FitsFile.filter):
+        card, hours, filter_name = cards[session_id], (seconds or 0) / 3600, filter_name or 'No filter'
+        card['lights'] += count
+        card['used_lights'] += used
+        card['hours'] += hours
+        card['targets'][target] = card['targets'].get(target, 0) + hours
+        card['filters'][filter_name] = card['filters'].get(filter_name, 0) + hours
+
+    for session_id, ps_id, name, status in db.query(
+        FitsFile.imaging_session_id, ProcessingSession.id, ProcessingSession.name, ProcessingSession.status
+    ).join(ProcessingSessionFile, ProcessingSessionFile.fits_file_id == FitsFile.id).join(
+        ProcessingSession, ProcessingSession.id == ProcessingSessionFile.processing_session_id
+    ).filter(*lights).distinct().order_by(ProcessingSession.created_at.desc()):
+        cards[session_id]['processing_sessions'].append({'id': ps_id, 'name': name, 'status': status})
+
+    for card in cards.values():
+        card['hours'] = round(card['hours'], 1)
+        card['targets'] = [{'key': t, 'name': display_name(t), 'hours': round(h, 1)}
+                           for t, h in sorted(card['targets'].items(), key=lambda i: -i[1])]
+        card['filters'] = [{'name': f, 'hours': round(h, 1)}
+                           for f, h in sorted(card['filters'].items(), key=lambda i: -i[1])]
+    return cards
 
 
 @router.get("")
@@ -59,17 +125,27 @@ async def get_imaging_sessions(
     objects: Optional[str] = Query(None, description="Comma-separated targets"),
     filters: Optional[str] = Query(None, description="Comma-separated filters"),
     frame_types: Optional[str] = Query(None, description="Comma-separated frame types"),
+    used: Optional[str] = Query(None, pattern="^(none|part|all)$", description="Lights used in processing"),
     session: Session = Depends(get_db_session)
 ):
     """Get imaging sessions with pagination and filtering."""
     try:
         query = session.query(SessionModel).order_by(desc(SessionModel.date))
         query = _apply_session_filters(query, session, date_start, date_end, cameras,
-                                       telescopes, objects, filters, frame_types)
+                                       telescopes, objects, filters, frame_types, used)
 
         total = query.count()
+        # Hours over all pages, and how many of them aren't in a processing session
+        seconds, used_seconds = session.query(
+            func.sum(FitsFile.exposure), func.sum(FitsFile.exposure * _is_used(session))
+        ).filter(
+            FitsFile.imaging_session_id.in_(query.order_by(None).with_entities(SessionModel.id)),
+            *_matching_lights(objects, filters)
+        ).one()
         offset = (page - 1) * limit
         sessions = query.offset(offset).limit(limit).all()
+
+        cards = _card_details(session, [s.id for s in sessions], objects, filters)
 
         # Get file counts for each session
         session_data = []
@@ -86,11 +162,14 @@ async def get_imaging_sessions(
                 "observer": s.observer,
                 "notes": s.notes,
                 "file_count": file_count,
-                "created_at": s.created_at.isoformat() if s.created_at else None
+                "created_at": s.created_at.isoformat() if s.created_at else None,
+                **cards[s.id]
             })
         
         return {
             "sessions": session_data,
+            "hours": round((seconds or 0) / 3600, 1),
+            "unused_hours": round(((seconds or 0) - (used_seconds or 0)) / 3600, 1),
             "pagination": {
                 "page": page,
                 "limit": limit,
@@ -350,6 +429,7 @@ async def get_imaging_session_ids(
     objects: Optional[str] = Query(None, description="Comma-separated targets"),
     filters: Optional[str] = Query(None, description="Comma-separated filters"),
     frame_types: Optional[str] = Query(None, description="Comma-separated frame types"),
+    used: Optional[str] = Query(None, pattern="^(none|part|all)$", description="Lights used in processing"),
     session: Session = Depends(get_db_session)
 ):
     """
@@ -360,7 +440,7 @@ async def get_imaging_session_ids(
     try:
         query = session.query(SessionModel.id).order_by(desc(SessionModel.date))
         query = _apply_session_filters(query, session, date_start, date_end, cameras,
-                                       telescopes, objects, filters, frame_types)
+                                       telescopes, objects, filters, frame_types, used)
 
         # Get just the session IDs
         session_ids = [row[0] for row in query.all()]

@@ -7,6 +7,11 @@ const ApiService = {
         getStats: () => axios.get('/api/stats')
     },
 
+    overview: {
+        getTargets: () => axios.get('/api/targets'),
+        getHistory: () => axios.get('/api/imaging-history')
+    },
+
     files: {
         getFiles: (params) => axios.get('/api/files', { params }),
         getFilterOptions: () => axios.get('/api/filter-options'),
@@ -25,6 +30,9 @@ const ApiService = {
         getById: (sessionId) => axios.get(`/api/processing-sessions/${sessionId}`),
         getIds: (params) => axios.get('/api/processing-sessions/ids', { params }),
         getFiles: (sessionId) => axios.get(`/api/processing-sessions/${sessionId}/files`),
+        getFinalImages: (sessionId) => axios.get(`/api/processing-sessions/${encodeURIComponent(sessionId)}/final-images`),
+        setAstrobinUrl: (sessionId, url) => axios.put(`/api/processing-sessions/${encodeURIComponent(sessionId)}/astrobin`, { url }),
+        setThumbnail: (sessionId, file) => axios.put(`/api/processing-sessions/${encodeURIComponent(sessionId)}/thumbnail`, { file }),
         create: (payload) => axios.post('/api/processing-sessions', payload),
         addFiles: (sessionId, fileIds) => 
             axios.post(`/api/processing-sessions/${sessionId}/add-files`, fileIds, {

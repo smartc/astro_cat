@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+### Before you update
+
+- Run `python migrations/fix_target_positions.py <database>` to see which positions need correcting, then again with `--apply`. It copies the database first, and only reads your FITS files. Until then, some targets are in the wrong place on the sky map.
+
+### Added
+
+- **Sky map.** Every target you have imaged on a star chart, flat or round, with the Milky Way and the ecliptic. Click a target for its hours, dates, filters and sessions. It has zoom and a full screen view.
+- **Targets page.** Every target with a picture, its hours and when you last imaged it.
+- **Thumbnails.** Processing sessions show their newest final image, or another that you choose with **Change image** in the session window. Everything else shows a light frame.
+- **Find unprocessed data.** On Imaging Sessions, **Used in processing** shows sessions that are not used, partly used or used, together with the other filters. It also adds up the hours not used.
+- Session cards show integration time, frame counts, hours per filter and targets. Imaging sessions list the processing sessions that use them. Processing sessions can be filtered by target, and link to their AstroBin page, which you can add in the session window.
+
+### Changed
+
+- **New Overview page**, in place of the Dashboard. It adds the sky map, hours by month, a calendar of nights and your latest targets. Integration time and target counts are now one list, by year, telescope, camera or rig.
+- The main pages are links at the top of the page on wide screens.
+
+### Removed
+
+- The `pygal` package is no longer needed.
+
+### Fixed
+
+- Right ascension was saved in hours for some files and in degrees for others. New files are always saved in degrees.
+- The status control on processing session cards did nothing.
+
 ## v1.10.0
 
 Changes since v1.9.0.

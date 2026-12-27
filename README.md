@@ -133,15 +133,19 @@ ssh user@server "rm -f /path/to/quarantine/.upload_token.$(hostname)"
 
 | Page | What it does |
 |------|--------------|
-| Dashboard | Collection totals, storage use and recent activity |
+| Overview | Sky map, imaging hours and nights by year, new sessions, backup health, collection totals and storage use |
+| Sky Map | Every target you have imaged on a star chart. Click one for its hours, dates and sessions |
+| Targets | Every target with a picture. Search, sort, or show only the finished ones |
 | Files | Search and filter every cataloged file; add files to processing sessions |
-| Imaging Sessions | Browse capture sessions, edit their notes, and search by target, camera, telescope, filter, frame type and date |
+| Imaging Sessions | Browse capture sessions, edit their notes, and search by target, camera, telescope, filter, frame type and date. **Used in processing** finds the ones you haven't processed yet |
 | Processing Sessions | Create and manage processing sessions |
 | Operations | Import, review queue and cleanup |
 | Equipment | Cameras, telescopes, filters and AstroBin filter IDs |
 | Configuration | Edit settings and control automatic import |
 
 The menu also opens the database browser.
+
+A processing session shows its newest final image. To pick another, open the session and choose **Change image**. Sessions without a final image show one of their light frames. The pictures are made when first needed and kept in `thumbnail_cache`, which you can delete at any time.
 
 ## Processing sessions
 

@@ -3,32 +3,25 @@
  */
 
 const ProcessingSessionsTab = {
+    components: { 'dash-switch': DashSwitch, 'dash-picture': DashPicture },
+
+    data: () => ({ statuses: [['', 'All'], ...Object.entries(SESSION_STATUS).map(([value, { label }]) => [value, label])] }),
+
     template: `
         <div class="space-y-6">
             <!-- Processing Session Controls -->
             <div class="bg-white rounded-lg shadow p-4">
-                <div class="flex justify-between items-center mb-4">
-                    <h2 class="text-xl font-bold">Processing Sessions</h2>
-                    <div class="flex space-x-4 items-center">
-                        <button @click="$root.showCreateProcessingSessionModal()" class="btn btn-green">
-                            Create Session
-                        </button>
-                        <button @click="$root.$refs.sessionSearchModal.open()" class="btn btn-purple">
-                            🔎 Find Imaging Sessions
-                        </button>
-                        <button @click="$root.loadProcessingSessions" class="btn btn-blue">Apply Filters</button>
-                    </div>
-                </div>
-                
-                <!-- Status Filter -->
-                <div class="mb-4">
-                    <label class="block text-xs font-medium text-gray-700 mb-1">Status Filter</label>
-                    <select v-model="processingSessionStatusFilter" @change="$root.loadProcessingSessions" class="border border-gray-300 rounded px-3 py-2">
-                        <option value="">All Statuses</option>
-                        <option value="not_started">Not Started</option>
-                        <option value="in_progress">In Progress</option>
-                        <option value="complete">Complete</option>
-                    </select>
+                <div class="flex flex-wrap items-center gap-3">
+                    <h2 class="text-xl font-bold mr-auto">Processing Sessions</h2>
+                    <label class="flex items-center gap-2 text-sm text-gray-600">Target
+                        <select v-model="$root.processingSessionTargetFilter" @change="$root.applyProcessingSessionFilters" class="dash-button">
+                            <option value="">All targets</option>
+                            <option v-for="target in targetOptions" :key="target.key" :value="target.key">{{ target.name }}</option>
+                        </select>
+                    </label>
+                    <dash-switch v-model="$root.processingSessionStatusFilter" @update:model-value="$root.applyProcessingSessionFilters" :options="statuses" label="Status"></dash-switch>
+                    <button type="button" @click="$root.$refs.sessionSearchModal.open()" class="dash-button">Find Imaging Sessions</button>
+                    <button type="button" @click="$root.showCreateProcessingSessionModal()" class="dash-button primary">Create Session</button>
                 </div>
             </div>
 
@@ -41,53 +34,41 @@ const ProcessingSessionsTab = {
                         <p class="text-sm">Create your first processing session to get started</p>
                     </div>
                     <div v-else class="space-y-4">
-                        <div v-for="session in processingSessions" :key="session.id" 
-                             @click="$root.viewProcessingSession(session.id)"
-                             class="bg-white rounded-lg shadow hover:shadow-md transition-shadow p-4 cursor-pointer border border-gray-200">
-                            <div class="flex justify-between items-start">
-                                <div class="flex-grow">
-                                    <div class="flex items-center space-x-3">
-                                        <h3 class="font-semibold text-lg">{{ session.name }}</h3>
-                                        <span :class="getProcessingStatusClass(session.status)" class="processing-status-badge">
-                                            {{ formatProcessingStatus(session.status) }}
-                                        </span>
-                                    </div>
-                                    <p class="text-sm text-gray-500 mt-1">{{ session.id }}</p>
-                                    <div class="mt-2">
-                                        <p class="text-sm text-gray-600">
-                                            <strong>Objects:</strong> {{ session.objects.join(', ') || 'None specified' }}
-                                        </p>
-                                        <p class="text-sm text-gray-600">
-                                            <strong>Files:</strong> {{ session.total_files }} total 
-                                            ({{ session.lights }}L, {{ session.darks }}D, {{ session.flats }}F, {{ session.bias }}B)
-                                        </p>
-                                        <p class="text-sm text-gray-500">
-                                            Created: {{ formatDate(session.created_at) }}
-                                        </p>
-                                    </div>
-                                    <div v-if="session.notes" class="mt-2">
-                                        <p class="text-sm text-gray-700 bg-gray-50 p-2 rounded">
-                                            {{ session.notes }}
-                                        </p>
-                                    </div>
+                        <div v-for="session in processingSessions" :key="session.id" @click="$root.viewProcessingSession(session.id)"
+                             class="session-row bg-white rounded-lg shadow hover:shadow-md transition-shadow border border-gray-200">
+                            <dash-picture :src="session.has_picture ? $root.thumbnail.processingSession(session.id) : null" :alt="'Image from ' + session.name"
+                                          :empty="session.darks || session.bias || session.flats ? 'Calibration only' : 'No image'"></dash-picture>
+
+                            <div class="session-facts">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <h3 class="font-semibold text-lg">{{ session.name }}</h3>
+                                    <span class="dash-pill" :style="status(session).style">{{ status(session).label }}</span>
+                                    <a v-if="/^https?:/.test(session.astrobin_url)" :href="session.astrobin_url" target="_blank" rel="noopener" @click.stop
+                                       class="text-sm text-blue-600 hover:underline">AstroBin ↗</a>
                                 </div>
-                                <div class="flex flex-col space-y-2 ml-4">
-                                    <button @click="openEditor(session.id, session.name, $event)" class="btn btn-blue text-sm">
-                                        📝 Edit Notes
-                                    </button>
-                                    <button @click.stop="$root.findCalibrationFiles(session.id)" class="btn btn-purple text-sm">
-                                        🔍 Find Calibration
-                                    </button>
-                                    <button @click.stop="runCalibrationScoring(session.id, session.name, $event)" class="btn btn-blue text-sm">
-                                        📊 Cal. Scoring
-                                    </button>
-                                    <button @click.stop="$root.updateProcessingSessionStatus(session.id)" class="btn btn-yellow text-sm">
-                                        Update Status
-                                    </button>
-                                    <button @click.stop="$root.deleteProcessingSession(session.id)" class="btn btn-red text-sm">
-                                        Delete
-                                    </button>
-                                </div>
+                                <p class="text-sm text-gray-600">{{ session.rigs.join(', ') || 'No lights' }} <span class="text-xs text-gray-500 font-mono">{{ session.id }}</span></p>
+                                <dl class="session-stats">
+                                    <div><dt>integration</dt><dd>{{ session.hours.toFixed(1) }} h</dd></div>
+                                    <div><dt>lights</dt><dd>{{ session.lights }}</dd></div>
+                                    <div><dt>imaging sessions</dt><dd>{{ session.imaging_sessions }}</dd></div>
+                                    <div><dt>flats</dt><dd>{{ session.flats }}</dd></div>
+                                    <div><dt>darks</dt><dd>{{ session.darks }}</dd></div>
+                                    <div><dt>bias</dt><dd>{{ session.bias }}</dd></div>
+                                    <div><dt>final files</dt><dd>{{ session.final_files }}</dd></div>
+                                </dl>
+                                <p class="text-sm text-gray-600 mt-2">{{ session.filters.map(f => f.name + ' ' + f.hours + ' h').join(' · ') }}</p>
+                                <p class="text-sm text-gray-600">{{ about(session) }}</p>
+                                <p v-if="session.notes" class="mt-2 text-sm text-gray-700 bg-gray-50 p-2 rounded">{{ session.notes }}</p>
+                            </div>
+
+                            <div class="session-buttons">
+                                <button type="button" @click="openEditor(session.id, session.name, $event)" class="dash-button small">Edit Notes</button>
+                                <button type="button" @click.stop="$root.findCalibrationFiles(session.id)" class="dash-button small">Find Calibration</button>
+                                <button type="button" @click="runCalibrationScoring(session.id, session.name, $event)" class="dash-button small">Cal. Scoring</button>
+                                <select class="dash-button small" aria-label="Update status" :value="session.status" @click.stop @change="updateStatus(session, $event.target.value)">
+                                    <option v-for="[value, label] in statuses.slice(1)" :key="value" :value="value">{{ label }}</option>
+                                </select>
+                                <button type="button" @click.stop="$root.deleteProcessingSession(session.id)" class="dash-button small danger">Delete</button>
                             </div>
                         </div>
                     </div>
@@ -121,27 +102,25 @@ const ProcessingSessionsTab = {
     methods: {
         ...ProcessingSessionsComponent.methods,
         
-        getProcessingStatusClass(status) {
-            const classes = {
-                'not_started': 'bg-gray-100 text-gray-800',
-                'in_progress': 'bg-blue-100 text-blue-800',
-                'complete': 'bg-green-100 text-green-800'
-            };
-            return classes[status] || 'bg-gray-100 text-gray-800';
+        status(session) {
+            return SESSION_STATUS[session.status] || { label: session.status };
         },
-        
-        formatProcessingStatus(status) {
-            const labels = {
-                'not_started': 'Not Started',
-                'in_progress': 'In Progress',
-                'complete': 'Complete'
-            };
-            return labels[status] || status;
+
+        async updateStatus(session, status) {
+            try {
+                await ApiService.processingSessions.updateStatus(session.id, { status });
+                await window.refreshStats();
+            } catch (error) {
+                alert(`Failed to update status: ${error.response?.data?.detail || error.message}`);
+            }
+            this.$root.loadProcessingSessions();
         },
-        
-        formatDate(dateString) {
-            if (!dateString) return 'N/A';
-            return new Date(dateString).toLocaleDateString();
+
+        about(session) {
+            const targets = session.targets.map(t => t.name).join(', ') || session.objects.join(', ') || 'None specified';
+            const { first_night: first, last_night: last } = session;
+            const nights = !first ? '' : ` Imaged ${dashDate(first)}${last !== first ? ` to ${dashDate(last)}` : ''}.`;
+            return `Objects: ${targets}.${nights} Created ${new Date(session.created_at).toLocaleDateString()}.`;
         },
 
         openEditor(sessionId, sessionName, event) {
@@ -159,9 +138,9 @@ const ProcessingSessionsTab = {
     computed: {
         processingSessions() { return this.$root.processingSessions; },
         processingSessionPagination() { return this.$root.processingSessionPagination; },
-        processingSessionStatusFilter: {
-            get() { return this.$root.processingSessionStatusFilter; },
-            set(val) { this.$root.processingSessionStatusFilter = val; }
+        targetOptions() {
+            return this.$root.targets.filter(t => t.processing_sessions.length)
+                .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
         }
     }
 };

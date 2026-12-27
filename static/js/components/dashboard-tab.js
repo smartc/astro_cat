@@ -3,8 +3,29 @@
  */
 
 const DashboardTab = {
+    components: { 'sky-map': SkyMap, 'sky-legend': SkyLegend, 'imaging-year': ImagingYear, 'integration-time': IntegrationTime, 'target-card': TargetCard },
+
     template: `
         <div class="space-y-6">
+            <!-- Sky map and the year -->
+            <div v-if="$root.imagingHistory" class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+                <section class="bg-white rounded-lg shadow-md p-5 min-w-0 flex flex-col lg:col-span-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <h2 class="text-xl font-bold text-gray-800">Sky Map</h2>
+                        <div class="flex flex-wrap gap-2">
+                            <button type="button" class="dash-button square" aria-label="Zoom out" @click="$refs.map.zoomBy(1 / 1.6)">−</button>
+                            <button type="button" class="dash-button square" aria-label="Zoom in" @click="$refs.map.zoomBy(1.6)">+</button>
+                            <button type="button" class="dash-button" @click="$root.openSkyMap()">Open the map</button>
+                            <button type="button" class="dash-button" @click="$root.openSkyMap(null, true)">Full screen</button>
+                        </div>
+                    </div>
+                    <sky-map ref="map" :targets="$root.targets" @pick="$root.openSkyMap($event.key)" @point="pointed = $event"></sky-map>
+                    <p class="my-3">{{ pointedText }}</p>
+                    <sky-legend></sky-legend>
+                </section>
+                <imaging-year class="lg:col-span-2"></imaging-year>
+            </div>
+
             <!-- New sessions and backup health -->
             <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
                 <div class="bg-white rounded-lg shadow-md p-6 lg:col-span-3 min-w-0">
@@ -171,6 +192,15 @@ const DashboardTab = {
                 </div>
             </div>
 
+            <!-- Latest targets -->
+            <section v-if="$root.targets.length">
+                <div class="flex justify-between items-center mb-3">
+                    <h2 class="text-xl font-bold text-gray-800">Latest Targets</h2>
+                    <button type="button" class="dash-button" @click="$root.changeTab('targets')">All {{ $root.targets.length }} targets</button>
+                </div>
+                <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4"><target-card v-for="target in $root.targets.slice(0, 6)" :key="target.key" :target="target"></target-card></div>
+            </section>
+
             <!-- Frame Type Distribution -->
             <div class="bg-white rounded-lg shadow-md p-6">
                 <h2 class="text-xl font-bold text-gray-800 mb-4">Frame Type Distribution</h2>
@@ -213,172 +243,18 @@ const DashboardTab = {
                 </div>
             </div>
 
-            <!-- Integration Time Summary -->
-            <div class="bg-white rounded-lg shadow-md p-6">
-                <h2 class="text-xl font-bold text-gray-800 mb-4">Integration Time Summary (LIGHT Frames)</h2>
+            <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+                <integration-time v-if="$root.imagingHistory" class="lg:col-span-3"></integration-time>
 
-                <!-- Total Integration Time -->
-                <div class="mb-6 p-4 bg-blue-50 rounded-lg">
-                    <h3 class="text-lg font-semibold text-gray-700 mb-2">Total Integration Time</h3>
-                    <p class="text-3xl font-bold text-blue-600">{{ integrationTimeTotal }}</p>
-                </div>
-
-                <!-- By Year, Telescope, Camera - Bar Charts -->
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    <!-- By Year -->
-                    <div>
-                        <div v-if="integrationTimeCharts.by_year" v-html="integrationTimeCharts.by_year"></div>
-                        <div v-else class="text-gray-500 text-sm italic">No data</div>
-                    </div>
-
-                    <!-- By Telescope -->
-                    <div>
-                        <div v-if="integrationTimeCharts.by_telescope" v-html="integrationTimeCharts.by_telescope"></div>
-                        <div v-else class="text-gray-500 text-sm italic">No data</div>
-                    </div>
-
-                    <!-- By Camera -->
-                    <div>
-                        <div v-if="integrationTimeCharts.by_camera" v-html="integrationTimeCharts.by_camera"></div>
-                        <div v-else class="text-gray-500 text-sm italic">No data</div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Object Count Summary -->
-            <div class="bg-white rounded-lg shadow-md p-6">
-                <h2 class="text-xl font-bold text-gray-800 mb-4">Object Count Summary (LIGHT Frames)</h2>
-
-                <!-- Total Objects -->
-                <div class="mb-6 p-4 bg-purple-50 rounded-lg">
-                    <h3 class="text-lg font-semibold text-gray-700 mb-2">Total Unique Objects</h3>
-                    <p class="text-3xl font-bold text-purple-600">{{ objectCountTotal }}</p>
-                </div>
-
-                <!-- By Year, Telescope, Camera - Bar Charts -->
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    <!-- By Year -->
-                    <div>
-                        <div v-if="objectCountCharts.by_year" v-html="objectCountCharts.by_year"></div>
-                        <div v-else class="text-gray-500 text-sm italic">No data</div>
-                    </div>
-
-                    <!-- By Telescope -->
-                    <div>
-                        <div v-if="objectCountCharts.by_telescope" v-html="objectCountCharts.by_telescope"></div>
-                        <div v-else class="text-gray-500 text-sm italic">No data</div>
-                    </div>
-
-                    <!-- By Camera -->
-                    <div>
-                        <div v-if="objectCountCharts.by_camera" v-html="objectCountCharts.by_camera"></div>
-                        <div v-else class="text-gray-500 text-sm italic">No data</div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Disk Space Utilization -->
-            <div class="bg-white rounded-lg shadow-md p-6">
-                <h2 class="text-xl font-bold text-gray-800 mb-4">Disk Space Utilization</h2>
-
-                <!-- Overall Disk Usage -->
-                <div class="mb-6 p-4 bg-gradient-to-r from-blue-50 to-purple-50 rounded-lg">
-                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-                        <div class="text-center">
-                            <h3 class="text-sm font-semibold text-gray-600 mb-1">Total Space</h3>
-                            <p class="text-2xl font-bold text-gray-700">{{ diskSpaceTotal }} GB</p>
-                        </div>
-                        <div class="text-center">
-                            <h3 class="text-sm font-semibold text-gray-600 mb-1">Used</h3>
-                            <p class="text-2xl font-bold text-orange-600">{{ diskSpaceUsed }} GB</p>
-                            <p class="text-xs text-gray-500">{{ diskSpaceUsedPercent }}%</p>
-                        </div>
-                        <div class="text-center">
-                            <h3 class="text-sm font-semibold text-gray-600 mb-1">Free</h3>
-                            <p class="text-2xl font-bold text-green-600">{{ diskSpaceFree }} GB</p>
-                        </div>
-                        <div class="text-center">
-                            <h3 class="text-sm font-semibold text-gray-600 mb-1">Cataloged Files</h3>
-                            <p class="text-2xl font-bold text-blue-600">{{ catalogedFilesSize }} GB</p>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Space by Category - Totals -->
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-                    <div class="flex justify-between items-center p-4 bg-gradient-to-r from-blue-100 to-blue-50 rounded-lg border-2 border-blue-200">
-                        <span class="font-bold text-gray-800">Raw FITS Total</span>
-                        <span class="text-2xl font-bold text-blue-700">{{ catalogedFilesSize }} GB</span>
-                    </div>
-                    <div class="flex justify-between items-center p-4 bg-gradient-to-r from-orange-100 to-orange-50 rounded-lg border-2 border-orange-200">
-                        <span class="font-bold text-gray-800">Processed Total</span>
-                        <span class="text-2xl font-bold text-orange-700">{{ processedFilesTotal }} GB</span>
-                    </div>
-                    <div class="flex justify-between items-center p-4 bg-gradient-to-r from-purple-100 to-purple-50 rounded-lg border-2 border-purple-200">
-                        <span class="font-bold text-gray-800">Other Data Total</span>
-                        <span class="text-2xl font-bold text-purple-700">{{ otherDataTotalMB }} MB</span>
-                    </div>
-                </div>
-
-                <!-- Space by Category - Details -->
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    <!-- Raw FITS Files -->
-                    <div>
-                        <h3 class="text-md font-semibold text-gray-700 mb-3 border-b-2 border-blue-200 pb-2">Raw FITS Files</h3>
-                        <div class="space-y-2">
-                            <div class="flex justify-between items-center p-2 bg-blue-50 rounded">
-                                <span class="font-medium text-gray-700">LIGHT</span>
-                                <span class="text-blue-600 font-semibold">{{ diskSpaceLightFrames }} GB</span>
-                            </div>
-                            <div class="flex justify-between items-center p-2 bg-blue-50 rounded">
-                                <span class="font-medium text-gray-700">DARK</span>
-                                <span class="text-blue-600 font-semibold">{{ diskSpaceDarkFrames }} GB</span>
-                            </div>
-                            <div class="flex justify-between items-center p-2 bg-blue-50 rounded">
-                                <span class="font-medium text-gray-700">FLAT</span>
-                                <span class="text-blue-600 font-semibold">{{ diskSpaceFlatFrames }} GB</span>
-                            </div>
-                            <div class="flex justify-between items-center p-2 bg-blue-50 rounded">
-                                <span class="font-medium text-gray-700">BIAS</span>
-                                <span class="text-blue-600 font-semibold">{{ diskSpaceBiasFrames }} GB</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Processed Files -->
-                    <div>
-                        <h3 class="text-md font-semibold text-gray-700 mb-3 border-b-2 border-orange-200 pb-2">Processed Files</h3>
-                        <div class="space-y-2">
-                            <div class="flex justify-between items-center p-2 bg-orange-50 rounded">
-                                <span class="font-medium text-gray-700">Intermediate</span>
-                                <span class="text-orange-600 font-semibold">{{ processedFilesIntermediate }} GB</span>
-                            </div>
-                            <div class="flex justify-between items-center p-2 bg-orange-50 rounded">
-                                <span class="font-medium text-gray-700">Final</span>
-                                <span class="text-orange-600 font-semibold">{{ processedFilesFinal }} GB</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Other Data -->
-                    <div>
-                        <h3 class="text-md font-semibold text-gray-700 mb-3 border-b-2 border-purple-200 pb-2">Other Data</h3>
-                        <div class="space-y-2">
-                            <div class="flex justify-between items-center p-2 bg-purple-50 rounded">
-                                <span class="font-medium text-gray-700">Imaging Session Notes</span>
-                                <span class="text-purple-600 font-semibold">{{ sessionNotesImaging }} KB</span>
-                            </div>
-                            <div class="flex justify-between items-center p-2 bg-purple-50 rounded">
-                                <span class="font-medium text-gray-700">Processing Session Notes</span>
-                                <span class="text-purple-600 font-semibold">{{ sessionNotesProcessing }} KB</span>
-                            </div>
-                            <div class="flex justify-between items-center p-2 bg-purple-50 rounded">
-                                <span class="font-medium text-gray-700">Database</span>
-                                <span class="text-purple-600 font-semibold">{{ databaseSize }} MB</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                <!-- Disk Space -->
+                <section class="bg-white rounded-lg shadow-md p-6 min-w-0 lg:col-span-2">
+                    <h2 class="text-xl font-bold text-gray-800 mb-4">Disk Space</h2>
+                    <span class="hours-bar" style="height: 12px" aria-hidden="true"><i :style="{ width: diskSpace.disk_usage.used_percent + '%' }"></i></span>
+                    <p class="mt-2 mb-4"><strong>{{ diskSpace.disk_usage.used_gb.toLocaleString() }} GB</strong> used of {{ diskSpace.disk_usage.total_gb.toLocaleString() }} GB, {{ diskSpace.disk_usage.free_gb.toLocaleString() }} GB free</p>
+                    <dl class="text-sm">
+                        <div v-for="[name, size] in diskSpaceRows" :key="name" class="flex justify-between py-1"><dt>{{ name }}</dt><dd>{{ size }}</dd></div>
+                    </dl>
+                </section>
             </div>
         </div>
     `,
@@ -391,7 +267,8 @@ const DashboardTab = {
             lastScan: null,
             monitoringPollInterval: null,
             backupHealth: null,
-            backupError: ''
+            backupError: '',
+            pointed: null
         };
     },
     
@@ -414,48 +291,10 @@ const DashboardTab = {
                    (this.stats.cleanup.bad_files || 0) +
                    (this.stats.cleanup.missing_files || 0);
         },
-        lastUpdated() {
-            if (!this.stats.last_updated) return 'Never';
-            const date = new Date(this.stats.last_updated);
-            return date.toLocaleString();
-        },
-
-        // Integration Time
-        integrationTimeTotal() {
-            return this.stats.integration_time?.total?.formatted || '0h 0m 0s';
-        },
-        integrationTimeByYear() {
-            return this.stats.integration_time?.by_year || {};
-        },
-        integrationTimeByTelescope() {
-            return this.stats.integration_time?.by_telescope || {};
-        },
-        integrationTimeByCamera() {
-            return this.stats.integration_time?.by_camera || {};
-        },
-
-        // Object Counts
-        objectCountTotal() {
-            return this.stats.object_counts?.total || 0;
-        },
-        objectCountByYear() {
-            return this.stats.object_counts?.by_year || {};
-        },
-        objectCountByTelescope() {
-            return this.stats.object_counts?.by_telescope || {};
-        },
-        objectCountByCamera() {
-            return this.stats.object_counts?.by_camera || {};
-        },
-
-        // Integration Time Charts
-        integrationTimeCharts() {
-            return this.stats.integration_time?.charts || { by_year: null, by_telescope: null, by_camera: null };
-        },
-
-        // Object Count Charts
-        objectCountCharts() {
-            return this.stats.object_counts?.charts || { by_year: null, by_telescope: null, by_camera: null };
+        pointedText() {
+            const t = this.pointed;
+            if (!t) return 'Point at a target for its hours, or click it for details.';
+            return `${t.name}: ${t.hours} h over ${dashCount(t.nights, 'night')}` + (t.last ? `, last ${dashAgo(t.last)}` : '');
         },
 
         // New Sessions
@@ -508,61 +347,23 @@ const DashboardTab = {
         },
 
         // Disk Space
-        diskSpaceTotal() {
-            return this.stats.disk_space?.disk_usage?.total_gb || 0;
+        diskSpace() {
+            return this.stats.disk_space || { disk_usage: { used_gb: 0, total_gb: 0, free_gb: 0, used_percent: 0 } };
         },
-        diskSpaceUsed() {
-            return this.stats.disk_space?.disk_usage?.used_gb || 0;
-        },
-        diskSpaceFree() {
-            return this.stats.disk_space?.disk_usage?.free_gb || 0;
-        },
-        diskSpaceUsedPercent() {
-            return this.stats.disk_space?.disk_usage?.used_percent || 0;
-        },
-        catalogedFilesSize() {
-            return this.stats.disk_space?.cataloged_files?.total_gb || 0;
-        },
-        diskSpaceLightFrames() {
-            return this.stats.disk_space?.cataloged_files?.by_frame_type?.LIGHT?.gb || 0;
-        },
-        diskSpaceDarkFrames() {
-            return this.stats.disk_space?.cataloged_files?.by_frame_type?.DARK?.gb || 0;
-        },
-        diskSpaceFlatFrames() {
-            return this.stats.disk_space?.cataloged_files?.by_frame_type?.FLAT?.gb || 0;
-        },
-        diskSpaceBiasFrames() {
-            return this.stats.disk_space?.cataloged_files?.by_frame_type?.BIAS?.gb || 0;
-        },
-        sessionNotesImaging() {
-            return this.stats.disk_space?.session_notes?.imaging_kb || 0;
-        },
-        sessionNotesProcessing() {
-            return this.stats.disk_space?.session_notes?.processing_kb || 0;
-        },
-        databaseSize() {
-            return this.stats.disk_space?.database?.mb || 0;
-        },
-        processedFilesIntermediate() {
-            return this.stats.disk_space?.processed_files?.intermediate_gb || 0;
-        },
-        processedFilesFinal() {
-            return this.stats.disk_space?.processed_files?.final_gb || 0;
-        },
-        processedFilesTotal() {
-            return this.stats.disk_space?.processed_files?.total_gb || 0;
-        },
-        otherDataTotalMB() {
-            // Calculate total: session notes (KB) + database (MB) converted to MB
-            const notesKB = (this.sessionNotesImaging || 0) + (this.sessionNotesProcessing || 0);
-            const notesMB = notesKB / 1024;
-            const dbMB = this.databaseSize || 0;
-            const total = notesMB + dbMB;
-            // Format to 3 significant digits
-            if (total >= 100) return Math.round(total);
-            if (total >= 10) return Math.round(total * 10) / 10;
-            return Math.round(total * 100) / 100;
+        diskSpaceRows() {
+            const { cataloged_files: raw, processed_files: processed, session_notes: notes, database } = this.diskSpace;
+            const type = name => `${raw?.by_frame_type?.[name]?.gb || 0} GB`;
+            return [
+                ['Light frames', type('LIGHT')],
+                ['Flats', type('FLAT')],
+                ['Darks', type('DARK')],
+                ['Bias', type('BIAS')],
+                ['Raw files in all', `${raw?.total_gb || 0} GB`],
+                ['Processed, intermediate', `${processed?.intermediate_gb || 0} GB`],
+                ['Processed, final', `${processed?.final_gb || 0} GB`],
+                ['Session notes', `${notes?.total_kb || 0} KB`],
+                ['Database', `${database?.mb || 0} MB`],
+            ];
         }
     },
 

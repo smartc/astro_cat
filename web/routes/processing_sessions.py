@@ -4,6 +4,7 @@ Processing session routes.
 
 import json
 import logging
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -15,8 +16,10 @@ from sqlalchemy import desc, func
 from typing import List
 from pydantic import BaseModel
 
-from models import ProcessingSession, ProcessingSessionFile, FitsFile
+from models import ProcessingSession, ProcessingSessionFile, ProcessedFile, FitsFile
+from thumbnails import chosen_final, final_images
 from web.dependencies import get_db_session, get_processing_manager, get_config
+from web.routes.overview import display_name, light_frames, processing_sessions_by_target
 
 
 logger = logging.getLogger(__name__)
@@ -28,23 +31,75 @@ class PreSelectFilesRequest(BaseModel):
     suggested_name: str
 
 
+def _list_sessions(processing_manager, db: Session, status, target):
+    sessions = processing_manager.list_processing_sessions(status_filter=status)
+    if target:
+        ids = {ps.id for ps in processing_sessions_by_target(db, [target]).get(target, [])}
+        sessions = [s for s in sessions if s.id in ids]
+    return sessions
+
+
+def _card_details(db: Session, sessions):
+    """What each session's card shows besides the session itself."""
+    ids = [s.id for s in sessions]
+    cards = {i: {'targets': {}, 'filters': {}, 'rigs': set(), 'nights': set(), 'imaging_sessions': set()}
+             for i in ids}
+    for ps_id, imaging_id, date, target, filter_name, telescope, camera, seconds in db.query(
+        ProcessingSessionFile.processing_session_id, FitsFile.imaging_session_id, FitsFile.obs_date,
+        FitsFile.object, FitsFile.filter, FitsFile.telescope, FitsFile.camera, func.sum(FitsFile.exposure),
+    ).join(FitsFile, FitsFile.id == ProcessingSessionFile.fits_file_id).filter(
+        ProcessingSessionFile.processing_session_id.in_(ids), *light_frames()
+    ).group_by(
+        ProcessingSessionFile.processing_session_id, FitsFile.imaging_session_id, FitsFile.obs_date,
+        FitsFile.object, FitsFile.filter, FitsFile.telescope, FitsFile.camera,
+    ):
+        card, hours, filter_name = cards[ps_id], (seconds or 0) / 3600, filter_name or 'No filter'
+        card['targets'][target] = card['targets'].get(target, 0) + hours
+        card['filters'][filter_name] = card['filters'].get(filter_name, 0) + hours
+        card['rigs'].add(' · '.join(filter(None, (telescope, camera))))
+        card['imaging_sessions'].add(imaging_id)
+        if date:
+            card['nights'].add(str(date)[:10])
+    final_files = dict(db.query(ProcessedFile.processing_session_id, func.count(ProcessedFile.id)).filter(
+        ProcessedFile.processing_session_id.in_(ids), ProcessedFile.subfolder == 'final'
+    ).group_by(ProcessedFile.processing_session_id).all())
+
+    return {s.id: {
+        'hours': round(sum(cards[s.id]['filters'].values()), 1),
+        'targets': [{'key': t, 'name': display_name(t), 'hours': round(h, 1)}
+                    for t, h in sorted(cards[s.id]['targets'].items(), key=lambda i: -i[1])],
+        'filters': [{'name': f, 'hours': round(h, 1)}
+                    for f, h in sorted(cards[s.id]['filters'].items(), key=lambda i: -i[1])],
+        'rigs': sorted(cards[s.id]['rigs']),
+        'first_night': min(cards[s.id]['nights'], default=None),
+        'last_night': max(cards[s.id]['nights'], default=None),
+        'imaging_sessions': len(cards[s.id]['imaging_sessions']),
+        'final_files': final_files.get(s.id, 0),
+        'has_picture': bool(cards[s.id]['targets'] or final_images(s.folder_path)),
+    } for s in sessions}
+
+
 @router.get("")
 async def get_processing_sessions(
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     status: Optional[str] = Query(None),
+    target: Optional[str] = Query(None),
+    db: Session = Depends(get_db_session),
     processing_manager = Depends(get_processing_manager)
 ):
     """Get processing sessions with pagination and filtering."""
     try:
         # Get sessions using ProcessingSessionManager which returns ProcessingSessionInfo objects
-        all_sessions = processing_manager.list_processing_sessions(status_filter=status)
+        all_sessions = _list_sessions(processing_manager, db, status, target)
         
         # Apply pagination
         total = len(all_sessions)
         offset = (page - 1) * limit
         sessions = all_sessions[offset:offset + limit]
         
+        cards = _card_details(db, sessions)
+
         # Build response using ProcessingSessionInfo attributes
         session_data = []
         for s in sessions:
@@ -56,7 +111,6 @@ async def get_processing_sessions(
                 "status": s.status,
                 "version": s.version,
                 "folder_path": s.folder_path,
-                "astrobin_url": s.astrobin_url,
                 "social_urls": s.social_urls,  # Already a list
                 "total_files": s.total_files,
                 "lights": s.lights,
@@ -66,7 +120,9 @@ async def get_processing_sessions(
                 "processing_started": s.processing_started.isoformat() if s.processing_started else None,
                 "processing_completed": s.processing_completed.isoformat() if s.processing_completed else None,
                 "created_at": s.created_at.isoformat() if s.created_at else None,
-                "updated_at": s.updated_at.isoformat() if s.updated_at else None
+                "astrobin_url": s.astrobin_url,
+                "updated_at": s.updated_at.isoformat() if s.updated_at else None,
+                **cards[s.id]
             })
         
         return {
@@ -86,6 +142,8 @@ async def get_processing_sessions(
 @router.get("/ids")
 async def get_processing_session_ids(
     status: Optional[str] = Query(None),
+    target: Optional[str] = Query(None),
+    db: Session = Depends(get_db_session),
     processing_manager = Depends(get_processing_manager)
 ):
     """
@@ -95,7 +153,7 @@ async def get_processing_session_ids(
     """
     try:
         # Get all sessions matching the filter
-        all_sessions = processing_manager.list_processing_sessions(status_filter=status)
+        all_sessions = _list_sessions(processing_manager, db, status, target)
         
         # Extract just the IDs in order
         session_ids = [s.id for s in all_sessions]
@@ -294,6 +352,52 @@ async def create_processing_session(
     except Exception as e:
         logger.error(f"Error creating processing session: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/{session_id}/final-images")
+def get_final_images(session_id: str, db: Session = Depends(get_db_session)):
+    """The session's final images, newest first, and which one is its picture."""
+    ps = db.get(ProcessingSession, session_id)
+    if not ps:
+        raise HTTPException(status_code=404, detail="Processing session not found")
+    shown = chosen_final(ps.folder_path, ps.thumbnail_file)
+    return {
+        "images": [{"file": i['file'], "modified": datetime.fromtimestamp(i['modified']).isoformat()}
+                   for i in final_images(ps.folder_path)],
+        "shown": shown and shown['file'],
+        # A chosen file that is gone no longer counts
+        "chosen": ps.thumbnail_file if shown and shown['file'] == ps.thumbnail_file else None,
+    }
+
+
+@router.put("/{session_id}/thumbnail")
+def set_thumbnail(session_id: str, file: Optional[str] = Body(None, embed=True),
+                  db: Session = Depends(get_db_session)):
+    """Choose the session's picture. Without a file, it goes back to the newest."""
+    ps = db.get(ProcessingSession, session_id)
+    if not ps:
+        raise HTTPException(status_code=404, detail="Processing session not found")
+    if file and file not in [i['file'] for i in final_images(ps.folder_path)]:
+        raise HTTPException(status_code=400, detail="That isn't one of this session's final images")
+    ps.thumbnail_file = file or None
+    db.commit()
+    return {"chosen": ps.thumbnail_file}
+
+
+@router.put("/{session_id}/astrobin")
+def set_astrobin_url(session_id: str, url: str = Body("", embed=True), db: Session = Depends(get_db_session)):
+    """Set the session's AstroBin address. An empty one removes it."""
+    ps = db.get(ProcessingSession, session_id)
+    if not ps:
+        raise HTTPException(status_code=404, detail="Processing session not found")
+    url = url.strip()
+    if url and '://' not in url:
+        url = f'https://{url}'
+    if url and (len(url) > 500 or not re.fullmatch(r'https?://([\w-]+\.)?astrobin\.com/\S+', url, re.IGNORECASE)):
+        raise HTTPException(status_code=400, detail="That isn't the address of an AstroBin page, such as https://www.astrobin.com/abc123/")
+    ps.astrobin_url = url or None
+    db.commit()
+    return {"astrobin_url": ps.astrobin_url}
 
 
 @router.put("/{session_id}/status")

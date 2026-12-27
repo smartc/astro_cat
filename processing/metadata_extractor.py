@@ -201,6 +201,19 @@ def parse_coordinate(header, keys: List[str]) -> Optional[float]:
     return None
 
 
+def parse_right_ascension(header) -> Optional[float]:
+    """
+    Right ascension in degrees.
+
+    OBJCTRA is written in hours, such as '05 34 32', but RA is in degrees.
+    """
+    ra = parse_coordinate(header, ['OBJCTRA'])
+    if ra is not None:
+        # A plain number is already in degrees
+        return ra * 15 if len(str(header['OBJCTRA']).split()) >= 3 else ra
+    return parse_coordinate(header, ['RA'])
+
+
 def extract_fits_metadata_simple(filepath: str, header,
                                 cameras_dict: dict,
                                 telescopes_dict: dict,
@@ -321,7 +334,7 @@ def extract_fits_metadata_simple(filepath: str, header,
     filter_name = normalize_filter(filter_raw, filter_mappings)
 
     # Coordinates
-    ra = parse_coordinate(header, ['OBJCTRA', 'RA'])
+    ra = parse_right_ascension(header)
     dec = parse_coordinate(header, ['OBJCTDEC', 'DEC'])
 
     # Location

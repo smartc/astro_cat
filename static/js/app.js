@@ -12,6 +12,8 @@ const { createApp } = Vue;
 createApp({
     components: {
         'dashboard-tab': DashboardTab,
+        'sky-map-tab': SkyMapTab,
+        'targets-tab': TargetsTab,
         'files-tab': FilesTab,
         'imaging-sessions-tab': ImagingSessionsTab,
         'processing-sessions-tab': ProcessingSessionsTab,
@@ -40,12 +42,19 @@ createApp({
             appVersion: 'loading...',
             
             // Tab navigation
-            tabs: ['dashboard', 'files', 'imaging-sessions', 'processing-sessions', 'operations', 'equipment', 'configuration', 'account'],
+            tabs: ['dashboard', 'files', 'imaging-sessions', 'processing-sessions', 'operations', 'equipment', 'configuration', 'account', 'sky-map', 'targets'],
             keyboardHandler: null,
             popstateHandler: null,
             
             // Dashboard Data
             stats: {},
+            targets: [],
+            imagingHistory: null,
+            overviewKey: '',
+            skySelected: null,
+            skyFull: false,
+            // Changes when a session's picture does, so it is fetched again
+            pictureVersion: 0,
             
             // Operations State
             activeOperation: null,
@@ -62,6 +71,18 @@ createApp({
     computed: {
         ...FilesBrowserComponent.computed,
         ...ImagingSessionsComponent.computed,
+
+        // Addresses of the thumbnails
+        thumbnail() {
+            const v = this.pictureVersion;
+            const session = id => encodeURIComponent(id);
+            return {
+                target: key => `/api/thumbnails/target?name=${encodeURIComponent(key)}&v=${v}`,
+                imagingSession: (id, target) => `/api/thumbnails/imaging-session/${session(id)}?target=${encodeURIComponent(target)}`,
+                processingSession: id => `/api/thumbnails/processing-session/${session(id)}?v=${v}`,
+                finalImage: (id, file) => `/api/thumbnails/processing-session/${session(id)}?file=${encodeURIComponent(file)}`,
+            };
+        },
     },
     
     methods: {
@@ -78,6 +99,8 @@ createApp({
             if (this.activeTab === tab) return;
             
             this.activeTab = tab;
+            if (tab !== 'sky-map') this.skyFull = false;
+            window.scrollTo(0, 0);
             
             // Update browser history
             const url = new URL(window.location);
@@ -87,11 +110,24 @@ createApp({
             // Load data for specific tabs when navigated to
             if (tab === 'files' && this.files.length === 0) {
                 this.loadFiles();
-            } else if (tab === 'imaging-sessions' && this.imagingSessions.length === 0) {
+            } else if (tab === 'imaging-sessions') {
                 this.loadImagingSessions();
-            } else if (tab === 'processing-sessions' && this.processingSessions.length === 0) {
+            } else if (tab === 'processing-sessions') {
                 this.loadProcessingSessions();
             }
+        },
+        
+        // Opens the sky map, with a target selected if given
+        openSkyMap(target = null, full = false) {
+            this.changeTab('sky-map');
+            this.skySelected = target;
+            this.skyFull = full;
+        },
+
+        showImagingSessionsOf(target) {
+            this.imagingSessionFilters = { ...emptyImagingSessionFilters(), objects: [target] };
+            this.imagingSessionPagination.page = 1;
+            this.changeTab('imaging-sessions');
         },
         
         openDatabaseBrowser() {
@@ -108,12 +144,25 @@ createApp({
                 this.loading = true;
                 const response = await ApiService.stats.getStats();
                 this.stats = response.data;
+                // Targets and hours only change along with these
+                const { total_files, imaging_sessions, processing_sessions, staged_files } = this.stats;
+                const key = JSON.stringify([total_files, imaging_sessions, processing_sessions, staged_files]);
+                if (key !== this.overviewKey) {
+                    await this.loadOverview();
+                    this.overviewKey = key;
+                }
             } catch (error) {
                 console.error('Error loading stats:', error);
                 this.errorMessage = 'Failed to load statistics: ' + error.message;
             } finally {
                 this.loading = false;
             }
+        },
+        
+        async loadOverview() {
+            const [targets, history] = await Promise.all([ApiService.overview.getTargets(), ApiService.overview.getHistory()]);
+            this.targets = targets.data.targets;
+            this.imagingHistory = history.data;
         },
         
         async loadFilterOptions() {
@@ -349,6 +398,7 @@ createApp({
         this.popstateHandler = (e) => {
             if (e.state && e.state.tab) {
                 this.activeTab = e.state.tab;
+                this.skyFull = false;
             } else {
                 const urlParams = new URLSearchParams(window.location.search);
                 const urlTab = urlParams.get('tab');

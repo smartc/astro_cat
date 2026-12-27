@@ -1,0 +1,62 @@
+/**
+ * Targets Tab Component, and the target card it shares with the Overview.
+ */
+
+const TargetCard = {
+    components: { 'dash-picture': DashPicture },
+    props: ['target'],
+    computed: {
+        dot() {
+            const { fill } = TARGET_STATES[this.target.state];
+            return { background: fill, border: this.target.state === 'new' ? '2px solid #6b7280' : 0 };
+        },
+        ago() { return this.target.last ? dashAgo(this.target.last) : ''; },
+        label() { return TARGET_STATES[this.target.state].label; },
+    },
+    template: `
+        <button type="button" class="target-card" @click="$root.openSkyMap(target.key)">
+            <dash-picture :src="$root.thumbnail.target(target.key)" alt=""></dash-picture>
+            <span class="block px-3 py-2">
+                <span class="flex items-center font-semibold"><i class="target-dot mr-2" role="img" :aria-label="label" :title="label" :style="dot"></i>{{ target.name }}</span>
+                <span class="flex justify-between text-sm text-gray-600"><span>{{ target.hours }} h</span><span>{{ ago }}</span></span>
+            </span>
+        </button>
+    `,
+};
+
+const TargetsTab = {
+    components: { 'target-card': TargetCard, 'dash-switch': DashSwitch },
+
+    data: () => ({ filter: 'all', sort: 'recent', search: '' }),
+
+    computed: {
+        targets() { return this.$root.targets; },
+        filters() {
+            const count = state => this.targets.filter(t => t.state === state).length;
+            return [['all', `All ${this.targets.length}`], ['done', `Finished ${count('done')}`],
+                    ['processing', `Processing ${count('processing')}`], ['new', `No session ${count('new')}`]];
+        },
+        shown() {
+            const search = this.search.toLowerCase().replace(/\s/g, '');
+            const list = this.targets.filter(t => (this.filter === 'all' || t.state === this.filter)
+                && t.name.toLowerCase().replace(/\s/g, '').includes(search));
+            // They arrive with the latest first
+            if (this.sort === 'hours') list.sort((a, b) => b.hours - a.hours);
+            if (this.sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+            return list;
+        },
+    },
+
+    template: `
+        <div>
+            <div class="flex flex-wrap items-center gap-3 mb-4">
+                <h2 class="text-xl font-bold text-gray-800 mr-auto">Targets</h2>
+                <dash-switch v-model="filter" :options="filters" label="Show targets"></dash-switch>
+                <dash-switch v-model="sort" :options="[['recent', 'Recent'], ['hours', 'Hours'], ['name', 'Name']]" label="Sort by"></dash-switch>
+                <input v-model="search" type="search" aria-label="Search targets" placeholder="Search targets" class="border border-gray-300 rounded-lg px-3 py-2">
+            </div>
+            <div class="target-grid"><target-card v-for="target in shown" :key="target.key" :target="target"></target-card></div>
+            <p v-if="!shown.length" class="text-center text-gray-500 py-8">No targets match.</p>
+        </div>
+    `,
+};

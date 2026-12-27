@@ -341,6 +341,7 @@ from web.routes import (
     proxy,
     review_queue,
     session_search,
+    overview,
     login,
     passkeys,
 )
@@ -361,6 +362,7 @@ app.include_router(processed_files.router)
 app.include_router(proxy.router)
 app.include_router(review_queue.router)
 app.include_router(session_search.router)
+app.include_router(overview.router)
 app.include_router(login.router)
 app.include_router(passkeys.router)
 
