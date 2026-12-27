@@ -67,6 +67,16 @@ pylint <file>
 ruff check .
 ```
 
+## Branches and Releases
+
+- `main` holds releases only. Every merge to it gets a version tag (`vX.Y.Z`), which is where the app reads its version from.
+- `develop` is where work collects. Commit small changes to it directly, without a pull request.
+- Use a feature branch, made from `develop` and merged back into it, only for big or risky work.
+- To release, open one pull request from `develop` to `main`, with the version named in `CHANGELOG.md`. Ask the user before opening it. Merge with a merge commit, not a squash, then tag `main` and bring `develop` up to date with it.
+- Urgent fixes branch from `main`, are released on their own, and are then merged back into `develop`.
+- List changes under "Unreleased" in `CHANGELOG.md` as they are made.
+- The live folder stays on `main`, except while the user is trying out `develop`. Copy the database first if a change affects it.
+
 ## Architecture
 
 ### Layer Overview
