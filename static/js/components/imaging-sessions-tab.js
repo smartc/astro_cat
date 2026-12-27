@@ -80,7 +80,7 @@ const ImagingSessionsTab = {
                              class="session-row bg-white rounded-lg shadow hover:shadow-md transition-shadow border border-gray-200">
                             <dash-picture :src="session.targets.length ? $root.thumbnail.imagingSession(session.session_id, session.targets[0].key) : null"
                                           :alt="session.targets.length ? 'Light frame of ' + session.targets[0].name : ''"
-                                          :empty="session.frames.LIGHT ? 'No image' : 'Calibration only'"></dash-picture>
+                                          :empty="session.frames.LIGHT || !Object.keys(session.frames).length ? 'No image' : 'Calibration only'"></dash-picture>
 
                             <div class="session-facts">
                                 <div class="flex flex-wrap items-center gap-2">
@@ -147,7 +147,7 @@ const ImagingSessionsTab = {
 
         use({ lights, used_lights: used, frames }) {
             if (lights) return lightsUse(lights, used);
-            return frames.LIGHT ? null : { label: 'Calibration', style: 'background: #f3f4f6; color: #1f2937' };
+            return frames.LIGHT || !Object.keys(frames).length ? null : { label: 'Calibration', style: 'background: #f3f4f6; color: #1f2937' };
         },
 
         openImagingSessionEditor(sessionId, sessionDate, telescope, event) {

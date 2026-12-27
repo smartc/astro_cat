@@ -17,7 +17,7 @@ from sky_catalog import objects_in
 from sky_solver import as_solution, solutions
 from web.dependencies import get_db_session, get_config
 from web.utils import generate_imaging_session_default_content
-from web.routes.overview import display_name, is_new_data, is_used, light_frames
+from web.routes.overview import NOT_TARGETS, display_name, is_new_data, is_used, light_frames
 from web.routes.session_search import NONE_VALUE, SearchCriteria, matching_session_ids_query
 
 logger = logging.getLogger(__name__)
@@ -79,8 +79,11 @@ def _card_details(db: Session, session_ids, objects, filters):
                  'sky': [], 'new_targets': [], 'processing_sessions': []} for i in session_ids}
     for session_id, frame_type, count in db.query(
         FitsFile.imaging_session_id, FitsFile.frame_type, func.count(FitsFile.id)
-    ).filter(FitsFile.imaging_session_id.in_(session_ids)).group_by(
-            FitsFile.imaging_session_id, FitsFile.frame_type):
+    ).filter(
+        FitsFile.imaging_session_id.in_(session_ids),
+        # Test frames don't make it a session with lights
+        func.coalesce(FitsFile.object, '').notin_(NOT_TARGETS),
+    ).group_by(FitsFile.imaging_session_id, FitsFile.frame_type):
         cards[session_id]['frames'][frame_type or 'UNKNOWN'] = count
 
     lights = [FitsFile.imaging_session_id.in_(session_ids), *_matching_lights(objects, filters)]
