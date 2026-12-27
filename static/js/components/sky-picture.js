@@ -7,16 +7,40 @@ const SKY_LISTED = 8;   // objects listed before "Show all"
 
 const arcminutes = (size) => size >= 60 ? `${Math.round(size / 6) / 10}°` : `${Math.round(size * 10) / 10}′`;
 
+// In the form that N.I.N.A. reads when it's pasted into its RA or Dec field
+const skyPosition = (ra, dec) => {
+    const two = (n) => String(n).padStart(2, '0');
+    const tenths = Math.round(ra / 15 * 36000) % 864000, seconds = Math.round(Math.abs(dec) * 3600);
+    return `${two(Math.floor(tenths / 36000))}h ${two(Math.floor(tenths / 600) % 60)}m ${(tenths % 600 / 10).toFixed(1).padStart(4, '0')}s `
+        + `${dec < 0 ? '-' : '+'}${two(Math.floor(seconds / 3600))}° ${two(Math.floor(seconds / 60) % 60)}' ${two(seconds % 60)}"`;
+};
+
+// Without HTTPS browsers have no clipboard, but they can still copy selected text
+const copyText = async (text, near) => {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.style.cssText = 'position: fixed; top: 0; opacity: 0';
+    near.parentElement.appendChild(field);  // inside the dialog, which keeps the focus
+    field.select();
+    const copied = document.execCommand('copy');
+    field.remove();
+    near.focus();
+    if (!copied) throw new Error('Copying is not allowed');
+};
+
 const SkyPicture = {
     components: { 'dash-picture': DashPicture },
     props: ['src', 'alt', 'sky'],
 
-    data: () => ({ labels: true, all: false, picked: null, width: 0, state: 'loading' }),
+    data: () => ({ labels: true, all: false, picked: null, width: 0, state: 'loading', copied: '' }),
 
     watch: { src() { this.state = 'loading'; } },
 
     computed: {
         listed() { return this.all ? this.sky.objects : this.sky.objects.slice(0, SKY_LISTED); },
+
+        position() { return skyPosition(this.sky.ra, this.sky.dec); },
 
         // Objects with an outline on the picture. The label goes where it fits, or is left out
         drawn() {
@@ -84,7 +108,13 @@ const SkyPicture = {
                     <button v-if="sky.objects.length" type="button" class="dash-button small" :aria-pressed="labels" @click="labels = !labels">{{ labels ? 'Hide labels' : 'Show labels' }}</button>
                     <span>{{ arcminutes(sky.field[0]) }} × {{ arcminutes(sky.field[1]) }}</span>
                     <span>{{ sky.scale }}″/px</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mt-2 text-sm text-gray-600">
+                    <span>Center {{ position }}</span>
+                    <button type="button" class="dash-button small" @click="copy('coordinates', position, $event)">Copy coordinates</button>
                     <span>Rotation {{ sky.rotation }}°</span>
+                    <button type="button" class="dash-button small" @click="copy('rotation', String(sky.rotation), $event)">Copy rotation</button>
+                    <span role="status">{{ copied }}</span>
                 </div>
             </div>
             <div style="flex: 1 1 210px; min-width: 0">
@@ -106,6 +136,18 @@ const SkyPicture = {
 
     methods: {
         arcminutes,
+
+        async copy(what, text, event) {
+            try {
+                await copyText(text, event.currentTarget);
+                this.copied = `Copied the ${what}.`;
+            } catch (error) {
+                this.copied = "Your browser didn't allow copying. Select the text instead.";
+            }
+            clearTimeout(this.copiedTimer);
+            this.copiedTimer = setTimeout(() => { this.copied = ''; }, 4000);
+        },
+
         pick(object) {
             this.picked = this.picked === object.name ? null : object.name;
             if (this.picked) this.labels = true;
@@ -117,5 +159,8 @@ const SkyPicture = {
         this.observer.observe(this.$refs.picture);
     },
 
-    beforeUnmount() { this.observer.disconnect(); },
+    beforeUnmount() {
+        this.observer.disconnect();
+        clearTimeout(this.copiedTimer);
+    },
 };

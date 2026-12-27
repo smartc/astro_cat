@@ -158,6 +158,8 @@ On the Configuration page, enter the server's address and turn on **Solve new im
 - If the server can't be reached, AstroCat tries again every 10 minutes. If a frame can't be solved, it tries up to two others.
 - The address and key are kept in `solver.json`, which only your user can read.
 
+To frame a target the same way again, open the imaging session and use **Copy coordinates** and **Copy rotation** under the picture. In N.I.N.A. 3, paste the coordinates into the RA or Dec field of the Framing tab. Load the image there, and then paste the angle into the rotation field.
+
 The labels come from the Messier, NGC, IC, Sharpless, Barnard and LDN catalogs and the IAU star names. [catalogs/README.md](catalogs/README.md) has the sources and their terms.
 
 ## Processing sessions
