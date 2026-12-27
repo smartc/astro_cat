@@ -4,7 +4,7 @@
 
 ### Added
 
-- **Find Calibration** lets you choose individual sets. The closest set for each exposure, filter and night is ticked, and the other sets that fit are listed too.
+- **Find Calibration** lets you choose individual sets, and shows which flats each imaging session gets. The best sets are ticked, with a matching gain preferred for darks and bias. Sets already in the session are marked, and the other sets that fit are listed too. Imaging sessions with no flats within 90 days are pointed out.
 - A partial backup in the processing session window is now a button that finishes it.
 
 ### Changed

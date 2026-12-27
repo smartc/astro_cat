@@ -565,7 +565,8 @@ async def get_calibration_matches(
         
         # Convert matches to JSON-serializable format
         result = {
-            'already_has': matches.get('already_has', {'darks': False, 'flats': False, 'bias': False})
+            'already_has': matches.get('already_has', {'darks': False, 'flats': False, 'bias': False}),
+            'flats_missing': matches.get('flats_missing', [])
         }
         
         # Only process the calibration frame types, not 'already_has'
@@ -582,14 +583,13 @@ async def get_calibration_matches(
                     "frame_type": match.frame_type,
                     "file_count": match.file_count,
                     "exposure_times": match.exposure_times,
-                    "gains": sorted({f.gain for f in match.files if f.gain is not None}),
+                    "gains": match.gains,
+                    "light_gains": match.light_gains,
                     "suggested": match.suggested,
+                    "used_by": match.used_by,
                     "file_ids": [f.id for f in match.files]
                 }
                 
-                # Add new temporal matching fields
-                if match.matched_light_dates:
-                    match_dict["matched_light_dates"] = match.matched_light_dates
                 if match.days_from_lights is not None:
                     match_dict["days_from_lights"] = match.days_from_lights
                 

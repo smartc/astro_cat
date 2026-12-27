@@ -58,11 +58,35 @@ def _parse(date_str: Optional[str]) -> Optional[datetime]:
         return None
 
 
+def set_key(f) -> Tuple[str, str]:
+    """A flat set is one imaging session's flats from one date."""
+    return f.obs_date or 'unknown', f.imaging_session_id or ''
+
+
+def choose_set(light_key: Tuple[str, str], sets, prefer=()) -> Tuple[Optional[Tuple[str, str]], Optional[int]]:
+    """
+    The flat set that calibrates an imaging session's lights, and its age in days.
+
+    That is the imaging session's own set if it has one, otherwise the closest.
+    On a tie, a set in `prefer` wins. All sets must be for the lights' camera,
+    telescope and filter. Find Calibration uses this too, so that the flats it
+    suggests are the ones the lights are then grouped with.
+    """
+    if light_key in sets:
+        return light_key, 0
+    night = _parse(light_key[0])
+    dated = [(abs((_parse(key[0]) - night).days), key not in prefer, key)
+             for key in sets if night and _parse(key[0])]
+    if not dated:
+        return None, None
+    days, _, key = min(dated)
+    return key, days
+
+
 def plan_groups(rows: List[Tuple]) -> Tuple[Dict[int, str], List[dict]]:
     """Choose a FLATSET folder for every light and flat.
 
-    A light uses flats with its camera, telescope and filter: its own night's
-    when there are any, otherwise the closest night's.
+    A light uses flats with its camera, telescope and filter, see choose_set().
 
     Args:
         rows: (ProcessingSessionFile, FitsFile) pairs for the lights and flats
@@ -70,7 +94,6 @@ def plan_groups(rows: List[Tuple]) -> Tuple[Dict[int, str], List[dict]]:
     Returns:
         ({ProcessingSessionFile.id: folder name}, per-folder summaries)
     """
-    set_of = lambda f: (f.obs_date or 'unknown', f.imaging_session_id or '')
     combo_of = lambda f: (f.camera, f.telescope, f.filter)
 
     flats = [(p, f) for p, f in rows if p.subfolder == 'flats']
@@ -81,34 +104,22 @@ def plan_groups(rows: List[Tuple]) -> Tuple[Dict[int, str], List[dict]]:
     folder_of = {}
     by_date = defaultdict(set)
     for _, f in flats:
-        by_date[set_of(f)[0]].add(set_of(f))
+        by_date[set_key(f)[0]].add(set_key(f))
     for date, sets in by_date.items():
         for i, key in enumerate(sorted(sets)):
             folder_of[key] = PREFIX + date.replace('-', '') + ('' if i == 0 else f"x{i + 1}")
 
     sets_for = defaultdict(set)
     for _, f in flats:
-        sets_for[combo_of(f)].add(set_of(f))
-
-    def choose(f):
-        candidates = sets_for.get(combo_of(f), ())
-        if set_of(f) in candidates:
-            return set_of(f), 0
-        night = _parse(f.obs_date)
-        dated = [(abs((_parse(key[0]) - night).days), key)
-                 for key in candidates if night and _parse(key[0])]
-        if not dated:
-            return None, None
-        days, key = min(dated)
-        return key, days
+        sets_for[combo_of(f)].add(set_key(f))
 
     assignment = {}
     summary = defaultdict(lambda: {'flats': 0, 'nights': defaultdict(lambda: [0, 0])})
     for p, f in flats:
-        assignment[p.id] = folder_of[set_of(f)]
+        assignment[p.id] = folder_of[set_key(f)]
         summary[assignment[p.id]]['flats'] += 1
     for p, f in lights:
-        key, days = choose(f)
+        key, days = choose_set(set_key(f), sets_for.get(combo_of(f), ()))
         assignment[p.id] = folder_of[key] if key else UNMATCHED
         night = summary[assignment[p.id]]['nights'][f.obs_date or 'unknown']
         night[0] += 1
