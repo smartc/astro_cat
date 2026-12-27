@@ -173,7 +173,7 @@ const ProcessingSessionDetailsModal = {
                                     <form v-if="astrobinInput !== null" class="flex flex-wrap gap-2 mt-1" @submit.prevent="saveAstrobinUrl"
                                           @keydown.esc="currentSessionDetails.astrobin_url && ($event.stopPropagation(), astrobinInput = null)">
                                         <input ref="astrobin" v-model="astrobinInput" type="text" inputmode="url" aria-label="AstroBin address" placeholder="https://www.astrobin.com/…"
-                                               class="flex-1 border border-gray-300 rounded px-3 py-1" style="min-width: 200px">
+                                               class="flex-1 border border-gray-300 rounded px-3 py-1" style="min-width: 9rem; max-width: 26rem">
                                         <button type="submit" class="dash-button small primary" :disabled="!astrobinInput.trim() && !currentSessionDetails.astrobin_url">Save</button>
                                         <button v-if="currentSessionDetails.astrobin_url" type="button" class="dash-button small" @click="astrobinInput = null">Cancel</button>
                                     </form>

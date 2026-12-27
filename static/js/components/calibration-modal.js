@@ -47,7 +47,9 @@ const CalibrationModalComponent = {
                             <div v-for="group in type.groups" :key="group.key" class="border border-gray-200 rounded-lg mb-2 overflow-hidden">
                                 <button type="button" class="w-full flex items-center justify-between gap-3 px-3 py-2 bg-gray-50 hover:bg-gray-100 text-left text-sm"
                                         :aria-expanded="isOpen(group)" @click="open[group.key] = !isOpen(group)">
-                                    <span><strong>{{ group.title }}</strong> <span class="text-gray-600">{{ group.rig }}</span></span>
+                                    <span><strong>{{ group.title }}</strong> <span class="text-gray-600">{{ group.rig }}</span>
+                                        <!-- Nothing is suggested when the session already has a set for this -->
+                                        <span v-if="!group.sets.some(s => s.suggested)" class="dash-pill bg-green-100 text-green-800 ml-1">Already covered</span></span>
                                     <span class="flex items-center gap-2 text-gray-600 whitespace-nowrap">
                                         {{ group.sets.filter(isTicked).length }} of {{ group.sets.length }} {{ group.sets.length === 1 ? 'set' : 'sets' }}
                                         <span aria-hidden="true">{{ isOpen(group) ? '▾' : '▸' }}</span>
