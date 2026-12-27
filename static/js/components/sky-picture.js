@@ -11,7 +11,9 @@ const SkyPicture = {
     components: { 'dash-picture': DashPicture },
     props: ['src', 'alt', 'sky'],
 
-    data: () => ({ labels: true, all: false, picked: null, width: 0 }),
+    data: () => ({ labels: true, all: false, picked: null, width: 0, state: 'loading' }),
+
+    watch: { src() { this.state = 'loading'; } },
 
     computed: {
         listed() { return this.all ? this.sky.objects : this.sky.objects.slice(0, SKY_LISTED); },
@@ -58,8 +60,9 @@ const SkyPicture = {
         <div class="flex flex-wrap gap-6">
             <div style="flex: 999 1 460px; min-width: 0">
                 <div ref="picture" class="relative overflow-hidden rounded-lg" :style="{ aspectRatio: sky.width + ' / ' + sky.height, background: '#0b1020' }">
-                    <dash-picture style="aspect-ratio: auto; height: 100%" :src="src" :alt="alt"></dash-picture>
-                    <template v-if="labels">
+                    <dash-picture style="aspect-ratio: auto; height: 100%" :src="src" :alt="alt" @ready="state = 'ready'" @failed="state = 'failed'"></dash-picture>
+                    <p v-if="state === 'loading'" class="absolute inset-0 flex items-center justify-center text-sm text-gray-300" role="status">Loading the picture…</p>
+                    <template v-if="labels && state === 'ready'">
                         <svg :viewBox="'0 0 ' + sky.width + ' ' + sky.height" aria-hidden="true" class="absolute inset-0 w-full h-full">
                             <ellipse v-for="o in drawn" :key="o.name" :cx="o.cx" :cy="o.cy" :rx="o.rx" :ry="o.ry"
                                      :transform="'rotate(' + o.turn + ' ' + o.cx + ' ' + o.cy + ')'" fill="none" :stroke="o.color"
@@ -69,7 +72,7 @@ const SkyPicture = {
                             <span v-if="o.label" class="sky-label" aria-hidden="true" :style="{ ...o.label, color: o.color }">{{ o.name }}</span>
                         </template>
                     </template>
-                    <svg viewBox="0 0 100 100" role="img" aria-label="Directions of north and east" class="sky-compass">
+                    <svg v-if="state === 'ready'" viewBox="0 0 100 100" role="img" aria-label="Directions of north and east" class="sky-compass">
                         <circle cx="50" cy="50" r="49" fill="#0b1020" fill-opacity="0.78"></circle>
                         <template v-for="d in compass" :key="d.letter">
                             <line x1="50" y1="50" :x2="d.x2" :y2="d.y2" stroke="#ffffff" stroke-width="3"></line>

@@ -52,11 +52,12 @@ const DashSwitch = {
 // A thumbnail, or a few words when there is none
 const DashPicture = {
     props: ['src', 'alt', 'empty'],
+    emits: ['ready', 'failed'],
     data: () => ({ failed: false }),
     watch: { src() { this.failed = false; } },
     template: `
         <span class="dash-picture">
-            <img v-if="src && !failed" :src="src" :alt="alt" loading="lazy" @error="failed = true">
+            <img v-if="src && !failed" :src="src" :alt="alt" loading="lazy" @load="$emit('ready')" @error="failed = true; $emit('failed')">
             <template v-else>{{ empty || 'No image' }}</template>
         </span>
     `,

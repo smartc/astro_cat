@@ -11,7 +11,7 @@
 | IAU Catalog of Star Names | Named stars down to magnitude 6.5 | |
 
 The names were rewritten (`NGC0224` became `NGC 224`), and stars and duplicates in OpenNGC were left out.
-LDN gives an area, so those objects are drawn as circles of the same area. Because it contains OpenNGC
+Sh2-244 was merged into M 1, which it is. LDN gives an area, so those objects are drawn as circles of the same area. Because it contains OpenNGC
 data, `deep_sky.csv` is itself under CC BY-SA 4.0.
 
 This research has made use of the VizieR catalogue access tool, CDS, Strasbourg, France.

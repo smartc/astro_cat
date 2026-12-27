@@ -25,6 +25,7 @@ from astropy.io import fits
 from sqlalchemy import func
 
 from models import Camera, FitsFile, SkySolution
+from thumbnails import make_thumbnail
 from sky_catalog import Solution
 from thumbnails import best_light
 
@@ -39,6 +40,7 @@ SOLVE_TIMEOUT = 15 * 60
 PAUSE = 2  # seconds between frames
 RETRY_AFTER = 10 * 60  # when the server can't be reached
 CHECK_EVERY = 5 * 60  # for new frames
+PICTURE_PAUSE = 1  # between large pictures
 
 
 class ServerProblem(Exception):
@@ -267,6 +269,7 @@ class SkySolver:
         self.conditions = conditions  # which files are usable light frames
         self.upload_in_progress = upload_in_progress
         self.state, self.problem = 'off', None
+        self._pictures = set()  # frames whose large picture is made
         self._wake, self._stop = threading.Event(), threading.Event()
         self._thread = None
 
@@ -300,7 +303,7 @@ class SkySolver:
         settings = load_settings()
         if not settings['enabled'] or not settings['url']:
             self.state, self.problem = 'off', None
-            return CHECK_EVERY
+            return PICTURE_PAUSE if self.make_picture() else CHECK_EVERY
         if self.upload_in_progress():
             self.state = 'waiting for an upload'
             return 60
@@ -308,13 +311,33 @@ class SkySolver:
             frames = waiting(db, self.conditions, self.quarantine)
         if not frames:
             self.state, self.problem = 'idle', None
-            return CHECK_EVERY
+            return PICTURE_PAUSE if self.make_picture() else CHECK_EVERY
 
         self.state = 'solving'
         frame = frames[0]
         self.solve_frame(AstrometryServer(settings['url'], settings['api_key']), frame)
         self.problem = None
         return PAUSE
+
+    def make_picture(self) -> bool:
+        """Make one large picture ahead of time, so that opening the session doesn't have to wait for it.
+
+        Returns False when all are made.
+        """
+        if self.upload_in_progress():
+            return False
+        with self.db_manager.get_session() as db:
+            found = [(frame.id, Path(frame.folder or '', frame.file), str(frame.obs_date or ''))
+                     for _, frame in solutions(db, self.conditions).values() if frame.id not in self._pictures]
+        if not found:
+            return False
+        frame_id, path, _ = max(found, key=lambda f: f[2])
+        self._pictures.add(frame_id)
+        try:
+            make_thumbnail(path, large=True)
+        except Exception as e:
+            logger.warning(f"Could not make a picture of {path}: {e}")
+        return True
 
     def other_frames(self, frame):
         """(whether another frame of this target and session was tried, whether this is its only frame)"""

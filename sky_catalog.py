@@ -96,7 +96,10 @@ def objects_in(s: Solution) -> List[Dict]:
         major, mag = float(np.nan_to_num(c['major'][i])), float(np.nan_to_num(c['mag'][i], nan=99))
         inside = 0 <= x[i] <= s.width and 0 <= y[i] <= s.height
         # The two ends of the long axis place the ellipse on the frame
-        a, b, turn = major / 120, float(np.nan_to_num(c['minor'][i])) / 120, float(np.nan_to_num(c['angle'][i]))
+        minor, turn = float(np.nan_to_num(c['minor'][i])), float(np.nan_to_num(c['angle'][i]))
+        a, b = major / 120, minor / 120
+        if np.isnan(c['angle'][i]):  # unknown, so a circle of the same area is the closest
+            a = b = math.sqrt(a * b)
         if not inside:
             px, py = _outline(x[i], y[i], a, b, turn, matrix)
             on_frame = ((px >= 0) & (px <= s.width) & (py >= 0) & (py <= s.height)).any()
@@ -105,7 +108,7 @@ def objects_in(s: Solution) -> List[Dict]:
         dx, dy = matrix @ np.array([math.sin(math.radians(turn)), math.cos(math.radians(turn))])
         found.append((_importance(row, major, mag), {
             'name': row['name'], 'also': row['also'], 'common': row['common'], 'kind': row['kind'],
-            'size': [major, round(b * 120, 1)] if major else None,
+            'size': [major, round(minor, 1)] if major else None,
             'mag': None if mag == 99 else mag,
             'x': round(float(x[i]) / s.width, 5), 'y': round(float(y[i]) / s.height, 5),
             # Half the length and width in pixels, and the long axis's angle on the picture
