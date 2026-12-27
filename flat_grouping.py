@@ -18,6 +18,11 @@ logger = logging.getLogger(__name__)
 PREFIX = "FLATSET_"
 UNMATCHED = f"{PREFIX}none"  # lights with no usable flats in the session
 
+ANGLE_TOLERANCE = 5  # degrees; a rotator rarely returns to exactly the same angle
+
+# (date, imaging session, camera angle or None)
+SetKey = Tuple[str, str, Optional[float]]
+
 # The part of the session notes' folder diagram that depends on the layout
 UNGROUPED_TREE = """│   ├── lights/           # Light frames (symbolic links)
 │   └── calibration/      # Calibration frames (symbolic links)
@@ -58,35 +63,92 @@ def _parse(date_str: Optional[str]) -> Optional[datetime]:
         return None
 
 
-def set_key(f) -> Tuple[str, str]:
-    """A flat set is one imaging session's flats from one date."""
-    return f.obs_date or 'unknown', f.imaging_session_id or ''
+def angle_mismatch(a: Optional[float], b: Optional[float]) -> bool:
+    """Whether two camera angles are known and differ, going round the circle."""
+    return a is not None and b is not None and abs((a - b + 180) % 360 - 180) > ANGLE_TOLERANCE
 
 
-def choose_set(light_key: Tuple[str, str], sets, prefer=()) -> Tuple[Optional[Tuple[str, str]], Optional[int]]:
+def split_sets(files) -> Dict[SetKey, List]:
     """
-    The flat set that calibrates an imaging session's lights, and its age in days.
+    Split files into sets: one imaging session's files from one date at one camera angle.
 
-    That is the imaging session's own set if it has one, otherwise the closest.
-    On a tie, a set in `prefer` wins. All sets must be for the lights' camera,
-    telescope and filter. Find Calibration uses this too, so that the flats it
-    suggests are the ones the lights are then grouped with.
+    Files without an angle join the others when those have just one.
     """
-    if light_key in sets:
-        return light_key, 0
+    nights = defaultdict(list)
+    for f in files:
+        nights[(f.obs_date or 'unknown', f.imaging_session_id or '')].append(f)
+
+    sets = {}
+    for (date, session_id), night_files in nights.items():
+        by_angle, without = {}, []
+        for f in sorted(night_files, key=lambda f: f.rotator_angle or 0):
+            if f.rotator_angle is None:
+                without.append(f)
+                continue
+            angle = next((a for a in by_angle if not angle_mismatch(a, f.rotator_angle)), f.rotator_angle)
+            by_angle.setdefault(angle, []).append(f)
+        if without:
+            angle = next(iter(by_angle)) if len(by_angle) == 1 else None
+            by_angle.setdefault(angle, []).extend(without)
+        for angle, angle_files in by_angle.items():
+            sets[(date, session_id, angle)] = angle_files
+    return sets
+
+
+def set_id(key: SetKey) -> str:
+    """A set key as text, for the web page and ProcessingSessionFile.flat_set."""
+    return '|'.join('' if part is None else str(part) for part in key)
+
+
+def find_set(text: Optional[str], sets) -> Optional[SetKey]:
+    """The set that a set_id() refers to, allowing for a slightly different angle."""
+    if not text:
+        return None
+    date, session_id, angle = text.split('|')
+    angle = float(angle) if angle else None
+    same = [key for key in sets if key[:2] == (date, session_id)
+            and (key[2] is None) == (angle is None) and not angle_mismatch(key[2], angle)]
+    return same[0] if same else None
+
+
+def rank_sets(light_key: SetKey, sets, prefer=()) -> List[Tuple[SetKey, int]]:
+    """
+    The flat sets that could calibrate an imaging session's lights, best first,
+    each with its age in days.
+
+    The imaging session's own sets come first, then the closest. Between sets of
+    the same age, one with the same camera angle wins, then one in `prefer`. All
+    sets must be for the lights' camera, telescope and filter. Find Calibration
+    uses this too, so that the flats it suggests are the ones the lights are
+    then grouped with.
+    """
     night = _parse(light_key[0])
-    dated = [(abs((_parse(key[0]) - night).days), key not in prefer, key)
-             for key in sets if night and _parse(key[0])]
-    if not dated:
-        return None, None
-    days, _, key = min(dated)
-    return key, days
+    ranked = []
+    for key in sets:
+        own = key[:2] == light_key[:2]
+        if own:
+            days = 0
+        elif night and _parse(key[0]):
+            days = abs((_parse(key[0]) - night).days)
+        else:
+            continue
+        if None in (light_key[2], key[2]):
+            angle_rank = 1
+        else:
+            angle_rank = 2 if angle_mismatch(light_key[2], key[2]) else 0
+        ranked.append((not own, days, angle_rank, key not in prefer, _sortable(key), key))
+    return [(r[-1], r[1]) for r in sorted(ranked)]
+
+
+def _sortable(key: SetKey) -> Tuple:
+    return key[0], key[1], -1 if key[2] is None else key[2]
 
 
 def plan_groups(rows: List[Tuple]) -> Tuple[Dict[int, str], List[dict]]:
     """Choose a FLATSET folder for every light and flat.
 
-    A light uses flats with its camera, telescope and filter, see choose_set().
+    A light uses flats with its camera, telescope and filter: the set picked for
+    it in Find Calibration, otherwise the best one by rank_sets().
 
     Args:
         rows: (ProcessingSessionFile, FitsFile) pairs for the lights and flats
@@ -99,27 +161,43 @@ def plan_groups(rows: List[Tuple]) -> Tuple[Dict[int, str], List[dict]]:
     flats = [(p, f) for p, f in rows if p.subfolder == 'flats']
     lights = [(p, f) for p, f in rows if p.subfolder != 'flats']
 
+    key_of = {f.id: key for key, files in split_sets(f for _, f in flats).items() for f in files}
+
     # Folders are named by date; a letter separates sets sharing one (e.g. two rigs).
     # Values stay alphanumeric so WBPP can't cut them short at a separator.
     folder_of = {}
     by_date = defaultdict(set)
-    for _, f in flats:
-        by_date[set_key(f)[0]].add(set_key(f))
+    for key in key_of.values():
+        by_date[key[0]].add(key)
     for date, sets in by_date.items():
-        for i, key in enumerate(sorted(sets)):
+        for i, key in enumerate(sorted(sets, key=_sortable)):
             folder_of[key] = PREFIX + date.replace('-', '') + ('' if i == 0 else f"x{i + 1}")
 
     sets_for = defaultdict(set)
     for _, f in flats:
-        sets_for[combo_of(f)].add(set_key(f))
+        sets_for[combo_of(f)].add(key_of[f.id])
 
     assignment = {}
     summary = defaultdict(lambda: {'flats': 0, 'nights': defaultdict(lambda: [0, 0])})
     for p, f in flats:
-        assignment[p.id] = folder_of[set_key(f)]
+        assignment[p.id] = folder_of[key_of[f.id]]
         summary[assignment[p.id]]['flats'] += 1
+
+    lights_by_combo = defaultdict(list)
+    for _, f in lights:
+        lights_by_combo[combo_of(f)].append(f)
+    light_key_of = {f.id: key for combo_lights in lights_by_combo.values()
+                    for key, files in split_sets(combo_lights).items() for f in files}
+
+    ranked = {}
     for p, f in lights:
-        key, days = choose_set(set_key(f), sets_for.get(combo_of(f), ()))
+        light_key = light_key_of[f.id]
+        lookup = (combo_of(f), light_key)
+        if lookup not in ranked:
+            ranked[lookup] = rank_sets(light_key, sets_for.get(combo_of(f), ()))
+        options = ranked[lookup]
+        picked = find_set(p.flat_set, [key for key, _ in options])
+        key, days = next(((k, d) for k, d in options if picked in (None, k)), (None, None))
         assignment[p.id] = folder_of[key] if key else UNMATCHED
         night = summary[assignment[p.id]]['nights'][f.obs_date or 'unknown']
         night[0] += 1

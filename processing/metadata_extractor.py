@@ -214,6 +214,20 @@ def parse_right_ascension(header) -> Optional[float]:
     return parse_coordinate(header, ['RA'])
 
 
+def parse_rotator_angle(header) -> Optional[float]:
+    """
+    The rotator's own angle in degrees, or None if the header has none.
+
+    This is how the camera sits on the telescope, which is what flats need to
+    match, not how it is turned on the sky. SGP writes a POSANGLE of 0 when
+    there is no rotator.
+    """
+    angle = get_header_value(header, ['ROTATANG', 'ROTATOR'], float)
+    if angle is None:
+        angle = get_header_value(header, ['POSANGLE'], float) or None
+    return None if angle is None else round(angle % 360, 2)
+
+
 def extract_fits_metadata_simple(filepath: str, header,
                                 cameras_dict: dict,
                                 telescopes_dict: dict,
@@ -443,6 +457,9 @@ def extract_extended_metadata(header) -> dict:
     extended['cloud_cover'] = get_header_value(header, ['CLOUDCVR'], float)
     extended['seeing_fwhm'] = get_header_value(header, ['SEEING', 'STARFWHM', 'AOCFWHM'], float)
     
+    # Camera rotation
+    extended['rotator_angle'] = parse_rotator_angle(header)
+
     # Focus information
     extended['focuser_position'] = get_header_value(header, ['FOCUSPOS'], int)
     extended['focuser_temp'] = get_header_value(header, ['FOCUSTEM'], float)

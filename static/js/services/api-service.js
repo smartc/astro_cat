@@ -45,6 +45,8 @@ const ApiService = {
             axios.delete(`/api/processing-sessions/${encodeURIComponent(sessionId)}`, { params: { remove_files: removeFiles, remove_notes: removeNotes } }),
         getCalibrationMatches: (sessionId) => 
             axios.get(`/api/processing-sessions/${sessionId}/calibration-matches`),
+        setFlatChoices: (sessionId, choices) =>
+            axios.put(`/api/processing-sessions/${encodeURIComponent(sessionId)}/flat-choices`, choices),
         groupFlats: (sessionId, dryRun = false) =>
             axios.post(`/api/processing-sessions/${sessionId}/group-flats?dry_run=${dryRun}`),
         removeObject: (sessionId, objectName) =>

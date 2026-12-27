@@ -2,13 +2,18 @@
 
 ## Unreleased
 
+### Before you update
+
+- Run `python migrations/add_rotator_angle.py <database> --apply` to read the camera angle of the files you already have. It takes a few minutes and only reads your FITS files. Without it, flats are matched by date only.
+
 ### Added
 
-- **Find Calibration** lets you choose individual sets, and shows which flats each imaging session gets. The best sets are ticked, with a matching gain preferred for darks and bias. Sets already in the session are marked, and the other darks and bias that fit are listed too. Imaging sessions with no flats within 90 days are pointed out.
+- **Find Calibration** lets you choose individual sets, and shows which flats each imaging session gets. The best sets are ticked, with a matching gain preferred for darks and bias. Sets already in the session are marked, and the other darks and bias that fit are listed too. Imaging sessions with no flats within 90 days are pointed out, and you can choose other flats for any of them. A different gain or camera angle is flagged.
 - A partial backup in the processing session window is now a button that finishes it.
 
 ### Changed
 
+- Flats taken at different camera angles in one night are now separate sets, with separate `FLATSET` folders for WBPP.
 - **Deleting a processing session** has moved from the session cards to the bottom of the session window. It shows what would be lost and asks for the session's name. Its files and notes are now kept unless you tick them.
 - **Calibration Scoring** shows one row for each group of lights, with problems first. Open a row for the details.
 - `Escape` closes the dialog on top, in every dialog on the main page.

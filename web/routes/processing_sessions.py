@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, func
 from typing import List
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from models import ProcessingSession, ProcessingSessionFile, ProcessedFile, FitsFile
 from thumbnails import chosen_final, final_images
@@ -537,6 +537,26 @@ async def add_files_to_processing_session(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+class FlatChoice(BaseModel):
+    light_ids: List[int]
+    set: Optional[str] = Field(None, pattern=r'^[^|]*\|[^|]*\|(\d+(\.\d+)?)?$')  # None: use the best match
+
+
+@router.put("/{session_id}/flat-choices")
+def set_flat_choices(
+    session_id: str,
+    choices: List[FlatChoice],
+    processing_manager = Depends(get_processing_manager)
+):
+    """Remember the flat sets picked for some lights in Find Calibration."""
+    try:
+        processing_manager.set_flat_choices(session_id, [c.model_dump() for c in choices])
+    except Exception as e:
+        logger.error(f"Error saving flat choices for {session_id}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+    return {"message": "Flat choices saved"}
+
+
 @router.post("/{session_id}/group-flats")
 async def group_flats(
     session_id: str,
@@ -566,11 +586,12 @@ async def get_calibration_matches(
         # Convert matches to JSON-serializable format
         result = {
             'already_has': matches.get('already_has', {'darks': False, 'flats': False, 'bias': False}),
-            'flats_missing': matches.get('flats_missing', [])
+            'flat_lights': matches['flat_lights'],
+            'flat_sets': matches['flat_sets'],
         }
         
-        # Only process the calibration frame types, not 'already_has'
-        for frame_type in ['darks', 'flats', 'bias']:
+        # Flats are matched to each imaging session's lights instead
+        for frame_type in ['darks', 'bias']:
             result[frame_type] = []
             match_list = matches.get(frame_type, [])
             for match in match_list:
@@ -586,7 +607,6 @@ async def get_calibration_matches(
                     "gains": match.gains,
                     "light_gains": match.light_gains,
                     "suggested": match.suggested,
-                    "used_by": match.used_by,
                     "file_ids": [f.id for f in match.files]
                 }
                 

@@ -134,6 +134,9 @@ class FitsFile(Base):
     focuser_position = Column(Integer)
     focuser_temp = Column(Float)
 
+    # Camera rotation on the telescope, in degrees
+    rotator_angle = Column(Float)
+
     # Software and observer
     software_creator = Column(String(100))
     software_modifier = Column(String(100))
@@ -388,6 +391,10 @@ class ProcessingSessionFile(Base):
     staged_path = Column(String(500), nullable=False)
     staged_filename = Column(String(255), nullable=False)
     subfolder = Column(String(50), nullable=False)
+
+    # For lights: the flat set picked in Find Calibration, as flat_grouping.set_id().
+    # Empty when the best match is used
+    flat_set = Column(String(100))
 
     # Metadata
     created_at = Column(DateTime, default=datetime.utcnow)

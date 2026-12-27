@@ -66,7 +66,6 @@ class CalibrationMatch:
     light_gains: Optional[List[int]] = None  # For darks and bias, which should match
     days_from_lights: Optional[int] = None
     suggested: bool = False  # The best choice for lights that need it
-    used_by: Optional[List[Dict]] = None  # For flats: the imaging sessions this set is best for
 
 
 class ProcessingSessionManager:
@@ -403,9 +402,8 @@ class ProcessingSessionManager:
         """
         Find the calibration sets that fit the session's lights.
 
-        The best set for each exposure, camera, or filter and imaging session is
-        marked as suggested if the session needs it. Those already in the session
-        are returned as well, and for darks and bias the others that fit.
+        For darks and bias, the best set for each exposure or camera is marked as
+        suggested if the session needs it. For flats, see _match_flats().
         """
         session = self.db_service.db_manager.get_session()
         
@@ -440,7 +438,8 @@ class ProcessingSessionManager:
             if not light_files:
                 return {
                     'darks': [], 
-                    'flats': [], 
+                    'flat_lights': [],
+                    'flat_sets': [],
                     'bias': [],
                     'already_has': {
                         'darks': len(covered_darks) > 0,
@@ -469,12 +468,12 @@ class ProcessingSessionManager:
             logger.info(f"  Already covered - Darks: {covered_darks}, Bias: {covered_bias}; flat files in session: {len(session_flats)}")
             logger.info(f"  Needed - Darks: {dict(needed_darks)}, Bias: {dict(needed_bias)}")
             
-            flats, flats_missing = self._find_matching_flats(
-                session, [f for f in light_files if f.camera and f.camera != 'UNKNOWN'], {f.id for f in session_flats})
+            flat_lights, flat_sets = self._match_flats(
+                session, session_id, [f for f in light_files if f.camera and f.camera != 'UNKNOWN'], {f.id for f in session_flats})
             matches = {
                 'darks': self._find_matching_darks(session, needed_darks, light_dates, calibration_ids['DARK']),
-                'flats': flats,
-                'flats_missing': flats_missing,
+                'flat_lights': flat_lights,
+                'flat_sets': flat_sets,
                 'bias': self._find_matching_bias(session, needed_bias, light_dates, calibration_ids['BIAS']),
                 'already_has': {
                     'darks': len(covered_darks) > 0,
@@ -561,77 +560,102 @@ class ProcessingSessionManager:
                 telescope=None, filters=[], exposure_times=[exposure])
         return matches
 
-    def _find_matching_flats(self, session, lights: List[FitsFile], session_ids: Set[int],
-                             max_days: int = 90) -> Tuple[List[CalibrationMatch], List[Dict]]:
+    def _match_flats(self, session, session_id: str, lights: List[FitsFile], session_ids: Set[int],
+                     max_days: int = 90, max_options: int = 8) -> Tuple[List[Dict], List[Dict]]:
         """
         Match flats to every imaging session, for each camera, telescope and filter.
 
-        flat_grouping.choose_set() picks the set for each imaging session, from
-        those within max_days and any already in the processing session. One set
-        can serve several imaging sessions, listed in its used_by. Chosen sets
-        not in the processing session yet are suggested; others are left out.
+        flat_grouping.rank_sets() orders the sets for each group of lights: one
+        imaging session at one camera angle. The first is the best match if it is
+        within max_days, unless another was picked before. The next ones, of any
+        age, are offered as alternatives.
 
         Returns:
-            (sets, imaging sessions that have no usable flats)
+            (light groups with their options, the flat sets those refer to)
         """
-        def parse(date_str):
-            try:
-                return datetime.strptime(date_str, '%Y-%m-%d')
-            except (TypeError, ValueError):
-                return None
+        picked = dict(session.query(ProcessingSessionFile.fits_file_id, ProcessingSessionFile.flat_set).filter(
+            ProcessingSessionFile.processing_session_id == session_id,
+            ProcessingSessionFile.flat_set.isnot(None)))
 
-        light_groups = defaultdict(lambda: defaultdict(int))  # combination -> set key -> lights
+        by_combo = defaultdict(list)
         for f in lights:
             if f.telescope and f.telescope != 'UNKNOWN' and f.filter and f.filter not in ('UNKNOWN', 'NONE') and f.obs_date:
-                light_groups[(f.camera, f.telescope, f.filter)][flat_grouping.set_key(f)] += 1
+                by_combo[(f.camera, f.telescope, f.filter)].append(f)
 
-        matches, missing = [], []
-        for (camera, telescope, filter_name), light_keys in sorted(light_groups.items()):
-            available = session.query(FitsFile).filter(
+        light_groups, sets = [], []
+        for (camera, telescope, filter_name), combo_lights in sorted(by_combo.items()):
+            combo = {'camera': camera, 'telescope': telescope, 'filter': filter_name}
+            flat_sets = flat_grouping.split_sets(session.query(FitsFile).filter(
                 FitsFile.frame_type == 'FLAT',
                 FitsFile.camera == camera,
                 FitsFile.telescope == telescope,
                 FitsFile.filter == filter_name,
                 (FitsFile.migration_ready == True) | FitsFile.id.in_(session_ids)
-            ).all()
-
-            flat_sets = defaultdict(list)
-            for f in available:
-                if parse(f.obs_date):
-                    flat_sets[flat_grouping.set_key(f)].append(f)
+            ).all())
             in_session = {key for key, files in flat_sets.items() if any(f.id in session_ids for f in files)}
+            offered = set()
 
-            used_by = defaultdict(list)
-            for light_key, count in sorted(light_keys.items()):
-                night = parse(light_key[0])
-                usable = {key for key in flat_sets if key in in_session or
-                          (night and abs((parse(key[0]) - night).days) <= max_days)}
-                key, days = flat_grouping.choose_set(light_key, usable, prefer=in_session)
-                lights_info = {'imaging_session_id': light_key[1], 'date': light_key[0], 'lights': count, 'days': days}
-                if key:
-                    used_by[key].append(lights_info)
-                else:
-                    missing.append({'camera': camera, 'telescope': telescope, 'filter': filter_name, **lights_info})
+            for light_key, files in sorted(flat_grouping.split_sets(combo_lights).items(),
+                                           key=lambda item: (item[0][0], item[0][1], item[0][2] or 0)):
+                ranked = flat_grouping.rank_sets(light_key, flat_sets, prefer=in_session)
+                chosen = flat_grouping.find_set(picked.get(files[0].id), [key for key, _ in ranked])
+                best = ranked[0][0] if ranked and ranked[0][1] <= max_days else None
+                options = [(key, days) for i, (key, days) in enumerate(ranked) if i < max_options or key == chosen]
+                offered.update(key for key, _ in options)
+                light_groups.append({
+                    **combo,
+                    'date': light_key[0],
+                    'imaging_session_id': light_key[1],
+                    'angle': light_key[2],
+                    'lights': len(files),
+                    'light_ids': [f.id for f in files],
+                    'best': best and flat_grouping.set_id(best),
+                    'picked': chosen and flat_grouping.set_id(chosen),
+                    'options': [{
+                        'set': flat_grouping.set_id(key),
+                        'days': days,
+                        'angle_mismatch': flat_grouping.angle_mismatch(light_key[2], key[2]),
+                    } for key, days in options],
+                })
 
-            for key, lights_info in sorted(used_by.items()):
-                files = flat_sets[key]
-                new_files = [f for f in files if f.id not in session_ids]
-                matches.append(CalibrationMatch(
-                    capture_session_id=key[1] or 'UNKNOWN',
-                    camera=camera,
-                    telescope=telescope,
-                    filters=[filter_name],
-                    capture_date=key[0],
-                    frame_type='FLAT',
-                    file_count=len(files),
-                    exposure_times=[],
-                    files=new_files,
-                    gains=sorted({f.gain for f in files if f.gain is not None}),
-                    used_by=lights_info,
-                    suggested=bool(new_files)
-                ))
+            sets += [{
+                **combo,
+                'set': flat_grouping.set_id(key),
+                'date': key[0],
+                'imaging_session_id': key[1],
+                'angle': key[2],
+                'file_count': len(files),
+                'file_ids': [f.id for f in files if f.id not in session_ids],
+            } for key, files in flat_sets.items() if key in offered]
 
-        return matches, missing
+        return light_groups, sets
+
+    def set_flat_choices(self, session_id: str, choices: List[Dict]) -> None:
+        """
+        Remember which flat set was picked for some lights, then re-sort the folders.
+
+        Args:
+            choices: {'light_ids': [...], 'set': flat_grouping.set_id() or None for the best match}
+        """
+        session = self.db_service.db_manager.get_session()
+        try:
+            changed = 0
+            for choice in choices:
+                changed += session.query(ProcessingSessionFile).filter(
+                    ProcessingSessionFile.processing_session_id == session_id,
+                    ProcessingSessionFile.subfolder == 'lights',
+                    ProcessingSessionFile.fits_file_id.in_(choice['light_ids'])
+                ).update({'flat_set': choice['set']}, synchronize_session=False)
+            session.commit()
+            ps = session.get(ProcessingSession, session_id)
+            regroup = bool(changed and ps and self.is_flat_grouped(session, ps))
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+        if regroup:
+            self._regroup_after_change(session_id)
 
     def _find_matching_bias(self, session, needed_cameras: Dict[str, Set[Optional[int]]],
                             light_dates: Set[str], session_ids: Set[int]) -> List[CalibrationMatch]:
