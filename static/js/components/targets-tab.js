@@ -5,6 +5,7 @@
 const TargetCard = {
     components: { 'dash-picture': DashPicture },
     props: ['target'],
+    data: () => ({ NEW_DATA, NOT_USED, dashCount, usedText }),
     computed: {
         dot() {
             const { fill } = TARGET_STATES[this.target.state];
@@ -15,10 +16,17 @@ const TargetCard = {
     },
     template: `
         <button type="button" class="target-card" @click="$root.openSkyMap(target.key)">
-            <dash-picture :src="$root.thumbnail.target(target.key)" alt=""></dash-picture>
+            <span class="block relative">
+                <dash-picture :src="$root.thumbnail.target(target.key)" alt=""></dash-picture>
+                <span class="absolute top-2 left-2 right-2 flex flex-wrap gap-1">
+                    <span v-if="target.new_sessions" class="dash-pill" :style="NEW_DATA.style" :title="dashCount(target.new_sessions, 'new session')">New data</span>
+                    <span v-if="target.state === 'new'" class="dash-pill" :style="NOT_USED">Unused</span>
+                </span>
+                <span v-if="target.used_hours" class="used-bar" aria-hidden="true"><i :style="{ width: target.used_hours / target.hours * 100 + '%' }"></i></span>
+            </span>
             <span class="block px-3 py-2">
                 <span class="flex items-center font-semibold"><i class="target-dot mr-2" role="img" :aria-label="label" :title="label" :style="dot"></i>{{ target.name }}</span>
-                <span class="flex justify-between text-sm text-gray-600"><span>{{ target.hours }} h</span><span>{{ ago }}</span></span>
+                <span class="flex flex-wrap justify-between gap-x-2 text-sm text-gray-600"><span>{{ target.used_hours ? usedText(target) : target.hours + ' h' }}</span><span>{{ ago }}</span></span>
             </span>
         </button>
     `,
@@ -31,14 +39,10 @@ const TargetsTab = {
 
     computed: {
         targets() { return this.$root.targets; },
-        filters() {
-            const count = state => this.targets.filter(t => t.state === state).length;
-            return [['all', `All ${this.targets.length}`], ['done', `Finished ${count('done')}`],
-                    ['processing', `Processing ${count('processing')}`], ['new', `No session ${count('new')}`]];
-        },
+        filters() { return targetFilters(this.targets); },
         shown() {
             const search = this.search.toLowerCase().replace(/\s/g, '');
-            const list = this.targets.filter(t => (this.filter === 'all' || t.state === this.filter)
+            const list = this.targets.filter(t => inTargetFilter(t, this.filter)
                 && t.name.toLowerCase().replace(/\s/g, '').includes(search));
             // They arrive with the latest first
             if (this.sort === 'hours') list.sort((a, b) => b.hours - a.hours);

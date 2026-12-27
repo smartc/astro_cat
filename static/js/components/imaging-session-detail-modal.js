@@ -168,8 +168,12 @@ window.ImagingSessionDetailModal = {
                         <!-- Objects Section -->
                         <div v-for="obj in sessionDetails.summary.objects" :key="obj.name" class="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm">
                             <div class="bg-gradient-to-r from-gray-50 to-gray-100 px-6 py-4 border-b border-gray-200">
-                                <div class="flex justify-between items-center">
-                                    <h4 class="text-lg font-bold text-gray-900">🔭 {{ obj.name }}</h4>
+                                <div class="flex flex-wrap justify-between items-center gap-2">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <h4 class="text-lg font-bold text-gray-900">🔭 {{ obj.display_name }}</h4>
+                                        <span v-if="obj.new_data" class="dash-pill" :style="NEW_DATA.style">New data</span>
+                                        <span v-if="obj.lights" class="dash-pill" :style="lightsUse(obj.lights, obj.used_lights).style">{{ lightsUse(obj.lights, obj.used_lights).label }}</span>
+                                    </div>
                                     <div class="flex space-x-2">
                                         <button @click="addObjectToNewSession(obj)" 
                                                 class="px-3 py-1 bg-green-500 hover:bg-green-600 text-white text-sm rounded transition">
@@ -184,43 +188,32 @@ window.ImagingSessionDetailModal = {
                             </div>
 
                             <div class="p-6">
-                                <!-- Filters Breakdown -->
-                                <div class="font-mono text-sm space-y-3">
-                                    <div v-for="filter in obj.filters" :key="filter.filter">
-                                        <!-- First exposure on same line as filter name -->
-                                        <div v-if="filter.exposure_breakdown.length > 0" class="flex justify-between">
-                                            <span class="font-bold text-blue-800 w-32 flex-shrink-0 text-base">{{ filter.filter }}</span>
-                                            <span class="flex-1 text-gray-700">
-                                                {{ filter.exposure_breakdown[0].count }} × {{ filter.exposure_breakdown[0].exposure }}s
-                                            </span>
-                                            <span class="font-semibold text-gray-900 w-20 text-right">
-                                                {{ formatExposureTime(filter.exposure_breakdown[0].total) }}
-                                            </span>
-                                        </div>
-                                        
-                                        <!-- Subsequent exposures indented -->
-                                        <div v-for="(exp, index) in filter.exposure_breakdown.slice(1)" :key="exp.exposure" 
-                                             class="flex justify-between">
-                                            <span class="w-32 flex-shrink-0"></span>
-                                            <span class="flex-1 text-gray-700">
-                                                {{ exp.count }} × {{ exp.exposure }}s
-                                            </span>
-                                            <span class="font-semibold text-gray-900 w-20 text-right">
-                                                {{ formatExposureTime(exp.total) }}
-                                            </span>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <!-- Total for Object -->
-                                <div class="mt-4 pt-3 border-t-2 border-gray-400 font-mono text-sm">
-                                    <div class="flex justify-between items-center">
-                                        <span class="font-bold text-gray-800">TOTAL</span>
-                                        <div class="text-right">
-                                            <span class="text-gray-600 text-xs mr-3">{{ obj.total_files }} files</span>
-                                            <span class="font-bold text-indigo-700">{{ getTotalObjectTime(obj) }}</span>
-                                        </div>
-                                    </div>
+                                <div class="flex flex-wrap gap-6">
+                                    <dash-picture class="rounded-lg" style="flex: 1 1 220px; max-width: 320px; align-self: flex-start"
+                                                  :src="$root.thumbnail.imagingSession(selectedSessionId, obj.name)" :alt="'Light frame of ' + obj.display_name"></dash-picture>
+                                    <table class="text-sm" style="flex: 2 1 280px; align-self: flex-start; display: table; width: auto; min-width: 0">
+                                        <thead>
+                                            <tr class="text-left text-gray-600 border-b border-gray-300">
+                                                <th scope="col" class="py-2 pr-3 font-semibold">Filter</th>
+                                                <th scope="col" class="py-2 pr-3 font-semibold">Exposures</th>
+                                                <th scope="col" class="py-2 font-semibold text-right">Time</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr v-for="filter in obj.filters" :key="filter.filter" class="border-b border-gray-100 align-top">
+                                                <th scope="row" class="py-2 pr-3 font-semibold text-left break-words">{{ filter.filter }}</th>
+                                                <td class="py-2 pr-3"><span v-for="exp in filter.exposure_breakdown" :key="exp.exposure" class="block">{{ exp.count }} × {{ exp.exposure }} s</span></td>
+                                                <td class="py-2 text-right whitespace-nowrap">{{ formatExposureTime(filter.total_exposure) }}</td>
+                                            </tr>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr class="font-bold">
+                                                <th scope="row" class="py-2 pr-3 text-left">Total</th>
+                                                <td class="py-2 pr-3">{{ obj.total_files }} {{ obj.total_files === 1 ? 'light' : 'lights' }}</td>
+                                                <td class="py-2 text-right whitespace-nowrap">{{ getTotalObjectTime(obj) }}</td>
+                                            </tr>
+                                        </tfoot>
+                                    </table>
                                 </div>
                             </div>
                         </div>
@@ -409,6 +402,8 @@ window.ImagingSessionDetailModal = {
 
     data() {
         return {
+            NEW_DATA,
+            lightsUse,
             showDetailModal: false,
             loadingDetails: false,
             detailsError: null,
@@ -439,7 +434,8 @@ window.ImagingSessionDetailModal = {
     },
 
     components: {
-        'starfield-background': StarfieldBackground
+        'starfield-background': StarfieldBackground,
+        'dash-picture': DashPicture
     },
     
     computed: {

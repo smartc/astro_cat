@@ -9,6 +9,8 @@
 ### Added
 
 - **Find Calibration** lets you choose individual sets, and shows which flats each imaging session gets. The best sets are ticked, with a matching gain preferred for darks and bias. Sets already in the session are marked, and the other darks and bias that fit are listed too. Imaging sessions with no flats within 90 days are pointed out, and you can choose other flats for any of them. A different gain or camera angle is flagged. Flats at the same camera angle are preferred when they are within 30 days, with the same gain and binning.
+- Targets show how many of their hours are used in processing sessions. **Unused** marks those with no processing session, and **New data** those with a session from the last 30 days that isn't used yet. You can filter by both, and imaging sessions show **New data** too.
+- The imaging session window shows a picture and a table of filters for each target, and whether its lights are used.
 - A partial backup in the processing session window is now a button that finishes it.
 
 ### Changed

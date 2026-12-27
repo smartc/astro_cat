@@ -10,12 +10,12 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from sqlalchemy.orm import Session
-from sqlalchemy import case, desc, func
+from sqlalchemy import desc, func
 
 from models import ImagingSession as SessionModel, FitsFile, ProcessingSession, ProcessingSessionFile
 from web.dependencies import get_db_session, get_config
 from web.utils import generate_imaging_session_default_content
-from web.routes.overview import display_name, light_frames
+from web.routes.overview import display_name, is_new_data, is_used, light_frames
 from web.routes.session_search import NONE_VALUE, SearchCriteria, matching_session_ids_query
 
 logger = logging.getLogger(__name__)
@@ -41,11 +41,6 @@ def _matching_lights(objects, filters):
     return conditions
 
 
-def _is_used(db: Session):
-    """1 for files that are in a processing session, otherwise 0."""
-    return case((FitsFile.id.in_(db.query(ProcessingSessionFile.fits_file_id)), 1), else_=0)
-
-
 def _apply_session_filters(query, db: Session, date_start, date_end, cameras,
                            telescopes, objects, filters, frame_types, used=None):
     """Shared filtering for the session list and the navigation id list.
@@ -67,7 +62,7 @@ def _apply_session_filters(query, db: Session, date_start, date_end, cameras,
         query = query.filter(SessionModel.id.in_(matching_session_ids_query(db, criteria)))
     if used:
         # Counts only the lights of the chosen targets and filters
-        total, in_processing = func.count(FitsFile.id), func.sum(_is_used(db))
+        total, in_processing = func.count(FitsFile.id), func.sum(is_used(db))
         matches = {'none': in_processing == 0, 'part': (in_processing > 0) & (in_processing < total),
                    'all': in_processing == total}[used]
         query = query.filter(SessionModel.id.in_(
@@ -79,7 +74,7 @@ def _apply_session_filters(query, db: Session, date_start, date_end, cameras,
 def _card_details(db: Session, session_ids, objects, filters):
     """What each session's card shows besides the session itself."""
     cards = {i: {'frames': {}, 'targets': {}, 'filters': {}, 'hours': 0, 'lights': 0, 'used_lights': 0,
-                 'processing_sessions': []} for i in session_ids}
+                 'new_targets': [], 'processing_sessions': []} for i in session_ids}
     for session_id, frame_type, count in db.query(
         FitsFile.imaging_session_id, FitsFile.frame_type, func.count(FitsFile.id)
     ).filter(FitsFile.imaging_session_id.in_(session_ids)).group_by(
@@ -87,16 +82,22 @@ def _card_details(db: Session, session_ids, objects, filters):
         cards[session_id]['frames'][frame_type or 'UNKNOWN'] = count
 
     lights = [FitsFile.imaging_session_id.in_(session_ids), *_matching_lights(objects, filters)]
-    for session_id, target, filter_name, count, used, seconds in db.query(
+    used_by_target = {}
+    for session_id, target, filter_name, count, used, seconds, night in db.query(
         FitsFile.imaging_session_id, FitsFile.object, FitsFile.filter,
-        func.count(FitsFile.id), func.sum(_is_used(db)), func.sum(FitsFile.exposure),
+        func.count(FitsFile.id), func.sum(is_used(db)), func.sum(FitsFile.exposure), func.max(FitsFile.obs_date),
     ).filter(*lights).group_by(FitsFile.imaging_session_id, FitsFile.object, FitsFile.filter):
         card, hours, filter_name = cards[session_id], (seconds or 0) / 3600, filter_name or 'No filter'
         card['lights'] += count
         card['used_lights'] += used
         card['hours'] += hours
+        used_by_target[(session_id, target, night)] = used_by_target.get((session_id, target, night), 0) + used
         card['targets'][target] = card['targets'].get(target, 0) + hours
         card['filters'][filter_name] = card['filters'].get(filter_name, 0) + hours
+
+    for (session_id, target, night), used in used_by_target.items():
+        if is_new_data(night, used):
+            cards[session_id]['new_targets'].append(display_name(target))
 
     for session_id, ps_id, name, status in db.query(
         FitsFile.imaging_session_id, ProcessingSession.id, ProcessingSession.name, ProcessingSession.status
@@ -137,7 +138,7 @@ async def get_imaging_sessions(
         total = query.count()
         # Hours over all pages, and how many of them aren't in a processing session
         seconds, used_seconds = session.query(
-            func.sum(FitsFile.exposure), func.sum(FitsFile.exposure * _is_used(session))
+            func.sum(FitsFile.exposure), func.sum(FitsFile.exposure * is_used(session))
         ).filter(
             FitsFile.imaging_session_id.in_(query.order_by(None).with_entities(SessionModel.id)),
             *_matching_lights(objects, filters)
@@ -279,6 +280,11 @@ async def get_imaging_session_details(
                         objects_data[obj_name]['filter_data'][filter_name]['exposures'][exp_time] = []
                     objects_data[obj_name]['filter_data'][filter_name]['exposures'][exp_time].append(file.id)
         
+        # How much of each target is in processing sessions, counted as on the session's card
+        use = {target: (lights, used, night) for target, lights, used, night in session.query(
+            FitsFile.object, func.count(FitsFile.id), func.sum(is_used(session)), func.max(FitsFile.obs_date),
+        ).filter(FitsFile.imaging_session_id == session_id, *light_frames()).group_by(FitsFile.object)}
+
         # Convert objects_data to the format expected by frontend
         objects_list = []
         for obj_name, obj_data in objects_data.items():
@@ -303,8 +309,13 @@ async def get_imaging_session_details(
             # Sort filters by name
             filters_list.sort(key=lambda x: x['filter'])
             
+            lights, used, night = use.get(obj_name, (0, 0, None))
             objects_list.append({
                 'name': obj_name,
+                'display_name': display_name(obj_name),
+                'lights': lights,
+                'used_lights': used,
+                'new_data': lights > 0 and is_new_data(night, used),
                 'total_files': obj_data['total_files'],
                 'frame_types': obj_data['frame_types'],
                 'filters': filters_list

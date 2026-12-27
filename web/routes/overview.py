@@ -6,13 +6,14 @@ import json
 import logging
 import re
 from collections import Counter, defaultdict
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
-from sqlalchemy import distinct, func, or_
+from sqlalchemy import case, distinct, func, or_
 from sqlalchemy.orm import Session
 
 from models import FitsFile, ProcessingSession, ProcessingSessionFile
@@ -25,6 +26,9 @@ router = APIRouter(prefix="/api")
 
 # Names capture programs give to test shots
 NOT_TARGETS = ('Snapshot', 'Adhoc Flat')
+
+# Lights that no processing session uses are called new data for this long
+NEW_DATA_DAYS = 30
 
 CATALOG_NAME = re.compile(r'^(M|NGC|IC|C|B)(\d)')
 
@@ -43,6 +47,17 @@ def light_frames():
         or_(FitsFile.bad.is_(None), FitsFile.bad == False),  # noqa: E712
         or_(FitsFile.file_not_found.is_(None), FitsFile.file_not_found == False),  # noqa: E712
     )
+
+
+def is_used(db: Session):
+    """1 for files that are in a processing session, otherwise 0."""
+    return case((FitsFile.id.in_(db.query(ProcessingSessionFile.fits_file_id)), 1), else_=0)
+
+
+def is_new_data(night: Optional[str], used_lights: int) -> bool:
+    """Whether a target's lights from one imaging session are recent and not used at all."""
+    since = (date.today() - timedelta(days=NEW_DATA_DAYS)).isoformat()
+    return not used_lights and str(night or '')[:10] >= since
 
 
 def processing_sessions_by_target(db: Session, targets) -> Dict[str, List[ProcessingSession]]:
@@ -82,18 +97,20 @@ def get_targets(db: Session = Depends(get_db_session)):
     """Every imaged target with its position, hours and sessions, latest first."""
     rows = db.query(
         FitsFile.object, FitsFile.filter, FitsFile.obs_date, FitsFile.imaging_session_id,
-        FitsFile.exposure, FitsFile.ra, FitsFile.dec,
+        FitsFile.exposure, FitsFile.ra, FitsFile.dec, is_used(db).label('used'),
     ).filter(*light_frames()).all()
 
     found = {}
     for row in rows:
         t = found.setdefault(row.object, {
-            'filters': Counter(), 'nights': set(), 'sessions': set(), 'ras': [], 'decs': [],
+            'filters': Counter(), 'nights': set(), 'sessions': {}, 'ras': [], 'decs': [], 'used': 0,
         })
         t['filters'][row.filter or 'No filter'] += row.exposure or 0
         if row.obs_date:
             t['nights'].add(str(row.obs_date)[:10])
-        t['sessions'].add(row.imaging_session_id)
+        t['used'] += (row.exposure or 0) * row.used
+        night, used = t['sessions'].get(row.imaging_session_id, ('', 0))
+        t['sessions'][row.imaging_session_id] = (max(night, str(row.obs_date or '')), used + row.used)
         try:
             ra, dec = float(row.ra), float(row.dec)
         except (TypeError, ValueError):
@@ -113,11 +130,13 @@ def get_targets(db: Session = Depends(get_db_session)):
             'ra': ra,
             'dec': dec,
             'hours': round(sum(t['filters'].values()) / 3600, 1),
+            'used_hours': round(t['used'] / 3600, 1),
             'nights': len(t['nights']),
             'first': min(t['nights'], default=None),
             'last': max(t['nights'], default=None),
             'filters': [{'name': f, 'hours': round(s / 3600, 1)} for f, s in t['filters'].most_common()],
             'imaging_sessions': len(t['sessions']),
+            'new_sessions': sum(is_new_data(*s) for s in t['sessions'].values()),
             'processing_sessions': [{'id': ps.id, 'name': ps.name, 'status': ps.status} for ps in sessions],
             'state': 'done' if done else 'processing' if sessions else 'new',
         })

@@ -149,7 +149,10 @@
 
 .target-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 1rem; }
 .target-card {
-    display: block;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: stretch;
     width: 100%;
     min-width: 0;
     overflow: hidden;
@@ -180,6 +183,8 @@
 .year-calendar { display: grid; gap: 2px; min-width: 430px; }
 .year-calendar i { display: block; aspect-ratio: 1; margin-bottom: 2px; box-sizing: border-box; border-radius: 2px; }
 
+.used-bar { position: absolute; right: 0; bottom: 0; left: 0; height: 6px; background: rgba(11, 16, 32, 0.75); }
+.used-bar > i { display: block; height: 100%; background: #5aa5f5; }
 .hours-bar { display: block; height: 8px; border-radius: 4px; background: #e8ebf0; }
 .hours-bar > i { display: block; height: 100%; border-radius: 4px; background: #257de0; }
 

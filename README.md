@@ -135,7 +135,7 @@ ssh user@server "rm -f /path/to/quarantine/.upload_token.$(hostname)"
 |------|--------------|
 | Overview | Sky map, imaging hours and nights by year, new sessions, backup health, collection totals and storage use |
 | Sky Map | Every target you have imaged on a star chart. Click one for its hours, dates and sessions |
-| Targets | Every target with a picture. Search, sort, or show only the finished ones |
+| Targets | Every target with a picture. Search, sort, or show only some of them, such as **Unused** or **New data** (sessions from the last 30 days that you haven't used yet). A bar shows how many of the hours are used in processing |
 | Files | Search and filter every cataloged file; add files to processing sessions |
 | Imaging Sessions | Browse capture sessions, edit their notes, and search by target, camera, telescope, filter, frame type and date. **Used in processing** finds the ones you haven't processed yet |
 | Processing Sessions | Create and manage processing sessions |

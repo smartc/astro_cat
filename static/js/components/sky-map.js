@@ -5,8 +5,19 @@
 const TARGET_STATES = {
     done: { label: 'Finished', fill: '#e76624' },
     processing: { label: 'Processing', fill: '#338ced' },
-    new: { label: 'No processing session', fill: 'transparent' },
+    new: { label: 'Unused', fill: 'transparent' },
 };
+
+const NEW_DATA = { label: 'New data', style: 'background: #ede9fe; color: #5b21b6' };
+const NOT_USED = 'background: #ffedd5; color: #9a3412';
+
+// The choices above the targets, as [value, text]
+const targetFilters = (targets) => [['all', 'All'], ['done', 'Finished'], ['processing', 'Processing'], ['new', 'Unused'], ['recent', 'New data']]
+    .map(([value, text]) => [value, `${text} ${targets.filter(t => inTargetFilter(t, value)).length}`]);
+
+const inTargetFilter = (target, filter) => filter === 'all' || (filter === 'recent' ? target.new_sessions > 0 : target.state === filter);
+
+const usedText = ({ hours, used_hours: used }) => used >= hours ? `${hours} h, all used` : `${used} of ${hours} h used`;
 
 const dashDate = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' });
 
@@ -176,7 +187,7 @@ const SkyLegend = {
         <div class="sky-legend">
             <span><i class="target-dot" style="background: #e76624"></i>Finished</span>
             <span><i class="target-dot" style="background: #338ced"></i>Processing</span>
-            <span><i class="target-dot" style="border: 2px solid #6b7280"></i>No processing session</span>
+            <span><i class="target-dot" style="border: 2px solid #6b7280"></i>Unused</span>
             <span>Bigger dot = more hours</span>
             <span><i style="width: 16px; border-top: 3px solid #d9b430"></i>Ecliptic, with the Sun's place each month</span>
             <span><i style="width: 16px; border-top: 3px solid #3fae8c"></i>Plane of the Milky Way</span>
@@ -187,18 +198,14 @@ const SkyLegend = {
 const SkyMapTab = {
     components: { 'sky-map': SkyMap, 'sky-legend': SkyLegend, 'dash-switch': DashSwitch, 'dash-picture': DashPicture },
 
-    data: () => ({ filter: 'all', round: false, side: 'right', dashDate, SESSION_STATUS }),
+    data: () => ({ filter: 'all', round: false, side: 'right', dashDate, usedText, NEW_DATA, SESSION_STATUS }),
 
     computed: {
         targets() { return this.$root.targets; },
         full() { return this.$root.skyFull; },
-        shown() { return this.targets.filter(t => this.filter === 'all' || t.state === this.filter); },
+        shown() { return this.targets.filter(t => inTargetFilter(t, this.filter)); },
         selected() { return this.shown.find(t => t.key === this.$root.skySelected); },
-        filters() {
-            const count = state => this.targets.filter(t => t.state === state).length;
-            return [['all', `All ${this.targets.length}`], ['done', `Finished ${count('done')}`],
-                    ['processing', `Processing ${count('processing')}`], ['new', `No session ${count('new')}`]];
-        },
+        filters() { return targetFilters(this.targets); },
         stateLabel() { return TARGET_STATES[this.selected.state].label; },
         dates() {
             const { first, last } = this.selected;
@@ -243,11 +250,12 @@ const SkyMapTab = {
                             aria-label="Close details" title="Close" @click="close">×</button>
                 </div>
                 <h2 class="text-xl font-bold mt-3">{{ selected.name }}</h2>
-                <p class="text-gray-600 mb-3">{{ stateLabel }}</p>
+                <p class="flex flex-wrap items-center gap-2 text-gray-600 mb-3">{{ stateLabel }}<span v-if="selected.new_sessions" class="dash-pill" :style="NEW_DATA.style">New data</span></p>
                 <p><strong>{{ selected.hours }} h</strong> over {{ nights }}</p>
-                <p class="text-sm text-gray-600 mb-4">{{ dates }}</p>
+                <p class="text-sm text-gray-600">{{ dates }}</p>
+                <p v-if="selected.used_hours" class="text-sm text-gray-600">{{ usedText(selected) }}</p>
 
-                <h3 class="text-sm font-semibold mb-1">Hours by filter</h3>
+                <h3 class="text-sm font-semibold mt-4 mb-1">Hours by filter</h3>
                 <div v-for="filter in selected.filters" :key="filter.name" class="flex items-center text-sm py-1">
                     <span class="w-24 break-words">{{ filter.name }}</span>
                     <span class="hours-bar flex-1" aria-hidden="true"><i :style="{ width: filter.hours / Math.max(selected.filters[0].hours, 0.1) * 100 + '%' }"></i></span>

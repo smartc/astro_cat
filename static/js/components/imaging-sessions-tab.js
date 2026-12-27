@@ -2,6 +2,13 @@
  * Imaging Sessions Tab Component
  */
 
+// How much of the light frames, of a session or one of its targets, is in processing sessions
+const lightsUse = (lights, used) => {
+    if (!used) return { label: 'Not used', style: NOT_USED };
+    if (used < lights) return { label: `Partly used: ${used} of ${lights} lights`, style: 'background: #dbeafe; color: #1e40af' };
+    return { label: 'Used', style: 'background: #dcfce7; color: #166534' };
+};
+
 const ImagingSessionsTab = {
     components: { 'facet-select': FacetSelect, 'dash-switch': DashSwitch, 'dash-picture': DashPicture },
 
@@ -15,6 +22,7 @@ const ImagingSessionsTab = {
                 { key: 'frame_types', label: 'Frame Type', all: 'All Frame Types' },
             ],
             dashDate,
+            NEW_DATA,
             SESSION_STATUS,
         };
     },
@@ -77,6 +85,7 @@ const ImagingSessionsTab = {
                             <div class="session-facts">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <h3 class="font-semibold text-lg">{{ dashDate(session.session_date) }}</h3>
+                                    <span v-if="session.new_targets.length" class="dash-pill" :style="NEW_DATA.style" :title="'Not used yet: ' + session.new_targets.join(', ')">New data</span>
                                     <span v-if="use(session)" class="dash-pill" :style="use(session).style">{{ use(session).label }}</span>
                                 </div>
                                 <p class="text-sm text-gray-600">{{ session.telescope }} · {{ session.camera }}<template v-if="session.site_name"> · {{ session.site_name }}</template><template v-if="session.observer"> · {{ session.observer }}</template></p>
@@ -134,13 +143,10 @@ const ImagingSessionsTab = {
     
     methods: {
         ...ImagingSessionsComponent.methods,
-        
-        // How much of the session's light frames is in processing sessions
+
         use({ lights, used_lights: used, frames }) {
-            if (!lights) return frames.LIGHT ? null : { label: 'Calibration', style: 'background: #f3f4f6; color: #1f2937' };
-            if (!used) return { label: 'Not used', style: 'background: #ffedd5; color: #9a3412' };
-            if (used < lights) return { label: `Partly used: ${used} of ${lights} lights`, style: 'background: #dbeafe; color: #1e40af' };
-            return { label: 'Used', style: 'background: #dcfce7; color: #166534' };
+            if (lights) return lightsUse(lights, used);
+            return frames.LIGHT ? null : { label: 'Calibration', style: 'background: #f3f4f6; color: #1f2937' };
         },
 
         openImagingSessionEditor(sessionId, sessionDate, telescope, event) {
