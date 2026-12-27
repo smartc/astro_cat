@@ -316,18 +316,22 @@ class SkySolver:
         self.problem = None
         return PAUSE
 
-    def tried_before(self, frame) -> bool:
-        """True if another frame of this target and session failed. The focal length may be wrong then."""
+    def other_frames(self, frame):
+        """(whether another frame of this target and session was tried, whether this is its only frame)"""
+        same = (FitsFile.imaging_session_id == frame.imaging_session_id, FitsFile.object == frame.object)
         with self.db_manager.get_session() as db:
-            return db.query(SkySolution).join(FitsFile, FitsFile.id == SkySolution.fits_file_id).filter(
-                FitsFile.imaging_session_id == frame.imaging_session_id, FitsFile.object == frame.object,
-            ).first() is not None
+            tried = db.query(SkySolution).join(FitsFile, FitsFile.id == SkySolution.fits_file_id).filter(*same).count()
+            return tried > 0, db.query(FitsFile.id).filter(*self.conditions, *same).count() == 1
 
     def solve_frame(self, server: AstrometryServer, frame) -> bool:
         path, found, message = Path(frame.folder or '', frame.file), None, None
         try:
-            found = solve_file(server, path, frame.ra, frame.dec, frame.pixel_size, frame.focal_length,
-                               any_scale=self.tried_before(frame))
+            # The focal length may be wrong if another frame failed. Without another frame, try this one twice
+            tried, only_one = self.other_frames(frame)
+            for any_scale in ([False, True] if only_one else [tried]):
+                found = solve_file(server, path, frame.ra, frame.dec, frame.pixel_size, frame.focal_length, any_scale)
+                if found:
+                    break
             if not found:
                 message = 'The server could not solve it'
         except (OSError, ValueError, StopIteration, TypeError) as e:
