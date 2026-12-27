@@ -22,8 +22,9 @@ from typing import Dict, List, Optional
 import numpy as np
 import requests
 from astropy.io import fits
+from sqlalchemy import func
 
-from models import FitsFile, SkySolution
+from models import Camera, FitsFile, SkySolution
 from sky_catalog import Solution
 from thumbnails import best_light
 
@@ -132,8 +133,10 @@ class AstrometryServer:
 # One frame
 # ----------------------------------------------------------------------------
 
-def small_copy(path: Path):
-    """A reduced copy to send, with hints about where it points.
+def small_copy(path: Path, pixel_size=None, focal_length=None):
+    """A reduced copy to send, with hints about its scale.
+
+    The pixel size in micrometers and focal length in millimeters are for files whose header lacks them.
 
     Returns:
         (FITS file as bytes, hints, how many times smaller it is, original width, original height)
@@ -154,22 +157,23 @@ def small_copy(path: Path):
     hints = {}
     try:
         # Pixel sizes in headers already include binning
-        size, focal = float(header['XPIXSZ']), float(header['FOCALLEN'])
+        size, focal = float(header.get('XPIXSZ') or pixel_size), float(header.get('FOCALLEN') or focal_length)
         scale = size / focal * 206.265 * factor
         if scale > 0:
             new['XPIXSZ'], new['FOCALLEN'] = size * factor, focal
             hints.update(scale_units='arcsecperpix', scale_type='ul',
                          scale_lower=round(scale * 0.85, 4), scale_upper=round(scale * 1.15, 4))
-    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+    except (TypeError, ValueError, ZeroDivisionError):
         pass
     out = io.BytesIO()
     fits.PrimaryHDU(small, new).writeto(out)
     return out.getvalue(), hints, factor, width, height
 
 
-def solve_file(server: AstrometryServer, path: Path, ra=None, dec=None) -> Optional[Solution]:
+def solve_file(server: AstrometryServer, path: Path, ra=None, dec=None,
+               pixel_size=None, focal_length=None) -> Optional[Solution]:
     """Where a frame points, or None if the server can't tell."""
-    image, hints, factor, width, height = small_copy(path)
+    image, hints, factor, width, height = small_copy(path, pixel_size, focal_length)
     try:
         hints.update(center_ra=float(ra), center_dec=float(dec), radius=10)
     except (TypeError, ValueError):
@@ -213,7 +217,8 @@ def waiting(db, conditions, quarantine: str) -> List[Dict]:
     for f in db.query(
         FitsFile.id, FitsFile.folder, FitsFile.file, FitsFile.imaging_session_id, FitsFile.object, FitsFile.filter,
         FitsFile.exposure, FitsFile.obs_timestamp, FitsFile.obs_date, FitsFile.ra, FitsFile.dec,
-    ).filter(*conditions, FitsFile.imaging_session_id.isnot(None)):
+        FitsFile.focal_length, (Camera.pixel_size * func.coalesce(FitsFile.binning_x, 1)).label('pixel_size'),
+    ).outerjoin(Camera, Camera.name == FitsFile.camera).filter(*conditions, FitsFile.imaging_session_id.isnot(None)):
         done, tries = results.get((f.imaging_session_id, f.object), (False, 0))
         # Files in quarantine are about to be moved
         if done or tries >= MAX_TRIES or f.id in tried or Path(quarantine) in Path(f.folder or '').parents \
@@ -289,7 +294,7 @@ class SkySolver:
     def solve_frame(self, server: AstrometryServer, frame) -> bool:
         path, found, message = Path(frame.folder or '', frame.file), None, None
         try:
-            found = solve_file(server, path, frame.ra, frame.dec)
+            found = solve_file(server, path, frame.ra, frame.dec, frame.pixel_size, frame.focal_length)
             if not found:
                 message = 'The server could not solve it'
         except (OSError, ValueError, StopIteration, TypeError) as e:
