@@ -56,7 +56,6 @@ pydantic==2.11.7
 pydantic_core==2.33.2
 pydeps==3.0.1
 pyerfa==2.0.1.5
-pygal==3.0.5
 Pygments==2.20.0
 pylint==4.0.9
 pyOpenSSL==26.5.1

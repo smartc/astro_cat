@@ -16,6 +16,11 @@ const AppHeader = {
                     <h1 class="text-2xl font-bold">AstroCat</h1>
                 </div>
                 
+                <nav class="header-nav" aria-label="Main pages">
+                    <a v-for="[tab, label] in mainPages" :key="tab" :href="'/?tab=' + tab" :aria-current="$root.activeTab === tab ? 'page' : null"
+                       @click.exact.prevent="openTab(tab)">{{ label }}</a>
+                </nav>
+
                 <div ref="menus" class="flex items-center space-x-2">
                     <div class="relative">
                         <button @click="toggle('menuOpen')" aria-label="Menu" title="Menu" :aria-expanded="menuOpen"
@@ -27,9 +32,19 @@ const AppHeader = {
                              class="absolute right-0 mt-2 w-56 bg-white rounded-lg shadow-xl z-50 py-2">
                         
                             <!-- Navigation Items -->
-                            <a @click="navigateTo('/?tab=dashboard')" class="menu-item">
+                            <a @click="openTab('dashboard')" class="menu-item">
                                 <span v-html="icons.home"></span>
-                                Dashboard
+                                Overview
+                            </a>
+
+                            <a @click="openTab('sky-map')" class="menu-item">
+                                <span v-html="icons.star"></span>
+                                Sky Map
+                            </a>
+
+                            <a @click="openTab('targets')" class="menu-item">
+                                <span v-html="icons.target"></span>
+                                Targets
                             </a>
                         
                             <a @click="navigateTo('/?tab=files')" class="menu-item">
@@ -37,12 +52,12 @@ const AppHeader = {
                                 Files
                             </a>
                         
-                            <a @click="navigateTo('/?tab=imaging-sessions')" class="menu-item">
+                            <a @click="openTab('imaging-sessions')" class="menu-item">
                                 <span v-html="icons.calendar"></span>
                                 Imaging Sessions
                             </a>
                         
-                            <a @click="navigateTo('/?tab=processing-sessions')" class="menu-item">
+                            <a @click="openTab('processing-sessions')" class="menu-item">
                                 <span v-html="icons.clipboard"></span>
                                 Processing Sessions
                             </a>
@@ -109,7 +124,9 @@ const AppHeader = {
         return {
             menuOpen: false,
             userOpen: false,
-            username: ''
+            username: '',
+            mainPages: [['dashboard', 'Overview'], ['sky-map', 'Sky Map'], ['targets', 'Targets'],
+                        ['imaging-sessions', 'Imaging Sessions'], ['processing-sessions', 'Processing Sessions']]
         }
     },
     
@@ -166,6 +183,13 @@ const AppHeader = {
             window.location.href = '/';
         },
         
+        // Without loading the page again, when already on it
+        openTab(tab) {
+            if (this.$root.changeTab) this.$root.changeTab(tab);
+            else window.location.href = `/?tab=${tab}`;
+            this.closeMenus();
+        },
+
         navigateTo(path) {
             window.location.href = path;
             this.closeMenus();

@@ -9,6 +9,7 @@ const emptyImagingSessionFilters = () => ({
     telescopes: [],
     filters: [],
     frame_types: [],
+    used: '',
 });
 
 window.ImagingSessionsComponent = {
@@ -18,6 +19,8 @@ window.ImagingSessionsComponent = {
             imagingSessions: [],
             imagingSessionPagination: { page: 1, limit: 20, total: 0, pages: 0 },
             imagingSessionFilters: emptyImagingSessionFilters(),
+            imagingSessionRequest: 0,
+            imagingSessionHours: { all: 0, unused: 0 },
             // Facet options (narrowed by the other selections) from /api/session-search/facets
             imagingSessionFacets: {},
             imagingSessionDateRange: { min: null, max: null },
@@ -27,7 +30,7 @@ window.ImagingSessionsComponent = {
     computed: {
         hasActiveImagingSessionFilters() {
             const f = this.imagingSessionFilters;
-            return f.date_start !== '' || f.date_end !== '' ||
+            return f.date_start !== '' || f.date_end !== '' || f.used !== '' ||
                 ['objects', 'cameras', 'telescopes', 'filters', 'frame_types'].some(k => f[k].length > 0);
         },
     },
@@ -49,25 +52,30 @@ window.ImagingSessionsComponent = {
                 telescopes: list('telescopes'),
                 filters: list('filters'),
                 frame_types: list('frame_types'),
+                used: f.used || undefined,
             };
         },
 
         async loadImagingSessions() {
+            // A slow reply must not replace the list of a filter chosen after it
+            const request = ++this.imagingSessionRequest;
             try {
                 const params = {
                     page: this.imagingSessionPagination.page,
                     limit: this.imagingSessionPagination.limit,
                     ...this.imagingSessionQueryParams(),
                 };
-                const f = this.imagingSessionFilters;
+                const { used, ...f } = this.imagingSessionFilters;
                 const facetCriteria = { ...f, date_start: f.date_start || null, date_end: f.date_end || null };
 
                 const [response, facetResponse] = await Promise.all([
                     ApiService.imagingSessions.getAll(params),
                     ApiService.sessionSearch.facets(facetCriteria),
                 ]);
+                if (request !== this.imagingSessionRequest) return;
                 this.imagingSessions = response.data.sessions;
                 this.imagingSessionPagination = response.data.pagination;
+                this.imagingSessionHours = { all: response.data.hours, unused: response.data.unused_hours };
 
                 const { date_range, ...facetLists } = facetResponse.data.facets;
                 this.imagingSessionFacets = facetLists;

@@ -334,6 +334,10 @@ class ProcessingSession(Base):
     astrobin_url = Column(String(500))
     social_urls = Column(Text)  # JSON array
 
+    # Final image to show for this session, relative to its final folder.
+    # Empty means the newest one.
+    thumbnail_file = Column(String(500))
+
     # Processing timeline
     processing_started = Column(DateTime)
     processing_completed = Column(DateTime)

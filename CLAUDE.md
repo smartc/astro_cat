@@ -85,6 +85,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `config.py` | Pydantic-based config loaded from `config.json`; expands env vars and `~` in paths |
 | `file_organizer.py` | Moves files from quarantine → library with standardized naming |
 | `file_selector.py` | Selects calibration frames for a processing session |
+| `thumbnails.py` | Pictures for sessions and targets, cached in `thumbnail_cache/`; only reads the originals |
 | `file_monitor.py` | Interval-based quarantine scanning for auto-intake; waits while `.upload_token.*` files are present |
 | `flat_grouping.py` | Groups a session's lights with their flats in `raw/FLATSET_<date>` |
 | `validation.py` | Scores files for metadata completeness |
@@ -95,6 +96,8 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 
 ### Database Schema (key tables)
 
+`fits_files.ra` and `dec` are the target's position in degrees, stored as text. `OBJCTRA` headers are in hours.
+
 - **`fits_files`** — one row per FITS file; 100+ columns including all FITS header values, `imaging_session_id` FK, `frame_type`. The session ID is also written to the `IMGSESS` FITS header on migration, not to a DB column
 - **`imaging_sessions`** — grouped capture sessions; primary key is a string ID (not integer)
 - **`processing_sessions`** — processing workflows; linked to imaging sessions
@@ -102,7 +105,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 
 ### Web Routes (`web/routes/`)
 
-Each file corresponds to a logical API group mounted in `web/app.py`. All routes return JSON. The frontend in `static/` is a Vue 3 SPA that calls these endpoints via `static/js/services/api-service.js`.
+Each file corresponds to a logical API group mounted in `web/app.py`. All routes return JSON, except the thumbnails in `overview.py`, which also serves targets and imaging history. The frontend in `static/` is a Vue 3 SPA that calls these endpoints via `static/js/services/api-service.js`.
 
 ### Configuration
 

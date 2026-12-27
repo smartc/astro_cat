@@ -228,6 +228,26 @@ const ProcessingSessionDetailsModal = {
                             </div>
                         </div>
 
+                        <!-- Card image -->
+                        <div v-if="finalImages && finalImages.images.length" class="bg-white border border-gray-200 rounded-lg p-4 mb-6">
+                            <div class="flex flex-wrap items-center gap-4">
+                                <dash-picture class="rounded-lg" style="width: 160px" :src="$root.thumbnail.processingSession(currentSessionDetails.id)" alt="This session's card image"></dash-picture>
+                                <div class="flex-1" style="min-width: 200px">
+                                    <h4 class="font-semibold text-gray-800">Card Image</h4>
+                                    <p class="text-sm text-gray-600 break-words">{{ finalImages.shown }}</p>
+                                    <p class="text-sm text-gray-600">{{ finalImages.chosen ? 'Chosen by you' : 'The newest final image' }}</p>
+                                </div>
+                                <button v-if="finalImages.chosen" type="button" class="dash-button" @click="chooseImage(null)">Use the newest</button>
+                                <button v-if="finalImages.images.length > 1" type="button" class="dash-button" :aria-expanded="choosingImage" @click="choosingImage = !choosingImage">{{ choosingImage ? 'Done' : 'Change image' }}</button>
+                            </div>
+                            <div v-if="choosingImage" class="picture-choices mt-4">
+                                <button v-for="image in finalImages.images" :key="image.file" type="button" class="picture-choice" :aria-pressed="image.file === finalImages.shown" @click="chooseImage(image.file)">
+                                    <dash-picture :src="$root.thumbnail.finalImage(currentSessionDetails.id, image.file)" alt=""></dash-picture>
+                                    <span class="block text-xs p-2 break-words">{{ image.file }}<br><span class="text-gray-600">{{ new Date(image.modified).toLocaleDateString() }}</span></span>
+                                </button>
+                            </div>
+                        </div>
+
                         <!-- Notes -->
                         <div v-if="currentSessionDetails.notes" class="bg-yellow-50 p-4 rounded-lg border border-yellow-200 mb-6">
                             <h4 class="font-semibold text-yellow-800 mb-2">Notes</h4>
@@ -573,6 +593,8 @@ const ProcessingSessionDetailsModal = {
             statusEditing: false,
             processedFilesStats: null,
             loadingProcessedStats: false,
+            finalImages: null,
+            choosingImage: false,
 
             // Collapsible card states
             processedFilesCollapsed: false,
@@ -589,7 +611,8 @@ const ProcessingSessionDetailsModal = {
     },
 
     components: {
-        'starfield-background': StarfieldBackground
+        'starfield-background': StarfieldBackground,
+        'dash-picture': DashPicture
     },
 
     computed: {
@@ -641,6 +664,7 @@ const ProcessingSessionDetailsModal = {
                 
                 const response = await ApiService.processingSessions.getById(sessionId);
                 this.currentSessionDetails = response.data;
+                this.loadFinalImages(sessionId);
                 
                 await this.loadWebDAVInfo(sessionId);
                 await this.checkBackupStatus();
@@ -653,6 +677,29 @@ const ProcessingSessionDetailsModal = {
                 alert(`Failed to load session details: ${error.response?.data?.detail || error.message}`);
             } finally {
                 this.sessionDetailsLoading = false;
+            }
+        },
+
+        async loadFinalImages(sessionId) {
+            this.finalImages = null;
+            this.choosingImage = false;
+            try {
+                const { data } = await ApiService.processingSessions.getFinalImages(sessionId);
+                if (this.currentSessionDetails?.id === sessionId) this.finalImages = data;
+            } catch (error) {
+                console.error('Error loading final images:', error);
+            }
+        },
+
+        async chooseImage(file) {
+            const sessionId = this.currentSessionDetails.id;
+            try {
+                await ApiService.processingSessions.setThumbnail(sessionId, file);
+                const { data } = await ApiService.processingSessions.getFinalImages(sessionId);
+                this.finalImages = data;
+                this.$root.pictureVersion++;
+            } catch (error) {
+                alert(`Failed to change the image: ${error.response?.data?.detail || error.message}`);
             }
         },
 

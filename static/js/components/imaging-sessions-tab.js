@@ -3,7 +3,7 @@
  */
 
 const ImagingSessionsTab = {
-    components: { 'facet-select': FacetSelect },
+    components: { 'facet-select': FacetSelect, 'dash-switch': DashSwitch, 'dash-picture': DashPicture },
 
     data() {
         return {
@@ -14,6 +14,8 @@ const ImagingSessionsTab = {
                 { key: 'filters', label: 'Filter', all: 'All Filters' },
                 { key: 'frame_types', label: 'Frame Type', all: 'All Frame Types' },
             ],
+            dashDate,
+            SESSION_STATUS,
         };
     },
 
@@ -21,11 +23,11 @@ const ImagingSessionsTab = {
         <div class="space-y-6">
             <!-- Session Controls -->
             <div class="bg-white rounded-lg shadow p-4">
-                <div class="flex justify-between items-center mb-4">
+                <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
                     <h2 class="text-xl font-bold">Imaging Sessions</h2>
-                    <div class="flex space-x-4 items-center">
-                        <button @click="$root.$refs.sessionSearchModal.open()" class="btn btn-purple">🔎 Search Sessions</button>
-                        <button @click="$root.resetImagingSessionFilters" class="btn btn-red">Reset Filters</button>
+                    <div class="flex gap-3 items-center">
+                        <button @click="$root.$refs.sessionSearchModal.open()" class="dash-button">Search Sessions</button>
+                        <button @click="$root.resetImagingSessionFilters" class="dash-button">Reset Filters</button>
                     </div>
                 </div>
 
@@ -49,6 +51,12 @@ const ImagingSessionsTab = {
                     <template v-if="imagingSessionDateRange.min">Data available {{ imagingSessionDateRange.min }} → {{ imagingSessionDateRange.max }}.</template>
                     A session is shown if it has files matching all selected values. Targets list light frames only.
                 </div>
+                <div class="flex flex-wrap items-center gap-3 mt-4 pt-4 border-t border-gray-200">
+                    <span class="font-semibold text-sm">Used in processing</span>
+                    <dash-switch v-model="imagingSessionFilters.used" @update:model-value="$root.applyImagingSessionFilters"
+                                 :options="[['', 'All'], ['none', 'Not used'], ['part', 'Partly used'], ['all', 'Used']]" label="Used in processing"></dash-switch>
+                    <span class="text-sm text-gray-600" aria-live="polite">{{ countText }}</span>
+                </div>
             </div>
 
             <!-- Sessions List -->
@@ -60,28 +68,40 @@ const ImagingSessionsTab = {
                         <p class="text-sm">Import or scan your FITS files to see sessions</p>
                     </div>
                     <div v-else class="space-y-4">
-                        <div v-for="session in imagingSessions" :key="session.session_id" 
-                            class="bg-white rounded-lg shadow hover:shadow-md transition-shadow p-4">
-                            <div class="flex justify-between items-start">
-                                <!-- Session Info (clickable) -->
-                                <div @click="$root.viewSessionDetails(session.session_id)" class="flex-1 cursor-pointer">
-                                    <h3 class="font-semibold text-lg">{{ session.session_date }}</h3>
-                                    <p class="text-gray-600">{{ session.camera }} + {{ session.telescope }}</p>
-                                    <p class="text-sm text-gray-500">{{ session.file_count }} files</p>
-                                    <p class="text-sm text-gray-500" v-if="session.site_name">{{ session.site_name }}</p>
-                                    <p class="text-xs text-gray-500 font-mono">{{ session.session_id }}</p>
-                                    <p class="text-xs text-gray-500" v-if="session.observer">{{ session.observer }}</p>
-                                    <div v-if="session.notes" class="mt-2 text-sm text-gray-700">
-                                        {{ session.notes }}
-                                    </div>
+                        <div v-for="session in imagingSessions" :key="session.session_id" @click="$root.viewSessionDetails(session.session_id)"
+                             class="session-row bg-white rounded-lg shadow hover:shadow-md transition-shadow border border-gray-200">
+                            <dash-picture :src="session.targets.length ? $root.thumbnail.imagingSession(session.session_id, session.targets[0].key) : null"
+                                          :alt="session.targets.length ? 'Light frame of ' + session.targets[0].name : ''"
+                                          :empty="session.frames.LIGHT ? 'No image' : 'Calibration only'"></dash-picture>
+
+                            <div class="session-facts">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <h3 class="font-semibold text-lg">{{ dashDate(session.session_date) }}</h3>
+                                    <span v-if="use(session)" class="dash-pill" :style="use(session).style">{{ use(session).label }}</span>
                                 </div>
-                                
-                                <!-- Action Buttons -->
-                                <div class="flex flex-col space-y-2 ml-4">
-                                    <button @click="openImagingSessionEditor(session.session_id, session.session_date, session.telescope, $event)" class="btn btn-green text-sm">
-                                        📝 Edit Notes
-                                    </button>
+                                <p class="text-sm text-gray-600">{{ session.telescope }} · {{ session.camera }}<template v-if="session.site_name"> · {{ session.site_name }}</template><template v-if="session.observer"> · {{ session.observer }}</template></p>
+                                <p class="text-xs text-gray-500 font-mono">{{ session.session_id }}</p>
+                                <dl class="session-stats">
+                                    <div><dt>integration</dt><dd>{{ session.hours.toFixed(1) }} h</dd></div>
+                                    <div><dt>lights</dt><dd>{{ session.lights }}</dd></div>
+                                    <div><dt>flats</dt><dd>{{ session.frames.FLAT || 0 }}</dd></div>
+                                    <div><dt>darks</dt><dd>{{ session.frames.DARK || 0 }}</dd></div>
+                                    <div><dt>bias</dt><dd>{{ session.frames.BIAS || 0 }}</dd></div>
+                                </dl>
+                                <p class="text-sm text-gray-600 mt-2">{{ session.filters.map(f => f.name + ' ' + f.hours + ' h').join(' · ') }}</p>
+                                <p v-if="session.notes" class="mt-2 text-sm text-gray-700">{{ session.notes }}</p>
+                                <div v-if="session.processing_sessions.length" class="flex flex-wrap items-center gap-2 mt-2 text-sm">
+                                    <span class="text-gray-600">Used in</span>
+                                    <button v-for="ps in session.processing_sessions" :key="ps.id" type="button" class="dash-button small" style="gap: 8px"
+                                            @click.stop="$root.viewProcessingSession(ps.id)">{{ ps.name }}
+                                        <span class="dash-pill" :style="SESSION_STATUS[ps.status]?.style">{{ SESSION_STATUS[ps.status]?.label || ps.status }}</span></button>
                                 </div>
+                            </div>
+
+                            <div class="session-buttons">
+                                <button v-for="target in session.targets" :key="target.key" type="button" class="dash-button small" title="Show on the sky map"
+                                        @click.stop="$root.openSkyMap(target.key)">{{ target.name }}</button>
+                                <button type="button" class="dash-button small" @click="openImagingSessionEditor(session.session_id, session.session_date, session.telescope, $event)">Edit Notes</button>
                             </div>
                         </div>
                     </div>
@@ -115,6 +135,14 @@ const ImagingSessionsTab = {
     methods: {
         ...ImagingSessionsComponent.methods,
         
+        // How much of the session's light frames is in processing sessions
+        use({ lights, used_lights: used, frames }) {
+            if (!lights) return frames.LIGHT ? null : { label: 'Calibration', style: 'background: #f3f4f6; color: #1f2937' };
+            if (!used) return { label: 'Not used', style: 'background: #ffedd5; color: #9a3412' };
+            if (used < lights) return { label: `Partly used: ${used} of ${lights} lights`, style: 'background: #dbeafe; color: #1e40af' };
+            return { label: 'Used', style: 'background: #dcfce7; color: #166534' };
+        },
+
         openImagingSessionEditor(sessionId, sessionDate, telescope, event) {
             event.stopPropagation(); // Prevent detail modal from opening
             const sessionName = `${sessionDate} - ${telescope || 'Unknown'}`;
@@ -124,6 +152,10 @@ const ImagingSessionsTab = {
     },
     
     computed: {
+        countText() {
+            const { all, unused } = this.$root.imagingSessionHours;
+            return `${dashCount(this.imagingSessionPagination.total, 'session')}, ${Math.round(all).toLocaleString()} h, of which ${Math.round(unused).toLocaleString()} h not used`;
+        },
         imagingSessions() { return this.$root.imagingSessions; },
         imagingSessionPagination() { return this.$root.imagingSessionPagination; },
         imagingSessionFilters() { return this.$root.imagingSessionFilters; },

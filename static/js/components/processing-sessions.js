@@ -10,6 +10,8 @@ const ProcessingSessionsComponent = {
             processingSessions: [],
             processingSessionPagination: { page: 1, limit: 20, total: 0, pages: 0 },
             processingSessionStatusFilter: '',
+            processingSessionTargetFilter: '',
+            processingSessionRequest: 0,
         };
     },
     
@@ -18,20 +20,33 @@ const ProcessingSessionsComponent = {
         // Loading Methods
         // ==================
         
+        // Query params shared by the list and the detail-modal navigation id list
+        processingSessionQueryParams() {
+            return {
+                status: this.processingSessionStatusFilter || undefined,
+                target: this.processingSessionTargetFilter || undefined,
+            };
+        },
+
+        // Called whenever a filter changes: back to page 1 and reload
+        applyProcessingSessionFilters() {
+            this.processingSessionPagination.page = 1;
+            this.loadProcessingSessions();
+        },
+
         async loadProcessingSessions() {
+            const request = ++this.processingSessionRequest;
             try {
                 this.loading = true;
                 
                 const params = {
                     page: this.processingSessionPagination.page,
-                    limit: this.processingSessionPagination.limit
+                    limit: this.processingSessionPagination.limit,
+                    ...this.processingSessionQueryParams(),
                 };
                 
-                if (this.processingSessionStatusFilter) {
-                    params.status = this.processingSessionStatusFilter;
-                }
-                
                 const response = await ApiService.processingSessions.getAll(params);
+                if (request !== this.processingSessionRequest) return;
                 this.processingSessions = response.data.sessions;
                 this.processingSessionPagination.total = response.data.pagination.total;
                 this.processingSessionPagination.pages = response.data.pagination.pages;
@@ -116,12 +131,7 @@ const ProcessingSessionsComponent = {
         async viewProcessingSession(sessionId) {
             // Get all session IDs matching current filters for navigation
             try {
-                const params = {};
-                if (this.processingSessionStatusFilter) {
-                    params.status = this.processingSessionStatusFilter;
-                }
-                
-                const idsResponse = await ApiService.processingSessions.getIds(params);
+                const idsResponse = await ApiService.processingSessions.getIds(this.processingSessionQueryParams());
                 const allSessionIds = idsResponse.data.session_ids;
                 
                 // Open modal with session IDs for navigation

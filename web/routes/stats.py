@@ -8,8 +8,6 @@ from pathlib import Path
 import logging
 import shutil
 from typing import Optional
-import pygal
-from pygal.style import Style
 
 import sys
 
@@ -21,21 +19,6 @@ from web import dashboard_cache
 
 router = APIRouter(prefix="/api")
 logger = logging.getLogger(__name__)
-
-# Custom Pygal style
-custom_style = Style(
-    background='transparent',
-    plot_background='transparent',
-    foreground='#333',
-    foreground_strong='#333',
-    foreground_subtle='#999',
-    colors=('#2563eb', '#9333ea', '#ea580c', '#16a34a', '#0891b2'),
-    font_family='system-ui, -apple-system, sans-serif',
-    label_font_size=12,
-    major_label_font_size=12,
-    value_font_size=12,
-    tooltip_font_size=14,
-)
 
 
 def count_physical_files_in_folder(folder_path: Path, extensions: list = None) -> int:
@@ -104,271 +87,6 @@ def format_integration_time(seconds: float) -> dict:
         "seconds": secs,
         "total_seconds": format_number(seconds),
         "formatted": f"{hours}h {minutes}m {secs}s"
-    }
-
-
-def format_time_for_display(seconds: float) -> str:
-    """Format time in seconds to compact display string."""
-    if seconds is None or seconds == 0:
-        return "0h"
-    hours = int(seconds // 3600)
-    minutes = int((seconds % 3600) // 60)
-    if hours > 0:
-        return f"{hours}h {minutes}m"
-    return f"{minutes}m"
-
-
-def add_svg_tooltips(svg_string: str, tooltips: list) -> str:
-    """
-    Add native SVG <title> elements for tooltips since Vue v-html doesn't execute JavaScript.
-
-    Pygal embeds JavaScript for tooltips, but when we use v-html in Vue, scripts don't execute.
-    Instead, we add SVG <title> elements which provide native browser tooltips.
-    """
-    import re
-
-    # Find all rect elements that represent bars (they have class 'reactive')
-    # Add a <title> child element to each
-    for i, tooltip_text in enumerate(tooltips):
-        # Pattern to find the i-th bar rect element
-        # Pygal bars have class="reactive" and are in order
-        pattern = r'(<rect[^>]*class="[^"]*reactive[^"]*"[^>]*>)'
-
-        matches = list(re.finditer(pattern, svg_string))
-        if i < len(matches):
-            match = matches[i]
-            # Insert <title> right after the opening <rect> tag
-            insert_pos = match.end()
-            title_element = f'<title>{tooltip_text}</title>'
-            svg_string = svg_string[:insert_pos] + title_element + svg_string[insert_pos:]
-
-    return svg_string
-
-
-def generate_integration_time_chart(data_dict: dict, title: str) -> str:
-    """Generate a vertical bar chart for integration time using Pygal."""
-    if not data_dict:
-        return None
-
-    # Sort by label for years, by value for equipment
-    is_year_data = all(key.isdigit() and len(key) == 4 for key in data_dict.keys())
-    if is_year_data:
-        sorted_items = sorted(data_dict.items(), key=lambda x: x[0])
-    else:
-        sorted_items = sorted(data_dict.items(), key=lambda x: x[1]['total_seconds'], reverse=True)
-
-    # Create chart with custom configuration
-    # Use consistent dimensions and margins to align chart areas across all three charts
-    chart = pygal.Bar(
-        style=custom_style,
-        height=600,
-        show_legend=False,
-        truncate_label=-1,
-#        x_label_rotation=45 if not is_year_data else 0,
-        print_values=False,
-        print_zeroes=False,
-        show_y_guides=False,
-        show_x_guides=False,
-        margin_top=40,
-        margin_right=20,
-        margin_bottom=90,
-        margin_left=80,
-    )
-    chart.title = title
-
-    # Prepare all data points and tooltip texts
-    chart.x_labels = [item[0] for item in sorted_items]
-    values = []
-    tooltip_texts = []
-    for label, time_data in sorted_items:
-        seconds = time_data['total_seconds']
-        formatted = format_time_for_display(seconds)
-        tooltip_text = f"{label}: {formatted}"
-        values.append(seconds / 3600)  # Convert to hours for chart
-        tooltip_texts.append(tooltip_text)
-
-    # Add all bars as a single series
-    chart.add('Integration Time', values)
-
-    # Render and add SVG tooltips
-    svg_string = chart.render(is_unicode=True)
-    svg_string = add_svg_tooltips(svg_string, tooltip_texts)
-
-    return svg_string
-
-
-def generate_object_count_chart(data_dict: dict, title: str) -> str:
-    """Generate a vertical bar chart for object counts using Pygal."""
-    if not data_dict:
-        return None
-
-    # Sort by label for years, by value for equipment
-    is_year_data = all(key.isdigit() and len(key) == 4 for key in data_dict.keys())
-    if is_year_data:
-        sorted_items = sorted(data_dict.items(), key=lambda x: x[0])
-    else:
-        sorted_items = sorted(data_dict.items(), key=lambda x: x[1], reverse=True)
-
-    # Create chart with custom configuration
-    # Use consistent dimensions and margins to align chart areas across all three charts
-    chart = pygal.Bar(
-        style=custom_style,
-        height=600,
-        show_legend=False,
-        truncate_label=-1,
-#        x_label_rotation=45 if not is_year_data else 0,
-        print_values=False,
-        print_zeroes=False,
-        show_y_guides=False,
-        show_x_guides=False,
-        margin_top=40,
-        margin_right=20,
-        margin_bottom=90,
-        margin_left=80,
-    )
-    chart.title = title
-
-    # Prepare all data points and tooltip texts
-    chart.x_labels = [item[0] for item in sorted_items]
-    values = []
-    tooltip_texts = []
-    for label, count in sorted_items:
-        plural = "objects" if count != 1 else "object"
-        tooltip_text = f"{label}: {count} {plural}"
-        values.append(count)
-        tooltip_texts.append(tooltip_text)
-
-    # Add all bars as a single series
-    chart.add('Object Count', values)
-
-    # Render and add SVG tooltips
-    svg_string = chart.render(is_unicode=True)
-    svg_string = add_svg_tooltips(svg_string, tooltip_texts)
-
-    return svg_string
-
-
-def calculate_integration_time_stats(session):
-    """Calculate integration time statistics for LIGHT frames."""
-    # Total integration time
-    total_time = session.query(func.sum(FitsFile.exposure)).filter(
-        FitsFile.frame_type == 'LIGHT'
-    ).scalar() or 0
-
-    # By year
-    by_year_raw = session.query(
-        func.substr(FitsFile.obs_date, 1, 4).label('year'),
-        func.sum(FitsFile.exposure).label('total_time')
-    ).filter(
-        FitsFile.frame_type == 'LIGHT',
-        FitsFile.obs_date.isnot(None)
-    ).group_by('year').order_by('year').all()
-
-    by_year = {year: format_integration_time(time) for year, time in by_year_raw if year}
-
-    # By telescope
-    by_telescope_raw = session.query(
-        FitsFile.telescope,
-        func.sum(FitsFile.exposure).label('total_time')
-    ).filter(
-        FitsFile.frame_type == 'LIGHT',
-        FitsFile.telescope.isnot(None)
-    ).group_by(FitsFile.telescope).order_by(func.sum(FitsFile.exposure).desc()).all()
-
-    by_telescope = {tel: format_integration_time(time) for tel, time in by_telescope_raw if tel}
-
-    # By camera
-    by_camera_raw = session.query(
-        FitsFile.camera,
-        func.sum(FitsFile.exposure).label('total_time')
-    ).filter(
-        FitsFile.frame_type == 'LIGHT',
-        FitsFile.camera.isnot(None)
-    ).group_by(FitsFile.camera).order_by(func.sum(FitsFile.exposure).desc()).all()
-
-    by_camera = {cam: format_integration_time(time) for cam, time in by_camera_raw if cam}
-
-    # Generate charts with consistent physical dimensions for visual alignment
-    chart_by_year = generate_integration_time_chart(by_year, "Integration Time by Year")
-    chart_by_telescope = generate_integration_time_chart(by_telescope, "Integration Time by Telescope")
-    chart_by_camera = generate_integration_time_chart(by_camera, "Integration Time by Camera")
-
-    return {
-        "total": format_integration_time(total_time),
-        "by_year": by_year,
-        "by_telescope": by_telescope,
-        "by_camera": by_camera,
-        "charts": {
-            "by_year": chart_by_year,
-            "by_telescope": chart_by_telescope,
-            "by_camera": chart_by_camera
-        }
-    }
-
-
-def calculate_object_count_stats(session):
-    """Calculate object count statistics for LIGHT frames."""
-    # Total unique objects
-    total_objects = session.query(func.count(distinct(FitsFile.object))).filter(
-        FitsFile.frame_type == 'LIGHT',
-        FitsFile.object.isnot(None),
-        FitsFile.object != ''
-    ).scalar() or 0
-
-    # By year
-    by_year_raw = session.query(
-        func.substr(FitsFile.obs_date, 1, 4).label('year'),
-        func.count(distinct(FitsFile.object)).label('count')
-    ).filter(
-        FitsFile.frame_type == 'LIGHT',
-        FitsFile.object.isnot(None),
-        FitsFile.object != '',
-        FitsFile.obs_date.isnot(None)
-    ).group_by('year').order_by('year').all()
-
-    by_year = {year: count for year, count in by_year_raw if year}
-
-    # By telescope
-    by_telescope_raw = session.query(
-        FitsFile.telescope,
-        func.count(distinct(FitsFile.object)).label('count')
-    ).filter(
-        FitsFile.frame_type == 'LIGHT',
-        FitsFile.object.isnot(None),
-        FitsFile.object != '',
-        FitsFile.telescope.isnot(None)
-    ).group_by(FitsFile.telescope).order_by(func.count(distinct(FitsFile.object)).desc()).all()
-
-    by_telescope = {tel: count for tel, count in by_telescope_raw if tel}
-
-    # By camera
-    by_camera_raw = session.query(
-        FitsFile.camera,
-        func.count(distinct(FitsFile.object)).label('count')
-    ).filter(
-        FitsFile.frame_type == 'LIGHT',
-        FitsFile.object.isnot(None),
-        FitsFile.object != '',
-        FitsFile.camera.isnot(None)
-    ).group_by(FitsFile.camera).order_by(func.count(distinct(FitsFile.object)).desc()).all()
-
-    by_camera = {cam: count for cam, count in by_camera_raw if cam}
-
-    # Generate charts with consistent physical dimensions for visual alignment
-    chart_by_year = generate_object_count_chart(by_year, "Object Count by Year")
-    chart_by_telescope = generate_object_count_chart(by_telescope, "Object Count by Telescope")
-    chart_by_camera = generate_object_count_chart(by_camera, "Object Count by Camera")
-
-    return {
-        "total": total_objects,
-        "by_year": by_year,
-        "by_telescope": by_telescope,
-        "by_camera": by_camera,
-        "charts": {
-            "by_year": chart_by_year,
-            "by_telescope": chart_by_telescope,
-            "by_camera": chart_by_camera
-        }
     }
 
 
@@ -632,8 +350,6 @@ async def get_stats(db_service = Depends(get_db_service), config = Depends(get_c
         ).count()
         
         # Calculate new statistics
-        integration_time_stats = calculate_integration_time_stats(session)
-        object_count_stats = calculate_object_count_stats(session)
         new_sessions_stats = calculate_new_sessions_stats(session, config)
         disk_space_stats = calculate_disk_space_stats(session, config)
 
@@ -674,8 +390,6 @@ async def get_stats(db_service = Depends(get_db_service), config = Depends(get_c
             "orphaned": orphaned,
             "quarantine_files": quarantine_files,  # Physical files in main quarantine
             "staged_files": staged_files,
-            "integration_time": integration_time_stats,
-            "object_counts": object_count_stats,
             "new_sessions": new_sessions_stats,
             "disk_space": disk_space_stats,
             "last_updated": datetime.now().isoformat()

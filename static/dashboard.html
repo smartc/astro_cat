@@ -25,6 +25,7 @@
     <link rel="stylesheet" href="/static/css/filters.css">
     <link rel="stylesheet" href="/static/css/cards.css">
     <link rel="stylesheet" href="/static/css/menu.css">
+    <link rel="stylesheet" href="/static/css/dashboard.css">
 
 </head>
 <body class="bg-gray-100">
@@ -53,6 +54,9 @@
         <main class="mx-auto p-6 max-w-none" :class="{ loading: loading }">
             <!-- Dashboard Tab -->
             <dashboard-tab v-show="activeTab === 'dashboard'"></dashboard-tab>
+
+            <sky-map-tab v-show="activeTab === 'sky-map'"></sky-map-tab>
+            <targets-tab v-show="activeTab === 'targets'"></targets-tab>
 
             <!-- Files Tab -->
             <files-tab v-show="activeTab === 'files'"></files-tab>
@@ -91,6 +95,7 @@
     <script src="/static/js/services/passkeys.js"></script>
     <script src="/static/js/components/files-browser.js"></script>
     <script src="/static/js/components/facet-select.js"></script>
+    <script src="/static/js/components/sky-map.js"></script>
     <script src="/static/js/components/imaging-sessions.js"></script>
     <script src="/static/js/components/imaging-session-detail-modal.js"></script>
     <script src="/static/js/components/processing-sessions.js"></script>
@@ -99,6 +104,8 @@
     <script src="/static/js/components/calibration-scoring-modal.js"></script>
     <script src="/static/js/components/processing-session-modals.js"></script>
     <script src="/static/js/components/session-search-modal.js"></script>
+    <script src="/static/js/components/targets-tab.js"></script>
+    <script src="/static/js/components/imaging-history.js"></script>
     <script src="/static/js/components/dashboard-tab.js"></script>
     <script src="/static/js/components/files-tab.js"></script>
     <script src="/static/js/components/imaging-sessions-tab.js"></script>
