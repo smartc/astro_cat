@@ -207,6 +207,24 @@ class SkySolution(Base):
     tried_at = Column(DateTime)
 
 
+class FinalSolution(Base):
+    """Where a final image points, from an astrometry server. See sky_solver.py."""
+    __tablename__ = 'final_solutions'
+
+    path = Column(String(1000), primary_key=True)
+    modified = Column(String(30), nullable=False)  # Of the file that was tried, in nanoseconds
+    solved = Column(Boolean, nullable=False)
+    ra = Column(Float)  # Middle of the image, degrees
+    dec = Column(Float)
+    scale = Column(Float)  # Arcseconds per pixel of the original file
+    orientation = Column(Float)
+    parity = Column(Float)
+    width = Column(Integer)  # Pixels
+    height = Column(Integer)
+    message = Column(String(300))  # Why it couldn't be solved
+    tried_at = Column(DateTime)
+
+
 class ProcessLog(Base):
     """Log of processing sessions."""
     __tablename__ = 'process_log'

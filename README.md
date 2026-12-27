@@ -145,7 +145,7 @@ ssh user@server "rm -f /path/to/quarantine/.upload_token.$(hostname)"
 
 The menu also opens the database browser.
 
-A processing session shows its newest final image. To pick another, open the session and choose **Change** under the small picture at the top. Sessions without a final image show one of their light frames. The pictures are made when first needed and kept in `thumbnail_cache`, which you can delete at any time.
+A processing session shows its newest final image. To pick another, open the session and choose **Change** under the small picture in its summary. Sessions without a final image show one of their light frames. The pictures are made when first needed and kept in `thumbnail_cache`, which you can delete at any time.
 
 ### Plate solving
 
@@ -158,7 +158,7 @@ On the Configuration page, enter the server's address and turn on **Solve new im
 - If the server can't be reached, AstroCat tries again every 10 minutes. If a frame can't be solved, it tries up to two others.
 - The address and key are kept in `solver.json`, which only your user can read.
 
-To frame a target the same way again, open the imaging session and click the coordinates or the rotation under the picture to copy them. In N.I.N.A. 3, paste the coordinates into the RA or Dec field of the Framing tab. Load the image there, and then paste the angle into the rotation field. Processing sessions have the same for a final image that was solved in PixInsight and saved as XISF, or as a JPG with the same name beside it. Otherwise they list how the light frames were framed.
+To frame a target the same way again, open the imaging session and click the coordinates or the rotation under the picture to copy them. In N.I.N.A. 3, paste the coordinates into the RA or Dec field of the Framing tab. Load the image there, and then paste the angle into the rotation field. Processing sessions have the same for their final images. If a final image was solved in PixInsight and saved as XISF, or as a JPG with the same name beside it, that solution is used. Otherwise a small copy is sent to the astrometry server, if solving is turned on. Until an image is solved, the window lists how the light frames were framed.
 
 The labels come from the Messier, NGC, IC, Sharpless, Barnard and LDN catalogs and the IAU star names. [catalogs/README.md](catalogs/README.md) has the sources and their terms.
 

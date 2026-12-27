@@ -24,8 +24,10 @@ import requests
 from astropy.io import fits
 from sqlalchemy import func
 
-from models import Camera, FitsFile, SkySolution
-from thumbnails import make_thumbnail
+import xisf
+from models import Camera, FinalSolution, FitsFile, ProcessingSession, ProcessingSessionFile, SkySolution
+from sky_catalog import find
+from thumbnails import chosen_final, final_images, make_thumbnail, picture_size, read_picture
 from sky_catalog import Solution
 from thumbnails import best_light
 
@@ -37,6 +39,8 @@ SETTINGS_FILE = Path('solver.json')
 SMALL_WIDTH = 1100  # the copy is at least this wide, if the original is
 MAX_TRIES = 3  # different frames to try before giving up on a target in a session
 SOLVE_TIMEOUT = 15 * 60
+# Final images are sent with this width or height at most. Smaller is faster, but large mosaics need the second
+FINAL_SIZES = (1000, 2000)
 PAUSE = 2  # seconds between frames
 RETRY_AFTER = 10 * 60  # when the server can't be reached
 CHECK_EVERY = 5 * 60  # for new frames
@@ -206,8 +210,11 @@ def solve_file(server: AstrometryServer, path: Path, ra=None, dec=None,
     """Where a frame points, or None if the server can't tell."""
     image, hints, factor, width, height = small_copy(path, ra, dec, pixel_size, focal_length, any_scale)
     found = server.solve(image, hints)
-    if not found:
-        return None
+    return found and _solution(found, factor, width, height)
+
+
+def _solution(found: Dict, factor: float, width: int, height: int) -> Solution:
+    """The server's answer about a picture that was made smaller by a factor."""
     try:
         return Solution(float(found['ra']), float(found['dec']), float(found['pixscale']) / factor,
                         float(found['orientation']), float(found.get('parity', 1)), width, height)
@@ -254,6 +261,87 @@ def waiting(db, conditions, quarantine: str) -> List[Dict]:
         groups.setdefault((f.imaging_session_id, f.object), []).append(f)
     frames = [best_light(files) for files in groups.values()]
     return sorted(frames, key=lambda f: str(f.obs_date or ''), reverse=True)
+
+
+# ----------------------------------------------------------------------------
+# Final images
+# ----------------------------------------------------------------------------
+
+def modified(path: Path) -> str:
+    return str(path.stat().st_mtime_ns)
+
+
+def final_solution(db, path: Path) -> Optional[Solution]:
+    """Where a final image points: as PixInsight saved it, or else as the server found it."""
+    return _saved_solution(path) or _found_solution(db, path)
+
+
+def _saved_solution(path: Path) -> Optional[Solution]:
+    """The solution in an XISF file, or in the one that a JPG was saved from."""
+    source = path.with_suffix('.xisf')
+    solution = xisf.solution(source)
+    if not solution or path == source:
+        return solution
+    # A JPG that was cut afterwards has another shape
+    try:
+        width, height = picture_size(path)
+    except (OSError, ValueError):
+        return None
+    return solution if abs(width / height * solution.height / solution.width - 1) < 0.005 else None
+
+
+def _found_solution(db, path: Path) -> Optional[Solution]:
+    try:
+        row = db.get(FinalSolution, str(path))
+        return as_solution(row) if row and row.solved and row.modified == modified(path) else None
+    except OSError:
+        return None
+
+
+def waiting_finals(db) -> List:
+    """[(path, ra, dec)] of final images without a solution, those shown for their session first.
+
+    The position is about where the image should point, or None.
+    """
+    tried = {row.path: row.modified for row in db.query(FinalSolution.path, FinalSolution.modified)}
+    found = []
+    for ps in db.query(ProcessingSession).order_by(ProcessingSession.created_at.desc()):
+        shown = chosen_final(ps.folder_path, ps.thumbnail_file)
+        for image in final_images(ps.folder_path):
+            path = image['path']
+            try:
+                if tried.get(str(path)) == modified(path) or _saved_solution(path):
+                    continue
+            except OSError:
+                continue
+            position = db.query(SkySolution.ra, SkySolution.dec).join(
+                ProcessingSessionFile, ProcessingSessionFile.fits_file_id == SkySolution.fits_file_id).filter(
+                ProcessingSessionFile.processing_session_id == ps.id, SkySolution.solved == True).first()  # noqa: E712
+            position = position or find(ps.primary_target) or find(ps.name) or (None, None)
+            found.append((image['file'] != shown['file'], path, *position))
+    return [f[1:] for f in sorted(found, key=lambda f: f[0])]
+
+
+def solve_final(server: AstrometryServer, path: Path, ra=None, dec=None) -> Optional[Solution]:
+    """Where a final image points, or None if the server can't tell.
+
+    Its scale is unknown, because it may have been enlarged, reduced or joined from several frames.
+    """
+    width, height = picture_size(path)
+    largest = read_picture(path, (FINAL_SIZES[-1],) * 2).convert('L')
+    header, hints = fits.Header(), {}
+    if ra is not None:
+        header['RA'], header['DEC'] = ra, dec
+        hints.update(center_ra=ra, center_dec=dec, radius=10)
+    for size in FINAL_SIZES:
+        picture = largest.copy()
+        picture.thumbnail((size, size))
+        out = io.BytesIO()
+        fits.PrimaryHDU(np.asarray(picture).astype('f4'), header).writeto(out)
+        found = server.solve(out.getvalue(), hints)
+        if found:
+            return _solution(found, width / picture.width, width, height)
+    return None
 
 
 # ----------------------------------------------------------------------------
@@ -309,6 +397,12 @@ class SkySolver:
             return 60
         with self.db_manager.get_session() as db:
             frames = waiting(db, self.conditions, self.quarantine)
+            finals = [] if frames else waiting_finals(db)
+        if finals:
+            self.state = 'solving'
+            self.solve_one_final(AstrometryServer(settings['url'], settings['api_key']), *finals[0])
+            self.problem = None
+            return PAUSE
         if not frames:
             self.state, self.problem = 'idle', None
             return PICTURE_PAUSE if self.make_picture() else CHECK_EVERY
@@ -345,6 +439,23 @@ class SkySolver:
         with self.db_manager.get_session() as db:
             tried = db.query(SkySolution).join(FitsFile, FitsFile.id == SkySolution.fits_file_id).filter(*same).count()
             return tried > 0, db.query(FitsFile.id).filter(*self.conditions, *same).count() == 1
+
+    def solve_one_final(self, server: AstrometryServer, path: Path, ra, dec) -> bool:
+        found, message, version = None, None, modified(path)
+        try:
+            found = solve_final(server, path, ra, dec)
+            if not found:
+                message = 'The server could not solve it'
+        except (OSError, ValueError, StopIteration, TypeError, KeyError) as e:
+            message = f"The file can't be read ({type(e).__name__})"
+        if message:
+            logger.warning(f"No solution for {path}: {message}")
+        with self.db_manager.get_session() as db:
+            row = FinalSolution(path=str(path), modified=version, solved=bool(found), message=message,
+                                tried_at=datetime.now(), **(found._asdict() if found else {}))
+            db.merge(row)
+            db.commit()
+        return bool(found)
 
     def solve_frame(self, server: AstrometryServer, frame) -> bool:
         path, found, message = Path(frame.folder or '', frame.file), None, None

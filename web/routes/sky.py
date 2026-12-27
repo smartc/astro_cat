@@ -6,18 +6,15 @@ import logging
 import math
 import sys
 from collections import Counter
-from pathlib import Path
 from typing import Dict, List, Optional
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
-from PIL import Image
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 import sky_solver
-import xisf
-from models import FitsFile, ProcessingSession, SkySolution
+from models import FinalSolution, FitsFile, ProcessingSession, SkySolution
 from sky_catalog import Solution, directions, objects_in
 from thumbnails import chosen_final
 from web.dependencies import get_config, get_db_session
@@ -42,7 +39,7 @@ def get_session_sky(session_id: str, db: Session = Depends(get_db_session)) -> D
 def get_processing_session_sky(session_id: str, db: Session = Depends(get_db_session)) -> dict:
     """Where a processing session's picture points, and how its light frames are framed.
 
-    The picture is a final image, which is only known to point somewhere if it was solved in PixInsight,
+    The picture is a final image, if there is one,
     or else one of the solved light frames.
     """
     ps = db.get(ProcessingSession, session_id)
@@ -51,7 +48,7 @@ def get_processing_session_sky(session_id: str, db: Session = Depends(get_db_ses
     lights = solved_lights(db, session_id)
     final = chosen_final(ps.folder_path, ps.thumbnail_file)
     if final:
-        solution = _final_solution(final['path'])
+        solution = sky_solver.final_solution(db, final['path'])
     else:
         solution = sky_solver.as_solution(lights[0][1]) if lights else None
     return {
@@ -78,21 +75,6 @@ def _describe(solution: Solution) -> dict:
 def _rotation(solution) -> float:
     """As N.I.N.A. shows it, not as the server does."""
     return round((solution.orientation + 180) % 360, 1) % 360
-
-
-def _final_solution(path: Path) -> Optional[Solution]:
-    """The solution in an XISF file, or in the one that a JPG was saved from."""
-    source = path.with_suffix('.xisf')
-    solution = xisf.solution(source)
-    if not solution or path == source:
-        return solution
-    # A JPG that was cut afterwards has another shape
-    try:
-        with Image.open(path) as picture:
-            width, height = picture.size
-    except OSError:
-        return None
-    return solution if abs(width / height * solution.height / solution.width - 1) < 0.005 else None
 
 
 def _framings(lights) -> List[dict]:
@@ -181,8 +163,9 @@ def set_solving(settings: SolvingSettings):
 
 @router.post("/solving/retry")
 def retry_failed(db: Session = Depends(get_db_session)):
-    """Forget the frames that couldn't be solved, so they are tried again."""
-    count = db.query(SkySolution).filter(SkySolution.solved == False).delete(synchronize_session=False)  # noqa: E712
+    """Forget the frames and final images that couldn't be solved, so they are tried again."""
+    count = sum(db.query(table).filter(table.solved == False).delete(synchronize_session=False)  # noqa: E712
+                for table in (SkySolution, FinalSolution))
     db.commit()
     if _solver():
         _solver().settings_changed()

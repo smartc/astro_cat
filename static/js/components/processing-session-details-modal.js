@@ -20,12 +20,6 @@ const ProcessingSessionDetailsModal = {
                                 </svg>
                             </button>
                         </div>
-                        <div class="flex items-start gap-4">
-                        <div v-if="currentSessionDetails && picture && picture.picture" class="flex-shrink-0 mt-2 text-center" style="width: 96px">
-                            <dash-picture class="rounded" :src="$root.thumbnail.processingSession(currentSessionDetails.id)" alt="This session's card image"></dash-picture>
-                            <button v-if="canChange" type="button" class="text-xs text-gray-200 underline hover:text-white" aria-label="Change the card image" :aria-expanded="choosingImage" @click="toggleChoosing">{{ choosingImage ? 'Done' : 'Change' }}</button>
-                        </div>
-                        <div class="flex-1 min-w-0">
                         <!-- Session ID (clickable to copy) -->
                         <div v-if="currentSessionDetails" class="mt-2 text-sm">
                             <span class="text-gray-200 mr-2">🆔 Session ID:</span>
@@ -44,13 +38,11 @@ const ProcessingSessionDetailsModal = {
                                 {{ nativeFilePath }}
                             </code>
                         </div>
-                        </div>
-                        </div>
                     </div>
                 </div>
                 
                 <!-- Modal Body -->
-                <div ref="body" class="flex-1 overflow-y-auto p-6" style="max-height: calc(90vh - 200px);">
+                <div class="flex-1 overflow-y-auto p-6" style="max-height: calc(90vh - 200px);">
                     <!-- Loading State -->
                     <div v-if="sessionDetailsLoading" class="flex justify-center items-center py-12">
                         <div class="spinner"></div>
@@ -58,24 +50,16 @@ const ProcessingSessionDetailsModal = {
                     </div>
                     
                     <div v-else-if="currentSessionDetails">
-                        <!-- Choosing the card image, opened from the header -->
-                        <div v-if="choosingImage && finalImages" class="bg-white border border-gray-200 rounded-lg p-4 mb-6">
-                            <div class="flex flex-wrap items-center justify-between gap-3">
-                                <h3 class="font-semibold text-gray-800">Choose the image for this session</h3>
-                                <button v-if="finalImages.chosen" type="button" class="dash-button small" @click="chooseImage(null)">Always use the newest</button>
-                            </div>
-                            <div class="picture-choices mt-4">
-                                <button v-for="image in finalImages.images" :key="image.file" type="button" class="picture-choice" :aria-pressed="image.file === finalImages.shown" @click="chooseImage(image.file)">
-                                    <dash-picture :src="$root.thumbnail.finalImage(currentSessionDetails.id, image.file)" alt=""></dash-picture>
-                                    <span class="block text-xs p-2 break-words">{{ image.file }}<br><span class="text-gray-600">{{ new Date(image.modified).toLocaleDateString() }}</span></span>
-                                </button>
-                            </div>
-                        </div>
-
                         <!-- Session-Level Summary -->
                         <div class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-6 border border-blue-200 mb-6">
                             <div class="flex flex-wrap justify-between items-start gap-3 mb-4">
-                                <h3 class="text-xl font-bold text-blue-900">Session Summary</h3>
+                                <div class="flex items-start gap-4">
+                                    <div v-if="picture" class="flex-shrink-0 text-center" style="width: 112px">
+                                        <dash-picture class="rounded" :src="$root.thumbnail.processingSession(currentSessionDetails.id)" alt="This session's card image"></dash-picture>
+                                        <button v-if="canChange" type="button" class="text-xs text-gray-600 underline hover:text-gray-900" aria-label="Change the card image" :aria-expanded="choosingImage" @click="choosingImage = !choosingImage">{{ choosingImage ? 'Done' : 'Change' }}</button>
+                                    </div>
+                                    <h3 class="text-xl font-bold text-blue-900">Session Summary</h3>
+                                </div>
                                 <div class="flex flex-wrap items-start gap-4">
                                     <!-- Action Buttons -->
                                     <div class="flex flex-col space-y-2">
@@ -144,6 +128,20 @@ const ProcessingSessionDetailsModal = {
                                             </template>
                                         </template>
                                     </div>
+                                </div>
+                            </div>
+
+                            <!-- Choosing the card image -->
+                            <div v-if="choosingImage && finalImages" class="bg-white border border-gray-200 rounded-lg p-4 mb-6">
+                                <div class="flex flex-wrap items-center justify-between gap-3">
+                                    <h3 class="font-semibold text-gray-800">Choose the image for this session</h3>
+                                    <button v-if="finalImages.chosen" type="button" class="dash-button small" @click="chooseImage(null)">Always use the newest</button>
+                                </div>
+                                <div class="picture-choices mt-4">
+                                    <button v-for="image in finalImages.images" :key="image.file" type="button" class="picture-choice" :aria-pressed="image.file === finalImages.shown" @click="chooseImage(image.file)">
+                                        <dash-picture :src="$root.thumbnail.finalImage(currentSessionDetails.id, image.file)" alt=""></dash-picture>
+                                        <span class="block text-xs p-2 break-words">{{ image.file }}<br><span class="text-gray-600">{{ new Date(image.modified).toLocaleDateString() }}</span></span>
+                                    </button>
                                 </div>
                             </div>
 
@@ -734,11 +732,6 @@ const ProcessingSessionDetailsModal = {
             } catch (error) {
                 console.error('Error loading the picture:', error);
             }
-        },
-
-        toggleChoosing() {
-            this.choosingImage = !this.choosingImage;
-            if (this.choosingImage) this.$refs.body.scrollTop = 0;
         },
 
         async chooseImage(file) {

@@ -115,15 +115,7 @@ def make_thumbnail(source: Path, large: bool = False) -> Path:
     with _slots:
         if target.exists():  # made while we waited
             return target
-        suffix = source.suffix.lower()
-        if suffix in PICTURE_TYPES:
-            with Image.open(source) as opened:
-                opened.draft('RGB', (size[0] * 3, size[1] * 3))
-                picture = opened.convert('RGB')
-        elif suffix == '.xisf':
-            picture = _read_xisf(source, size)
-        else:
-            picture = _read_fits(source, size)
+        picture = read_picture(source, size)
         if large:
             picture.thumbnail(LARGE, Image.LANCZOS)
         else:
@@ -134,6 +126,29 @@ def make_thumbnail(source: Path, large: bool = False) -> Path:
         Image.fromarray(np.asarray(picture)).save(part, 'JPEG', quality=82)
         part.replace(target)
     return target
+
+
+def read_picture(source: Path, size=SIZE) -> Image.Image:
+    """An image or FITS file as a picture of at least this size, if the original is that large."""
+    suffix = source.suffix.lower()
+    if suffix in PICTURE_TYPES:
+        with Image.open(source) as opened:
+            opened.draft('RGB', (size[0] * 3, size[1] * 3))
+            return opened.convert('RGB')
+    if suffix == '.xisf':
+        return _read_xisf(source, size)
+    return _read_fits(source, size)
+
+
+def picture_size(source: Path):
+    """(width, height) of an image in pixels."""
+    if source.suffix.lower() == '.xisf':
+        with open(source, 'rb') as f:
+            header = xisf.read_header(f, source)
+        image = next(e for e in header.iter() if e.tag.split('}')[-1] == 'Image')
+        return tuple(int(n) for n in image.get('geometry').split(':')[:2])
+    with Image.open(source) as opened:
+        return opened.size
 
 
 def _crop(picture: Image.Image) -> Image.Image:

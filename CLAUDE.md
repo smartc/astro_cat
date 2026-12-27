@@ -96,7 +96,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `file_organizer.py` | Moves files from quarantine → library with standardized naming |
 | `file_selector.py` | Selects calibration frames for a processing session |
 | `thumbnails.py` | Pictures for sessions and targets, cached in `thumbnail_cache/`; only reads the originals |
-| `sky_solver.py` | Optional. Sends one frame per target and session to an astrometry server in the background, and keeps the answers in `sky_solutions`. Settings are in `solver.json`, not `config.json`, because they may hold a key |
+| `sky_solver.py` | Optional. Sends one frame per target and session to an astrometry server in the background, and keeps the answers in `sky_solutions`. Final images without a PixInsight solution are sent too (`final_solutions`). Settings are in `solver.json`, not `config.json`, because they may hold a key |
 | `sky_catalog.py` | Which objects of `catalogs/deep_sky.csv` are in a solved frame, and where |
 | `xisf.py` | Reads the header of PixInsight's XISF files, and the solution of images solved there |
 | `file_monitor.py` | Interval-based quarantine scanning for auto-intake; waits while `.upload_token.*` files are present |

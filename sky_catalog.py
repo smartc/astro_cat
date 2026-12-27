@@ -7,6 +7,7 @@ its width and height, measured from the top left of the picture.
 
 import csv
 import math
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, NamedTuple
@@ -148,6 +149,19 @@ def _covers(x, y, a, b, turn, matrix, s: Solution) -> bool:
     pa = math.radians(turn)
     along, across = east * math.sin(pa) + north * math.cos(pa), east * math.cos(pa) - north * math.sin(pa)
     return (along / a) ** 2 + (across / b) ** 2 <= 1
+
+
+def find(text: str):
+    """(ra, dec) of the catalog object that a name starts with, such as "M42 - 20240302", or None."""
+    match = re.match(r'\s*(M|NGC|IC|SH\s?2|B|LDN|W)[\s-]*(\d+)\b', text or '', re.IGNORECASE)
+    if not match:
+        return None
+    kind = re.sub(r'\s', '', match[1].upper())
+    name = f'Sh2-{int(match[2])}' if kind == 'SH2' else f'{kind} {int(match[2])}'
+    for row in _catalog()[0]:
+        if row['name'] == name or name in row['also'].split(', '):
+            return float(row['ra']), float(row['dec'])
+    return None
 
 
 def directions(s: Solution) -> Dict[str, List[float]]:
