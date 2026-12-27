@@ -98,6 +98,7 @@ const ImagingSessionsTab = {
                                     <div><dt>bias</dt><dd>{{ session.frames.BIAS || 0 }}</dd></div>
                                 </dl>
                                 <p class="text-sm text-gray-600 mt-2">{{ session.filters.map(f => f.name + ' ' + f.hours + ' h').join(' · ') }}</p>
+                                <p v-if="session.sky.length" class="text-sm text-gray-600 mt-1">In the frame: {{ session.sky.slice(0, 3).join(', ') }}<template v-if="session.sky.length > 3"> + {{ session.sky.length - 3 }} more</template></p>
                                 <p v-if="session.notes" class="mt-2 text-sm text-gray-700">{{ session.notes }}</p>
                                 <div v-if="session.processing_sessions.length" class="flex flex-wrap items-center gap-2 mt-2 text-sm">
                                     <span class="text-gray-600">Used in</span>

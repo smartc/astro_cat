@@ -59,6 +59,7 @@ processing_manager = None
 sqlite_web_process = None
 webdav_server = None
 s3_backup_process = None
+sky_worker = None
 
 app = FastAPI(
     title="FITS Cataloger",
@@ -172,7 +173,7 @@ def restart_s3_backup_web():
 @app.on_event("startup")
 async def startup_event():
     """Initialize application on startup with enhanced error checking."""
-    global config, db_manager, db_service, cameras, telescopes, filter_mappings, processing_manager, webdav_server
+    global config, db_manager, db_service, cameras, telescopes, filter_mappings, processing_manager, webdav_server, sky_worker
     
     try:
         logger.info("=" * 60)
@@ -264,6 +265,14 @@ async def startup_event():
         # Kept in a variable, or it could be garbage collected
         app.state.s3_backup_watcher = asyncio.create_task(keep_s3_backup_web_running())
 
+        # Start solving frames in the background, if that is turned on
+        from file_monitor import FileMonitor
+        from sky_solver import SkySolver
+        from web.routes.overview import light_frames
+        sky_worker = SkySolver(db_manager, config.paths.quarantine_dir, light_frames(),
+                               FileMonitor(config, lambda files: None).upload_in_progress)
+        sky_worker.start()
+
         logger.info("=" * 60)
         logger.info("Web interface ready!")
         logger.info("Open your browser to: http://localhost:8000")
@@ -284,6 +293,9 @@ async def shutdown_event():
     global db_manager, sqlite_web_process, webdav_server
     
     logger.info("Shutting down web interface...")
+
+    if sky_worker:
+        sky_worker.stop()
     
     # Stop sqlite_web
     if sqlite_web_process:
@@ -344,6 +356,7 @@ from web.routes import (
     overview,
     login,
     passkeys,
+    sky,
 )
 
 # Register all routers
@@ -365,5 +378,6 @@ app.include_router(session_search.router)
 app.include_router(overview.router)
 app.include_router(login.router)
 app.include_router(passkeys.router)
+app.include_router(sky.router)
 
 logger.info("✓ All routes registered")

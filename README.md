@@ -147,6 +147,19 @@ The menu also opens the database browser.
 
 A processing session shows its newest final image. To pick another, open the session and choose **Change image**. Sessions without a final image show one of their light frames. The pictures are made when first needed and kept in `thumbnail_cache`, which you can delete at any time.
 
+### Plate solving
+
+This is optional. With an astrometry server, AstroCat finds out exactly where your frames point, and labels the objects in them. Without one, everything else works the same.
+
+On the Configuration page, enter the server's address and turn on **Solve new imaging sessions**. It can be [nova.astrometry.net](https://nova.astrometry.net), which needs an API key from your account there, or a server of your own that works the same way.
+
+- One frame of each target in each imaging session is solved, one at a time in the background. Importing never waits for it.
+- The server gets a small copy of the frame, with its approximate position and scale but none of the rest of its header.
+- If the server can't be reached, AstroCat tries again every 10 minutes. If a frame can't be solved, it tries up to two others.
+- The address and key are kept in `solver.json`, which only your user can read.
+
+The labels come from the Messier, NGC, IC, Sharpless, Barnard and LDN catalogs and the IAU star names. [catalogs/README.md](catalogs/README.md) has the sources and their terms.
+
 ## Processing sessions
 
 A processing session collects the files for one project in its own folder. Files are linked, not copied, so they take almost no extra space.

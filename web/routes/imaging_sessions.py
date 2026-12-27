@@ -13,6 +13,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy import desc, func
 
 from models import ImagingSession as SessionModel, FitsFile, ProcessingSession, ProcessingSessionFile
+from sky_catalog import objects_in
+from sky_solver import as_solution, solutions
 from web.dependencies import get_db_session, get_config
 from web.utils import generate_imaging_session_default_content
 from web.routes.overview import display_name, is_new_data, is_used, light_frames
@@ -74,7 +76,7 @@ def _apply_session_filters(query, db: Session, date_start, date_end, cameras,
 def _card_details(db: Session, session_ids, objects, filters):
     """What each session's card shows besides the session itself."""
     cards = {i: {'frames': {}, 'targets': {}, 'filters': {}, 'hours': 0, 'lights': 0, 'used_lights': 0,
-                 'new_targets': [], 'processing_sessions': []} for i in session_ids}
+                 'sky': [], 'new_targets': [], 'processing_sessions': []} for i in session_ids}
     for session_id, frame_type, count in db.query(
         FitsFile.imaging_session_id, FitsFile.frame_type, func.count(FitsFile.id)
     ).filter(FitsFile.imaging_session_id.in_(session_ids)).group_by(
@@ -105,6 +107,12 @@ def _card_details(db: Session, session_ids, objects, filters):
         ProcessingSession, ProcessingSession.id == ProcessingSessionFile.processing_session_id
     ).filter(*lights).distinct().order_by(ProcessingSession.created_at.desc()):
         cards[session_id]['processing_sessions'].append({'id': ps_id, 'name': name, 'status': status})
+
+    for (session_id, target), (row, _) in solutions(db, lights).items():
+        # Stars don't say much about what was imaged
+        for o in objects_in(as_solution(row)):
+            if o['kind'] != 'star' and o['name'] not in cards[session_id]['sky']:
+                cards[session_id]['sky'].append(o['name'])
 
     for card in cards.values():
         card['hours'] = round(card['hours'], 1)

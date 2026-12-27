@@ -17,6 +17,7 @@ from sqlalchemy import case, distinct, func, or_
 from sqlalchemy.orm import Session
 
 from models import FitsFile, ProcessingSession, ProcessingSessionFile
+from sky_solver import solutions
 from thumbnails import best_light, chosen_final, make_thumbnail
 from web.dependencies import get_db_session
 
@@ -202,7 +203,7 @@ def _in_processing_session(session_id: str):
             ProcessingSessionFile.processing_session_id == session_id))
 
 
-def _serve(request: Request, db: Session, *sources) -> Response:
+def _serve(request: Request, db: Session, *sources, large: bool = False) -> Response:
     """The first source that can be turned into a picture."""
     # Making one can take a while, and others need the connection
     db.close()
@@ -210,7 +211,7 @@ def _serve(request: Request, db: Session, *sources) -> Response:
         if source is None:
             continue
         try:
-            path = make_thumbnail(source)
+            path = make_thumbnail(source, large)
         except Exception as e:
             logger.warning(f"Could not make a thumbnail of {source}: {e}")
             continue
@@ -223,12 +224,16 @@ def _serve(request: Request, db: Session, *sources) -> Response:
 
 
 @router.get("/thumbnails/imaging-session/{session_id}")
-def imaging_session_thumbnail(request: Request, session_id: str, target: Optional[str] = None,
+def imaging_session_thumbnail(request: Request, session_id: str, target: Optional[str] = None, large: bool = False,
                               db: Session = Depends(get_db_session)):
-    """A light frame from that night."""
+    """A light frame from that night. A large one is the solved frame, so the labels fit it."""
     in_session = FitsFile.imaging_session_id == session_id
     target = target or _main_target(db, in_session)
-    return _serve(request, db, _raw_picture(db, in_session, FitsFile.object == target))
+    solved = None
+    if large:
+        found = solutions(db, [*light_frames(), in_session, FitsFile.object == target]).get((session_id, target))
+        solved = found and Path(found[1].folder or '', found[1].file)
+    return _serve(request, db, solved, _raw_picture(db, in_session, FitsFile.object == target), large=large)
 
 
 @router.get("/thumbnails/processing-session/{session_id}")

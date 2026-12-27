@@ -1,0 +1,20 @@
+# Deep sky catalog
+
+`deep_sky.csv` lists the objects that AstroCat labels on solved frames. It is made from:
+
+| Source | Used for | Terms |
+|---|---|---|
+| [OpenNGC](https://github.com/mattiaverga/OpenNGC) by Mattia Verga | Messier, NGC and IC objects, and common names | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| Sharpless (1959), VizieR VII/20 | Sh2 nebulae | Cite the catalog |
+| Barnard (1927), VizieR VII/220A | Barnard dark nebulae | Cite the catalog |
+| Lynds (1962), VizieR VII/7A | LDN dark nebulae | Cite the catalog |
+| IAU Catalog of Star Names | Named stars down to magnitude 6.5 | |
+
+The names were rewritten (`NGC0224` became `NGC 224`), and stars and duplicates in OpenNGC were left out.
+LDN gives an area, so those objects are drawn as circles of the same area. Because it contains OpenNGC
+data, `deep_sky.csv` is itself under CC BY-SA 4.0.
+
+This research has made use of the VizieR catalogue access tool, CDS, Strasbourg, France.
+
+Positions and sizes: `ra` and `dec` are J2000 degrees, `major` and `minor` are arcminutes, and `angle` runs
+from north to east in degrees.

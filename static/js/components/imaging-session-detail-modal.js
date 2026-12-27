@@ -188,8 +188,10 @@ window.ImagingSessionDetailModal = {
                             </div>
 
                             <div class="p-6">
+                                <sky-picture v-if="sky[obj.name]" class="mb-6" :sky="sky[obj.name]" :alt="'Light frame of ' + obj.display_name"
+                                             :src="$root.thumbnail.imagingSession(selectedSessionId, obj.name) + '&large=true'"></sky-picture>
                                 <div class="flex flex-wrap gap-6">
-                                    <dash-picture class="rounded-lg" style="flex: 1 1 220px; max-width: 320px; align-self: flex-start"
+                                    <dash-picture v-if="!sky[obj.name]" class="rounded-lg" style="flex: 1 1 220px; max-width: 320px; align-self: flex-start"
                                                   :src="$root.thumbnail.imagingSession(selectedSessionId, obj.name)" :alt="'Light frame of ' + obj.display_name"></dash-picture>
                                     <table class="text-sm" style="flex: 2 1 280px; align-self: flex-start; display: table; width: auto; min-width: 0">
                                         <thead>
@@ -408,6 +410,7 @@ window.ImagingSessionDetailModal = {
             loadingDetails: false,
             detailsError: null,
             sessionDetails: null,
+            sky: {},  // target -> its solved frame
             selectedSessionId: null,
             allSessionIds: [],
             currentSessionIndex: -1,
@@ -435,7 +438,8 @@ window.ImagingSessionDetailModal = {
 
     components: {
         'starfield-background': StarfieldBackground,
-        'dash-picture': DashPicture
+        'dash-picture': DashPicture,
+        'sky-picture': SkyPicture
     },
     
     computed: {
@@ -474,7 +478,17 @@ window.ImagingSessionDetailModal = {
                     throw new Error(`Failed to load session details: ${response.statusText}`);
                 }
                 
-                this.sessionDetails = await response.json();
+                const details = await response.json();
+                let sky = {};
+                try {
+                    sky = (await ApiService.imagingSessions.getSky(sessionId)).data;
+                } catch (skyError) {
+                    console.error('Error loading the solved frames (non-fatal):', skyError);
+                }
+                // The next session may have been opened meanwhile
+                if (this.selectedSessionId !== sessionId) return;
+                this.sky = sky;
+                this.sessionDetails = details;
                 
                 // Load processing sessions that use files from this imaging session
                 // Don't let this fail the whole modal if it errors
@@ -492,7 +506,7 @@ window.ImagingSessionDetailModal = {
                 console.error('Error loading session details:', error);
                 this.detailsError = error.message || 'Failed to load session details';
             } finally {
-                this.loadingDetails = false;
+                if (this.selectedSessionId === sessionId) this.loadingDetails = false;
             }
         },
         

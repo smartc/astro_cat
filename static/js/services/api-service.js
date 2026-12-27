@@ -21,8 +21,15 @@ const ApiService = {
     imagingSessions: {
         getAll: (params) => axios.get('/api/imaging-sessions', { params }),
         getDetails: (sessionId) => axios.get(`/api/imaging-sessions/${sessionId}/details`),
+        getSky: (sessionId) => axios.get(`/api/imaging-sessions/${encodeURIComponent(sessionId)}/sky`),
         getIds: (params) => axios.get('/api/imaging-sessions/ids', { params }),
         getProcessingSessions: (sessionId) => axios.get(`/api/imaging-sessions/${sessionId}/processing-sessions`), // NEW
+    },
+
+    solving: {
+        get: () => axios.get('/api/solving'),
+        save: (settings) => axios.put('/api/solving', settings),
+        retry: () => axios.post('/api/solving/retry'),
     },
 
     processingSessions: {

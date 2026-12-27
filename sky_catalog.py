@@ -1,0 +1,135 @@
+"""
+Which catalog objects are in a solved frame, and where.
+
+The catalog is catalogs/deep_sky.csv. Positions on the frame are fractions of
+its width and height, measured from the top left of the picture.
+"""
+
+import csv
+import math
+from functools import lru_cache
+from pathlib import Path
+from typing import Dict, List, NamedTuple
+
+import numpy as np
+
+CATALOG = Path(__file__).parent / 'catalogs' / 'deep_sky.csv'
+
+
+class Solution(NamedTuple):
+    """A frame's place in the sky, as an astrometry.net server reports it."""
+    ra: float  # middle of the frame, degrees
+    dec: float
+    scale: float  # arcseconds per pixel
+    orientation: float  # degrees
+    parity: float  # 1 or -1; one of them is a mirror image of the other
+    width: int
+    height: int
+
+
+@lru_cache(maxsize=1)
+def _catalog():
+    with open(CATALOG, encoding='utf-8', newline='') as f:
+        rows = list(csv.DictReader(f))
+    number = lambda key: np.array([float(r[key]) if r[key] else np.nan for r in rows])
+    return rows, {key: number(key) for key in ('ra', 'dec', 'major', 'minor', 'angle', 'mag')}
+
+
+def _to_pixels(s: Solution) -> np.ndarray:
+    """Matrix from degrees east and north to pixels right and down."""
+    a, scale = math.radians(-s.orientation), s.scale / 3600
+    return np.linalg.inv(scale * np.array([[s.parity * math.cos(a), -math.sin(a)],
+                                           [s.parity * math.sin(a), math.cos(a)]]))
+
+
+def _project(ra, dec, s: Solution):
+    """Degrees east and north of the frame's middle, on a flat plane. NaN behind it."""
+    ra, dec, ra0, dec0 = (np.radians(v) for v in (ra, dec, s.ra, s.dec))
+    cosine = np.sin(dec0) * np.sin(dec) + np.cos(dec0) * np.cos(dec) * np.cos(ra - ra0)
+    cosine = np.where(cosine > 0.1, cosine, np.nan)
+    east = np.cos(dec) * np.sin(ra - ra0) / cosine
+    north = (np.cos(dec0) * np.sin(dec) - np.sin(dec0) * np.cos(dec) * np.cos(ra - ra0)) / cosine
+    return np.degrees(east), np.degrees(north)
+
+
+def _importance(row: Dict, major: float, mag: float):
+    """Sort key: Messier objects, then named and large ones, with faint galaxies and stars last."""
+    name, kind = row['name'], row['kind']
+    if name.startswith('M '):
+        group = 0
+    elif kind == 'star':
+        group = 3 if mag < 4.5 else 5
+    elif row['common']:
+        group = 1
+    elif kind == 'galaxy' and (major < 1.5 or not mag < 14):
+        group = 6
+    elif kind == 'dark nebula':
+        group = 4
+    else:
+        group = 2
+    return group, -major, mag
+
+
+def _outline(x, y, a, b, angle, matrix):
+    """Points around an object, in pixels. The angle runs from north to east."""
+    t, pa = np.linspace(0, 2 * np.pi, 72, endpoint=False), math.radians(angle)
+    along, across = a * np.cos(t), b * np.sin(t)
+    east = along * math.sin(pa) + across * math.cos(pa)
+    north = along * math.cos(pa) - across * math.sin(pa)
+    dx, dy = matrix @ np.array([east, north])
+    return x + dx, y + dy
+
+
+@lru_cache(maxsize=1024)
+def objects_in(s: Solution) -> List[Dict]:
+    """Objects at least partly inside the frame, most important first."""
+    rows, c = _catalog()
+    matrix = _to_pixels(s)
+    east, north = _project(c['ra'], c['dec'], s)
+    x, y = matrix @ np.array([east, north]) + np.array([[s.width / 2], [s.height / 2]])
+    size = np.nan_to_num(c['major']) * 60 / s.scale / 2
+    near = np.flatnonzero((x > -size) & (x < s.width + size) & (y > -size) & (y < s.height + size))
+
+    found = []
+    for i in near:
+        row = rows[i]
+        major, mag = float(np.nan_to_num(c['major'][i])), float(np.nan_to_num(c['mag'][i], nan=99))
+        inside = 0 <= x[i] <= s.width and 0 <= y[i] <= s.height
+        # The two ends of the long axis place the ellipse on the frame
+        a, b, turn = major / 120, float(np.nan_to_num(c['minor'][i])) / 120, float(np.nan_to_num(c['angle'][i]))
+        if not inside:
+            px, py = _outline(x[i], y[i], a, b, turn, matrix)
+            on_frame = ((px >= 0) & (px <= s.width) & (py >= 0) & (py <= s.height)).any()
+            if not on_frame and not _covers(x[i], y[i], a, b, turn, matrix, s):
+                continue
+        dx, dy = matrix @ np.array([math.sin(math.radians(turn)), math.cos(math.radians(turn))])
+        found.append((_importance(row, major, mag), {
+            'name': row['name'], 'also': row['also'], 'common': row['common'], 'kind': row['kind'],
+            'size': [major, round(b * 120, 1)] if major else None,
+            'mag': None if mag == 99 else mag,
+            'x': round(float(x[i]) / s.width, 5), 'y': round(float(y[i]) / s.height, 5),
+            # Half the length and width in pixels, and the long axis's angle on the picture
+            'rx': round(a * 3600 / s.scale, 1), 'ry': round(b * 3600 / s.scale, 1),
+            'turn': round(math.degrees(math.atan2(dy, dx)), 1),
+            'partly': not inside,
+        }))
+    return [o for _, o in sorted(found, key=lambda f: f[0])]
+
+
+def _covers(x, y, a, b, turn, matrix, s: Solution) -> bool:
+    """Whether the object is so large that the whole frame is inside it."""
+    if not a or not b:
+        return False
+    east, north = np.linalg.inv(matrix) @ np.array([s.width / 2 - x, s.height / 2 - y])
+    pa = math.radians(turn)
+    along, across = east * math.sin(pa) + north * math.cos(pa), east * math.cos(pa) - north * math.sin(pa)
+    return (along / a) ** 2 + (across / b) ** 2 <= 1
+
+
+def directions(s: Solution) -> Dict[str, List[float]]:
+    """Which way north and east point on the picture, as steps right and down."""
+    result = {}
+    for name, vector in (('north', (0, 1)), ('east', (1, 0))):
+        step = _to_pixels(s) @ np.array(vector)
+        result[name] = [round(float(v), 4) for v in step / np.linalg.norm(step)]
+    return result

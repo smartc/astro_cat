@@ -1,0 +1,118 @@
+/**
+ * A light frame with the catalog objects in it, and the list beside it.
+ */
+
+const SKY_LABELS = 12;  // most labels on one picture
+const SKY_LISTED = 8;   // objects listed before "Show all"
+
+const arcminutes = (size) => size >= 60 ? `${Math.round(size / 6) / 10}°` : `${Math.round(size * 10) / 10}′`;
+
+const SkyPicture = {
+    components: { 'dash-picture': DashPicture },
+    props: ['src', 'alt', 'sky'],
+
+    data: () => ({ labels: true, all: false, picked: null, width: 0 }),
+
+    computed: {
+        listed() { return this.all ? this.sky.objects : this.sky.objects.slice(0, SKY_LISTED); },
+
+        // Objects with an outline on the picture. The label goes where it fits, or is left out
+        drawn() {
+            const { width: w, height: h, objects } = this.sky;
+            const scale = (this.width || 640) / w;
+            const taken = [{ x: w - 90 / scale, y: h - 90 / scale, w: 90 / scale, h: 90 / scale }];  // the compass
+            const fits = (box) => box.x >= 0 && box.y >= 0 && box.x + box.w <= w && box.y + box.h <= h
+                && !taken.some(t => box.x < t.x + t.w && t.x < box.x + box.w && box.y < t.y + t.h && t.y < box.y + box.h);
+            const result = [];
+            for (const o of objects) {
+                const isPicked = o.name === this.picked;
+                if (result.length >= SKY_LABELS && !isPicked) continue;
+                // Small objects still need a circle that can be seen
+                const rx = Math.max(o.rx, 9 / scale), ry = Math.max(o.ry, 9 / scale);
+                const cx = o.x * w, cy = o.y * h, turn = o.turn * Math.PI / 180;
+                const up = Math.hypot(rx * Math.sin(turn), ry * Math.cos(turn)), side = Math.hypot(rx * Math.cos(turn), ry * Math.sin(turn));
+                const tw = (o.name.length * 7.5 + 14) / scale, th = 22 / scale, gap = 3 / scale;
+                const spots = [[cx - tw / 2, cy + up + gap], [cx - tw / 2, cy - up - gap - th], [cx + side + gap, cy - th / 2],
+                               [cx - side - gap - tw, cy - th / 2], [cx - tw / 2, cy - th / 2]].map(([x, y]) => ({ x, y, w: tw, h: th }));
+                const spot = spots.find(fits);
+                if (!spot && !isPicked) continue;
+                if (spot) taken.push(spot);
+                result.push({
+                    ...o, isPicked, cx, cy, rx, ry,
+                    label: spot && { left: `${spot.x / w * 100}%`, top: `${spot.y / h * 100}%` },
+                    color: isPicked ? '#ffffff' : o.kind === 'star' ? '#fde68a' : o.kind === 'dark nebula' ? '#c4b5fd' : '#7dd3fc',
+                });
+            }
+            // The picked one is drawn last, on top
+            return result.sort((a, b) => a.isPicked - b.isPicked);
+        },
+
+        compass() {
+            return [['N', this.sky.north], ['E', this.sky.east]].map(([letter, [x, y]]) => ({
+                letter, x2: 50 + x * 27, y2: 50 + y * 27, tx: 50 + x * 38, ty: 50 + y * 38,
+            }));
+        },
+    },
+
+    template: `
+        <div class="flex flex-wrap gap-6">
+            <div style="flex: 999 1 460px; min-width: 0">
+                <div ref="picture" class="relative overflow-hidden rounded-lg" :style="{ aspectRatio: sky.width + ' / ' + sky.height, background: '#0b1020' }">
+                    <dash-picture style="aspect-ratio: auto; height: 100%" :src="src" :alt="alt"></dash-picture>
+                    <template v-if="labels">
+                        <svg :viewBox="'0 0 ' + sky.width + ' ' + sky.height" aria-hidden="true" class="absolute inset-0 w-full h-full">
+                            <ellipse v-for="o in drawn" :key="o.name" :cx="o.cx" :cy="o.cy" :rx="o.rx" :ry="o.ry"
+                                     :transform="'rotate(' + o.turn + ' ' + o.cx + ' ' + o.cy + ')'" fill="none" :stroke="o.color"
+                                     :stroke-width="o.isPicked ? 3 : 1.5" vector-effect="non-scaling-stroke"></ellipse>
+                        </svg>
+                        <template v-for="o in drawn" :key="o.name">
+                            <span v-if="o.label" class="sky-label" aria-hidden="true" :style="{ ...o.label, color: o.color }">{{ o.name }}</span>
+                        </template>
+                    </template>
+                    <svg viewBox="0 0 100 100" role="img" aria-label="Directions of north and east" class="sky-compass">
+                        <circle cx="50" cy="50" r="49" fill="#0b1020" fill-opacity="0.78"></circle>
+                        <template v-for="d in compass" :key="d.letter">
+                            <line x1="50" y1="50" :x2="d.x2" :y2="d.y2" stroke="#ffffff" stroke-width="3"></line>
+                            <text :x="d.tx" :y="d.ty" fill="#ffffff" font-size="17" font-weight="700" text-anchor="middle" dominant-baseline="central">{{ d.letter }}</text>
+                        </template>
+                    </svg>
+                </div>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3 text-sm text-gray-600">
+                    <button v-if="sky.objects.length" type="button" class="dash-button small" :aria-pressed="labels" @click="labels = !labels">{{ labels ? 'Hide labels' : 'Show labels' }}</button>
+                    <span>{{ arcminutes(sky.field[0]) }} × {{ arcminutes(sky.field[1]) }}</span>
+                    <span>{{ sky.scale }}″/px</span>
+                    <span>Rotation {{ sky.rotation }}°</span>
+                </div>
+            </div>
+            <div style="flex: 1 1 210px; min-width: 0">
+                <h5 class="text-sm font-semibold mb-1">In this frame</h5>
+                <p v-if="!sky.objects.length" class="text-sm text-gray-600">No catalog objects.</p>
+                <ul>
+                    <li v-for="o in listed" :key="o.name">
+                        <button type="button" class="w-full text-left text-sm px-2 py-1 rounded hover:bg-blue-50" :class="{ 'bg-blue-100': picked === o.name }"
+                                :aria-pressed="picked === o.name" @click="pick(o)">
+                            <strong>{{ o.name }}</strong>{{ o.common || o.also ? ' ' + (o.common || o.also) : '' }}
+                            <span class="block text-xs text-gray-600">{{ o.kind }}<template v-if="o.size"> · {{ arcminutes(o.size[0]) }}<template v-if="o.size[1] !== o.size[0]"> × {{ arcminutes(o.size[1]) }}</template></template><template v-if="o.mag !== null"> · mag {{ o.mag }}</template><template v-if="o.partly"> · partly in the frame</template></span>
+                        </button>
+                    </li>
+                </ul>
+                <button v-if="sky.objects.length > ${SKY_LISTED}" type="button" class="dash-button small mt-2" :aria-expanded="all" @click="all = !all">{{ all ? 'Show fewer' : 'Show all ' + sky.objects.length }}</button>
+            </div>
+        </div>
+    `,
+
+    methods: {
+        arcminutes,
+        pick(object) {
+            this.picked = this.picked === object.name ? null : object.name;
+            if (this.picked) this.labels = true;
+        },
+    },
+
+    mounted() {
+        this.observer = new ResizeObserver(([entry]) => { this.width = entry.contentRect.width; });
+        this.observer.observe(this.$refs.picture);
+    },
+
+    beforeUnmount() { this.observer.disconnect(); },
+};

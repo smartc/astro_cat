@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 CACHE_DIR = Path("thumbnail_cache")
 SIZE = (480, 360)
+LARGE = (1600, 1200)  # at most; these show the whole frame
 # Change this when the pictures would come out differently, so old ones aren't used
 VERSION = 1
 
@@ -99,10 +100,14 @@ def best_light(lights) -> Optional[object]:
 # Making the picture
 # ----------------------------------------------------------------------------
 
-def make_thumbnail(source: Path) -> Path:
-    """Path of the small picture for an image or FITS file, making it if needed."""
+def make_thumbnail(source: Path, large: bool = False) -> Path:
+    """Path of the small picture for an image or FITS file, making it if needed.
+
+    A large one isn't cut to shape, so positions on it are those on the frame.
+    """
     stat = source.stat()
-    key = f'{VERSION}|{source}|{stat.st_mtime_ns}|{stat.st_size}'
+    key = f'{VERSION}|{source}|{stat.st_mtime_ns}|{stat.st_size}' + ('|large' if large else '')
+    size = LARGE if large else SIZE
     target = CACHE_DIR / f'{hashlib.sha256(key.encode()).hexdigest()[:32]}.jpg'
     if target.exists():
         return target
@@ -112,16 +117,20 @@ def make_thumbnail(source: Path) -> Path:
         suffix = source.suffix.lower()
         if suffix in PICTURE_TYPES:
             with Image.open(source) as opened:
-                opened.draft('RGB', (SIZE[0] * 3, SIZE[1] * 3))
+                opened.draft('RGB', (size[0] * 3, size[1] * 3))
                 picture = opened.convert('RGB')
         elif suffix == '.xisf':
-            picture = _read_xisf(source)
+            picture = _read_xisf(source, size)
         else:
-            picture = _read_fits(source)
+            picture = _read_fits(source, size)
+        if large:
+            picture.thumbnail(LARGE, Image.LANCZOS)
+        else:
+            picture = _crop(picture)
         CACHE_DIR.mkdir(exist_ok=True)
         part = target.with_suffix(f'.{os.getpid()}-{threading.get_ident()}.part')
         # Copied into a new image, so no metadata from the original is kept
-        Image.fromarray(np.asarray(_crop(picture))).save(part, 'JPEG', quality=82)
+        Image.fromarray(np.asarray(picture)).save(part, 'JPEG', quality=82)
         part.replace(target)
     return target
 
@@ -139,7 +148,7 @@ def _crop(picture: Image.Image) -> Image.Image:
     return picture.convert('RGB').resize(SIZE, Image.LANCZOS, box=box)
 
 
-def _read_xisf(path: Path) -> Image.Image:
+def _read_xisf(path: Path, size=SIZE) -> Image.Image:
     """The preview PixInsight stores in the file, or else the image itself."""
     with open(path, 'rb') as f:
         if f.read(8) != b'XISF0100':
@@ -154,9 +163,9 @@ def _read_xisf(path: Path) -> Image.Image:
         preview = elements.get('Thumbnail')
         if preview is not None and preview.get('sampleFormat') == 'UInt8':
             width, height, channels = (int(n) for n in preview.get('geometry').split(':'))
-            _, start, size = preview.get('location').split(':')
+            _, start, length = preview.get('location').split(':')
             f.seek(int(start))
-            data = _decompress(f.read(int(size)), preview.get('compression'))
+            data = _decompress(f.read(int(length)), preview.get('compression'))
             data = np.frombuffer(data, 'u1').reshape(channels, height, width)
             return Image.fromarray(np.stack([data[c % channels] for c in range(3)], -1))
 
@@ -166,7 +175,7 @@ def _read_xisf(path: Path) -> Image.Image:
         raise ValueError(f'No preview in {path}')
     width, height, channels = (int(n) for n in image.get('geometry').split(':'))
     data = np.memmap(path, sample, 'r', int(image.get('location').split(':')[1]), (channels, height, width))
-    step = max(1, min(width // SIZE[0], height // SIZE[1]))
+    step = max(1, min(width // size[0], height // size[1]))
     data = np.array(data[:, ::step, ::step], 'f4')
     if sample[1] == 'u':
         data /= np.iinfo(sample).max
@@ -190,7 +199,7 @@ def _decompress(data: bytes, compression: Optional[str]) -> bytes:
     raise ValueError(f'Unknown compression: {compression}')
 
 
-def _read_fits(path: Path) -> Image.Image:
+def _read_fits(path: Path, size=SIZE) -> Image.Image:
     with fits.open(path, memmap=False) as hdus:
         hdu = next(h for h in hdus if h.data is not None)
         data = hdu.data
@@ -204,7 +213,7 @@ def _read_fits(path: Path) -> Image.Image:
         colors = [np.mean([c for c, p in zip(cells, pattern) if p == color], 0) for color in 'RGB']
     else:
         colors = [np.mean(cells, 0)]
-    step = max(1, min(colors[0].shape[1] // SIZE[0], colors[0].shape[0] // SIZE[1]))
+    step = max(1, min(colors[0].shape[1] // size[0], colors[0].shape[0] // size[1]))
     small = []
     for color in colors:
         h, w = (n // step for n in color.shape)

@@ -1,0 +1,305 @@
+"""
+Finds out exactly where light frames point, with an astrometry.net server.
+
+Optional. One frame of each target in each imaging session is sent to the
+server as a small copy without its header, and the answer is kept in
+sky_solutions. A background thread does this one frame at a time. The
+original files are only ever read.
+
+The server can be nova.astrometry.net or anything else with the same API.
+"""
+
+import io
+import json
+import logging
+import os
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional
+
+import numpy as np
+import requests
+from astropy.io import fits
+
+from models import FitsFile, SkySolution
+from sky_catalog import Solution
+from thumbnails import best_light
+
+logger = logging.getLogger(__name__)
+
+# Apart from config.json, because the web page shows all of that and this may hold a key
+SETTINGS_FILE = Path('solver.json')
+
+SMALL_WIDTH = 1100  # the copy is at least this wide, if the original is
+MAX_TRIES = 3  # different frames to try before giving up on a target in a session
+SOLVE_TIMEOUT = 15 * 60
+PAUSE = 2  # seconds between frames
+RETRY_AFTER = 10 * 60  # when the server can't be reached
+CHECK_EVERY = 5 * 60  # for new frames
+
+
+class ServerProblem(Exception):
+    """The server can't be used now. It says nothing about the frame."""
+
+
+# ----------------------------------------------------------------------------
+# Settings
+# ----------------------------------------------------------------------------
+
+def load_settings() -> Dict:
+    settings = {'enabled': False, 'url': '', 'api_key': ''}
+    try:
+        settings.update(json.loads(SETTINGS_FILE.read_text(encoding='utf-8')))
+    except FileNotFoundError:
+        pass
+    except ValueError as e:
+        logger.error(f"{SETTINGS_FILE} can't be read: {e}")
+    return settings
+
+
+def save_settings(settings: Dict) -> None:
+    part = SETTINGS_FILE.with_suffix('.part')
+    part.unlink(missing_ok=True)
+    with os.fdopen(os.open(part, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w', encoding='utf-8') as f:
+        json.dump(settings, f, indent=2)
+    part.replace(SETTINGS_FILE)
+
+
+# ----------------------------------------------------------------------------
+# The server
+# ----------------------------------------------------------------------------
+
+class AstrometryServer:
+    """The parts of the astrometry.net API that are needed to solve a frame."""
+
+    def __init__(self, url: str, api_key: str):
+        # Some programs want the address with /api, so accept both
+        self.api = url.rstrip('/').removesuffix('/api') + '/api'
+        self.api_key = api_key
+        self.session = None
+
+    def _call(self, path: str, data: Optional[Dict] = None, file: Optional[bytes] = None) -> Dict:
+        try:
+            if data is None:
+                response = requests.get(f'{self.api}/{path}', timeout=30)
+            else:
+                response = requests.post(
+                    f'{self.api}/{path}', timeout=120, data={'request-json': json.dumps(data)},
+                    files={'file': ('frame.fits', file, 'application/octet-stream')} if file else None)
+            response.raise_for_status()
+            answer = response.json()
+        except (requests.RequestException, ValueError) as e:
+            raise ServerProblem(f"The astrometry server didn't answer properly ({type(e).__name__})") from e
+        if not isinstance(answer, dict):
+            raise ServerProblem("The astrometry server gave an unexpected answer")
+        return answer
+
+    def login(self) -> None:
+        # A server that needs no key may still refuse an empty one
+        answer = self._call('login', {'apikey': self.api_key or 'none'})
+        if answer.get('status') != 'success' or not answer.get('session'):
+            raise ServerProblem('The astrometry server refused the API key')
+        self.session = answer['session']
+
+    def solve(self, image: bytes, hints: Dict) -> Optional[Dict]:
+        """The server's calibration for an image, or None if it can't be solved."""
+        self.login()
+        answer = self._call('upload', {
+            'session': self.session, 'publicly_visible': 'n', 'allow_modifications': 'n',
+            'allow_commercial_use': 'n', **hints,
+        }, image)
+        if answer.get('status') != 'success':
+            raise ServerProblem('The astrometry server refused the upload')
+
+        job, give_up = None, time.monotonic() + SOLVE_TIMEOUT
+        while time.monotonic() < give_up:
+            time.sleep(2)
+            if job is None:
+                jobs = [j for j in self._call(f"submissions/{answer['subid']}").get('jobs') or [] if j]
+                job = jobs[0] if jobs else None
+                continue
+            status = self._call(f'jobs/{job}').get('status')
+            if status == 'failure':
+                return None
+            if status == 'success':
+                return self._call(f'jobs/{job}/calibration')
+        raise ServerProblem('The astrometry server took too long')
+
+
+# ----------------------------------------------------------------------------
+# One frame
+# ----------------------------------------------------------------------------
+
+def small_copy(path: Path):
+    """A reduced copy to send, with hints about where it points.
+
+    Returns:
+        (FITS file as bytes, hints, how many times smaller it is, original width, original height)
+    """
+    with fits.open(path, memmap=False) as hdus:
+        hdu = next(h for h in hdus if h.data is not None)
+        data, header = hdu.data, hdu.header
+    if data.ndim != 2:
+        raise ValueError('Not a single image')
+    height, width = data.shape
+    # An even number, so that the four pixels of a color camera's pattern are averaged
+    factor = max(2, width // SMALL_WIDTH // 2 * 2)
+    h, w = height // factor, width // factor
+    small = data[:h * factor, :w * factor].reshape(h, factor, w, factor).mean((1, 3), dtype='f8').astype('f4')
+
+    # A header of its own: the original one can hold the observer and the site
+    new = fits.Header()
+    hints = {}
+    try:
+        # Pixel sizes in headers already include binning
+        size, focal = float(header['XPIXSZ']), float(header['FOCALLEN'])
+        scale = size / focal * 206.265 * factor
+        if scale > 0:
+            new['XPIXSZ'], new['FOCALLEN'] = size * factor, focal
+            hints.update(scale_units='arcsecperpix', scale_type='ul',
+                         scale_lower=round(scale * 0.85, 4), scale_upper=round(scale * 1.15, 4))
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        pass
+    out = io.BytesIO()
+    fits.PrimaryHDU(small, new).writeto(out)
+    return out.getvalue(), hints, factor, width, height
+
+
+def solve_file(server: AstrometryServer, path: Path, ra=None, dec=None) -> Optional[Solution]:
+    """Where a frame points, or None if the server can't tell."""
+    image, hints, factor, width, height = small_copy(path)
+    try:
+        hints.update(center_ra=float(ra), center_dec=float(dec), radius=10)
+    except (TypeError, ValueError):
+        pass
+    found = server.solve(image, hints)
+    if not found:
+        return None
+    try:
+        return Solution(float(found['ra']), float(found['dec']), float(found['pixscale']) / factor,
+                        float(found['orientation']), float(found.get('parity', 1)), width, height)
+    except (KeyError, TypeError, ValueError) as e:
+        raise ServerProblem('The astrometry server gave an unexpected answer') from e
+
+
+# ----------------------------------------------------------------------------
+# What is solved and what isn't
+# ----------------------------------------------------------------------------
+
+def as_solution(row: SkySolution) -> Solution:
+    return Solution(row.ra, row.dec, row.scale, row.orientation, row.parity, row.width, row.height)
+
+
+def solutions(db, conditions) -> Dict:
+    """{(imaging session, target): (SkySolution, FitsFile)} for the light frames that match."""
+    rows = db.query(SkySolution, FitsFile).join(FitsFile, FitsFile.id == SkySolution.fits_file_id).filter(
+        SkySolution.solved == True, *conditions)  # noqa: E712
+    return {(f.imaging_session_id, f.object): (s, f) for s, f in rows}
+
+
+def waiting(db, conditions, quarantine: str) -> List[Dict]:
+    """Targets in imaging sessions that still need a solution, newest first, with the frame to try."""
+    results = {}
+    for solved, session_id, target in db.query(
+        SkySolution.solved, FitsFile.imaging_session_id, FitsFile.object
+    ).join(FitsFile, FitsFile.id == SkySolution.fits_file_id):
+        done, tries = results.get((session_id, target), (False, 0))
+        results[session_id, target] = done or solved, tries + 1
+    tried = {i for i, in db.query(SkySolution.fits_file_id)}
+
+    groups = {}
+    for f in db.query(
+        FitsFile.id, FitsFile.folder, FitsFile.file, FitsFile.imaging_session_id, FitsFile.object, FitsFile.filter,
+        FitsFile.exposure, FitsFile.obs_timestamp, FitsFile.obs_date, FitsFile.ra, FitsFile.dec,
+    ).filter(*conditions, FitsFile.imaging_session_id.isnot(None)):
+        done, tries = results.get((f.imaging_session_id, f.object), (False, 0))
+        # Files in quarantine are about to be moved
+        if done or tries >= MAX_TRIES or f.id in tried or Path(quarantine) in Path(f.folder or '').parents \
+                or Path(f.folder or '') == Path(quarantine):
+            continue
+        groups.setdefault((f.imaging_session_id, f.object), []).append(f)
+    frames = [best_light(files) for files in groups.values()]
+    return sorted(frames, key=lambda f: str(f.obs_date or ''), reverse=True)
+
+
+# ----------------------------------------------------------------------------
+# Background work
+# ----------------------------------------------------------------------------
+
+class SkySolver:
+    """Solves waiting frames one at a time while the web interface runs."""
+
+    def __init__(self, db_manager, quarantine: str, conditions, upload_in_progress):
+        self.db_manager = db_manager
+        self.quarantine = quarantine
+        self.conditions = conditions  # which files are usable light frames
+        self.upload_in_progress = upload_in_progress
+        self.state, self.problem = 'off', None
+        self._wake, self._stop = threading.Event(), threading.Event()
+        self._thread = None
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, name='sky-solver', daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+
+    def settings_changed(self) -> None:
+        self.problem = None
+        self._wake.set()
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                delay = self._step()
+            except ServerProblem as e:
+                logger.warning(f"Solving is waiting: {e}")
+                self.state, self.problem, delay = 'problem', str(e), RETRY_AFTER
+            except Exception as e:
+                logger.error(f"Solving stopped for now: {e}", exc_info=True)
+                self.state, self.problem, delay = 'problem', 'Something went wrong. The log has the details.', RETRY_AFTER
+            self._wake.wait(delay)
+            self._wake.clear()
+
+    def _step(self) -> float:
+        """Solve one frame. Returns how long to wait before the next."""
+        settings = load_settings()
+        if not settings['enabled'] or not settings['url']:
+            self.state, self.problem = 'off', None
+            return CHECK_EVERY
+        if self.upload_in_progress():
+            self.state = 'waiting for an upload'
+            return 60
+        with self.db_manager.get_session() as db:
+            frames = waiting(db, self.conditions, self.quarantine)
+        if not frames:
+            self.state, self.problem = 'idle', None
+            return CHECK_EVERY
+
+        self.state = 'solving'
+        frame = frames[0]
+        self.solve_frame(AstrometryServer(settings['url'], settings['api_key']), frame)
+        self.problem = None
+        return PAUSE
+
+    def solve_frame(self, server: AstrometryServer, frame) -> bool:
+        path, found, message = Path(frame.folder or '', frame.file), None, None
+        try:
+            found = solve_file(server, path, frame.ra, frame.dec)
+            if not found:
+                message = 'The server could not solve it'
+        except (OSError, ValueError, StopIteration, TypeError) as e:
+            message = f"The file can't be read ({type(e).__name__})"
+        if message:
+            logger.warning(f"No solution for {path}: {message}")
+        with self.db_manager.get_session() as db:
+            # The file may have been deleted while we waited
+            if db.get(FitsFile, frame.id):
+                db.merge(SkySolution(fits_file_id=frame.id, solved=bool(found), message=message,
+                                     tried_at=datetime.now(), **(found._asdict() if found else {})))
+                db.commit()
+        return bool(found)
