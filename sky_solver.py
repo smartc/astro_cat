@@ -133,8 +133,29 @@ class AstrometryServer:
 # One frame
 # ----------------------------------------------------------------------------
 
-def small_copy(path: Path, pixel_size=None, focal_length=None):
-    """A reduced copy to send, with hints about its scale.
+def without_hot_pixels(data):
+    """Pixels that are far brighter than all their neighbors, lowered to the brightest of those.
+
+    Some cameras have thousands, and a solver takes them for stars.
+    """
+    data = data.astype('f4')
+    around = np.pad(data, 1, mode='edge')
+    height, width = data.shape
+    brightest = np.full(data.shape, -np.inf, 'f4')
+    for y in range(3):
+        for x in range(3):
+            if (y, x) != (1, 1):
+                np.maximum(brightest, around[y:y + height, x:x + width], out=brightest)
+    sample = data[::8, ::8]
+    noise = 1.48 * np.median(np.abs(sample - np.median(sample)))
+    return np.where(data - brightest > 5 * noise, brightest, data)
+
+
+def small_copy(path: Path, ra=None, dec=None, pixel_size=None, focal_length=None, any_scale=False):
+    """A reduced copy to send, with hints about its position and scale.
+
+    The hints are also in its header, because some servers only read them there.
+    With any_scale the focal length may be wrong by up to twice.
 
     The pixel size in micrometers and focal length in millimeters are for files whose header lacks them.
 
@@ -150,6 +171,7 @@ def small_copy(path: Path, pixel_size=None, focal_length=None):
     # An even number, so that the four pixels of a color camera's pattern are averaged
     factor = max(2, width // SMALL_WIDTH // 2 * 2)
     h, w = height // factor, width // factor
+    data = without_hot_pixels(data)
     small = data[:h * factor, :w * factor].reshape(h, factor, w, factor).mean((1, 3), dtype='f8').astype('f4')
 
     # A header of its own: the original one can hold the observer and the site
@@ -160,10 +182,17 @@ def small_copy(path: Path, pixel_size=None, focal_length=None):
         size, focal = float(header.get('XPIXSZ') or pixel_size), float(header.get('FOCALLEN') or focal_length)
         scale = size / focal * 206.265 * factor
         if scale > 0:
-            new['XPIXSZ'], new['FOCALLEN'] = size * factor, focal
+            if not any_scale:
+                new['XPIXSZ'], new['FOCALLEN'] = size * factor, focal
+            margin = 2 if any_scale else 1.15
             hints.update(scale_units='arcsecperpix', scale_type='ul',
-                         scale_lower=round(scale * 0.85, 4), scale_upper=round(scale * 1.15, 4))
+                         scale_lower=round(scale / margin, 4), scale_upper=round(scale * margin, 4))
     except (TypeError, ValueError, ZeroDivisionError):
+        pass
+    try:
+        new['RA'], new['DEC'] = float(ra), float(dec)
+        hints.update(center_ra=float(ra), center_dec=float(dec), radius=10)
+    except (TypeError, ValueError):
         pass
     out = io.BytesIO()
     fits.PrimaryHDU(small, new).writeto(out)
@@ -171,13 +200,9 @@ def small_copy(path: Path, pixel_size=None, focal_length=None):
 
 
 def solve_file(server: AstrometryServer, path: Path, ra=None, dec=None,
-               pixel_size=None, focal_length=None) -> Optional[Solution]:
+               pixel_size=None, focal_length=None, any_scale=False) -> Optional[Solution]:
     """Where a frame points, or None if the server can't tell."""
-    image, hints, factor, width, height = small_copy(path, pixel_size, focal_length)
-    try:
-        hints.update(center_ra=float(ra), center_dec=float(dec), radius=10)
-    except (TypeError, ValueError):
-        pass
+    image, hints, factor, width, height = small_copy(path, ra, dec, pixel_size, focal_length, any_scale)
     found = server.solve(image, hints)
     if not found:
         return None
@@ -291,10 +316,18 @@ class SkySolver:
         self.problem = None
         return PAUSE
 
+    def tried_before(self, frame) -> bool:
+        """True if another frame of this target and session failed. The focal length may be wrong then."""
+        with self.db_manager.get_session() as db:
+            return db.query(SkySolution).join(FitsFile, FitsFile.id == SkySolution.fits_file_id).filter(
+                FitsFile.imaging_session_id == frame.imaging_session_id, FitsFile.object == frame.object,
+            ).first() is not None
+
     def solve_frame(self, server: AstrometryServer, frame) -> bool:
         path, found, message = Path(frame.folder or '', frame.file), None, None
         try:
-            found = solve_file(server, path, frame.ra, frame.dec, frame.pixel_size, frame.focal_length)
+            found = solve_file(server, path, frame.ra, frame.dec, frame.pixel_size, frame.focal_length,
+                               any_scale=self.tried_before(frame))
             if not found:
                 message = 'The server could not solve it'
         except (OSError, ValueError, StopIteration, TypeError) as e:
