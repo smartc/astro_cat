@@ -597,7 +597,7 @@ class ProcessingSessionManager:
 
             for light_key, files in sorted(flat_grouping.split_sets(combo_lights).items(),
                                            key=lambda item: (item[0][0], item[0][1], item[0][2] or 0)):
-                ranked = flat_grouping.rank_sets(light_key, flat_sets, prefer=in_session)
+                ranked = flat_grouping.rank_sets(light_key, files, flat_sets, prefer=in_session)
                 chosen = flat_grouping.find_set(picked.get(files[0].id), [key for key, _ in ranked])
                 best = ranked[0][0] if ranked and ranked[0][1] <= max_days else None
                 options = [(key, days) for i, (key, days) in enumerate(ranked) if i < max_options or key == chosen]

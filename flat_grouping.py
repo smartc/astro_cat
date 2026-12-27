@@ -19,6 +19,7 @@ PREFIX = "FLATSET_"
 UNMATCHED = f"{PREFIX}none"  # lights with no usable flats in the session
 
 ANGLE_TOLERANCE = 5  # degrees; a rotator rarely returns to exactly the same angle
+RECENT_DAYS = 30  # how old flats at the right angle can be and still beat closer ones at the wrong angle
 
 # (date, imaging session, camera angle or None)
 SetKey = Tuple[str, str, Optional[float]]
@@ -111,13 +112,24 @@ def find_set(text: Optional[str], sets) -> Optional[SetKey]:
     return same[0] if same else None
 
 
-def rank_sets(light_key: SetKey, sets, prefer=()) -> List[Tuple[SetKey, int]]:
+def _same_setup(files, others) -> bool:
+    """Whether two sets have the same gain and binning, as far as those are recorded."""
+    for field in ('gain', 'binning_x', 'binning_y'):
+        a, b = ({getattr(f, field) for f in group} - {None} for group in (files, others))
+        if a and b and not a & b:
+            return False
+    return True
+
+
+def rank_sets(light_key: SetKey, light_files, sets: Dict[SetKey, List], prefer=()) -> List[Tuple[SetKey, int]]:
     """
     The flat sets that could calibrate an imaging session's lights, best first,
     each with its age in days.
 
     The imaging session's own sets come first, then the closest. Between sets of
-    the same age, one with the same camera angle wins, then one in `prefer`. All
+    the same age, one with the same camera angle wins, then one in `prefer`. If
+    the best one was still taken at another angle, the closest set at the right
+    angle replaces it, if that is recent and has the same gain and binning. All
     sets must be for the lights' camera, telescope and filter. Find Calibration
     uses this too, so that the flats it suggests are the ones the lights are
     then grouped with.
@@ -137,7 +149,16 @@ def rank_sets(light_key: SetKey, sets, prefer=()) -> List[Tuple[SetKey, int]]:
         else:
             angle_rank = 2 if angle_mismatch(light_key[2], key[2]) else 0
         ranked.append((not own, days, angle_rank, key not in prefer, _sortable(key), key))
-    return [(r[-1], r[1]) for r in sorted(ranked)]
+    ranked = [(r[-1], r[1]) for r in sorted(ranked)]
+
+    angle = light_key[2]
+    if ranked and angle_mismatch(angle, ranked[0][0][2]):
+        for i, (key, days) in enumerate(ranked):
+            if (key[2] is not None and not angle_mismatch(angle, key[2]) and days <= RECENT_DAYS
+                    and _same_setup(light_files, sets[key])):
+                ranked.insert(0, ranked.pop(i))
+                break
+    return ranked
 
 
 def _sortable(key: SetKey) -> Tuple:
@@ -173,9 +194,9 @@ def plan_groups(rows: List[Tuple]) -> Tuple[Dict[int, str], List[dict]]:
         for i, key in enumerate(sorted(sets, key=_sortable)):
             folder_of[key] = PREFIX + date.replace('-', '') + ('' if i == 0 else f"x{i + 1}")
 
-    sets_for = defaultdict(set)
+    sets_for = defaultdict(lambda: defaultdict(list))
     for _, f in flats:
-        sets_for[combo_of(f)].add(key_of[f.id])
+        sets_for[combo_of(f)][key_of[f.id]].append(f)
 
     assignment = {}
     summary = defaultdict(lambda: {'flats': 0, 'nights': defaultdict(lambda: [0, 0])})
@@ -186,16 +207,14 @@ def plan_groups(rows: List[Tuple]) -> Tuple[Dict[int, str], List[dict]]:
     lights_by_combo = defaultdict(list)
     for _, f in lights:
         lights_by_combo[combo_of(f)].append(f)
-    light_key_of = {f.id: key for combo_lights in lights_by_combo.values()
-                    for key, files in split_sets(combo_lights).items() for f in files}
+    options_for = {}  # light id -> ranked sets
+    for combo, combo_lights in lights_by_combo.items():
+        for light_key, files in split_sets(combo_lights).items():
+            options = rank_sets(light_key, files, sets_for.get(combo, {}))
+            options_for.update((f.id, options) for f in files)
 
-    ranked = {}
     for p, f in lights:
-        light_key = light_key_of[f.id]
-        lookup = (combo_of(f), light_key)
-        if lookup not in ranked:
-            ranked[lookup] = rank_sets(light_key, sets_for.get(combo_of(f), ()))
-        options = ranked[lookup]
+        options = options_for[f.id]
         picked = find_set(p.flat_set, [key for key, _ in options])
         key, days = next(((k, d) for k, d in options if picked in (None, k)), (None, None))
         assignment[p.id] = folder_of[key] if key else UNMATCHED

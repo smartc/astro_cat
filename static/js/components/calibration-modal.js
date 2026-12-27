@@ -53,7 +53,7 @@ const CalibrationModalComponent = {
                     <template v-else>
                         <p class="text-sm text-gray-600 mb-4">
                             {{ needed ? 'The best sets are ticked.' : 'This session already has the best sets.' }}
-                            Each imaging session gets its own flats when it has them, otherwise the closest within 90 days.
+                            Each imaging session gets its own flats when it has them, otherwise the closest within 90 days. Recent flats at the same camera angle come before any at a different angle.
                         </p>
 
                         <section v-for="type in types" :key="type.key" class="mb-5">
