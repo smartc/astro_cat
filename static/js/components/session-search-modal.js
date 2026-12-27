@@ -11,12 +11,12 @@ const SessionSearchModal = {
     components: { 'facet-select': FacetSelect },
 
     template: `
-        <div v-if="show" class="session-search-modal fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 200;" @click.self="close">
+        <div v-if="show" data-dialog class="session-search-modal fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 200;" @click.self="close">
             <div class="bg-white rounded-lg shadow-xl w-full max-w-6xl flex flex-col" style="max-height: 92vh;">
                 <!-- Header -->
                 <div class="flex justify-between items-center px-6 py-4 border-b">
                     <h2 class="text-xl font-bold">🔎 Search Imaging Sessions</h2>
-                    <button @click="close" class="text-gray-500 hover:text-gray-800 text-2xl leading-none">&times;</button>
+                    <button data-dialog-close aria-label="Close" @click="close" class="text-gray-500 hover:text-gray-800 text-2xl leading-none">&times;</button>
                 </div>
 
                 <!-- Criteria -->

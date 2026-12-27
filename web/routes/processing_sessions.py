@@ -4,6 +4,7 @@ Processing session routes.
 
 import json
 import logging
+import os
 import re
 import sys
 from datetime import datetime
@@ -444,19 +445,64 @@ async def set_processing_session_adopted(
     return {"id": session_id, "adopted": ps.adopted}
 
 
-@router.delete("/{session_id}")
-async def delete_processing_session(
+@router.get("/{session_id}/delete-preview")
+def preview_delete(
     session_id: str,
-    remove_files: bool = Query(True, description="Remove staged files"),
+    db: Session = Depends(get_db_session),
+    processing_manager = Depends(get_processing_manager)
+):
+    """What deleting the session's folder and notes would remove."""
+    ps = db.get(ProcessingSession, session_id)
+    if not ps:
+        raise HTTPException(status_code=404, detail="Processing session not found")
+
+    # Links to the original FITS files are counted apart from files that would be lost
+    links = 0
+    files = {kind: {"count": 0, "size": 0} for kind in ('final', 'intermediate', 'other')}
+    folder = Path(ps.folder_path) if ps.folder_path else None
+    exists = bool(folder and folder.is_dir())
+    if exists:
+        for parent, folders, names in os.walk(folder):
+            links += sum(os.path.islink(os.path.join(parent, name)) for name in folders)
+            top = Path(parent).relative_to(folder).parts[:1]
+            kind = files[top[0] if top and top[0] in files else 'other']
+            for name in names:
+                path = os.path.join(parent, name)
+                if os.path.islink(path):
+                    links += 1
+                    continue
+                kind["count"] += 1
+                try:
+                    kind["size"] += os.path.getsize(path)
+                except OSError:
+                    pass
+
+    return {
+        "id": ps.id,
+        "name": ps.name,
+        "folder": str(folder) if exists else None,
+        "files": files,
+        "links": links,
+        "has_notes": processing_manager.notes_path(session_id).exists(),
+    }
+
+
+@router.delete("/{session_id}")
+def delete_processing_session(
+    session_id: str,
+    remove_files: bool = Query(False, description="Also delete the session's folder, including final images"),
+    remove_notes: bool = Query(False, description="Also delete the session's notes"),
     processing_manager = Depends(get_processing_manager)
 ):
     """Delete a processing session."""
     try:
-        success = processing_manager.delete_processing_session(session_id, remove_files)
+        success = processing_manager.delete_processing_session(session_id, remove_files, remove_notes)
         if not success:
             raise HTTPException(status_code=404, detail="Processing session not found")
         
         return {"message": f"Processing session {session_id} deleted successfully"}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error deleting processing session {session_id}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -536,6 +582,8 @@ async def get_calibration_matches(
                     "frame_type": match.frame_type,
                     "file_count": match.file_count,
                     "exposure_times": match.exposure_times,
+                    "gains": sorted({f.gain for f in match.files if f.gain is not None}),
+                    "suggested": match.suggested,
                     "file_ids": [f.id for f in match.files]
                 }
                 

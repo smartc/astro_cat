@@ -4,6 +4,7 @@ import os
 import json
 import hashlib
 import logging
+import shutil
 from pathlib import Path
 from datetime import datetime, timedelta
 from typing import List, Dict, Optional, Tuple, Set
@@ -63,6 +64,7 @@ class CalibrationMatch:
     files: List[FitsFile]
     matched_light_dates: Optional[List[str]] = None
     days_from_lights: Optional[int] = None
+    suggested: bool = True  # False for the other sets that would also fit
 
 
 class ProcessingSessionManager:
@@ -396,7 +398,12 @@ class ProcessingSessionManager:
         return flat_grouping.GROUPED_TREE if grouped else flat_grouping.UNGROUPED_TREE
 
     def find_matching_calibration(self, session_id: str) -> Dict[str, List]:
-        """Find matching calibration files for combinations not already covered in the session."""
+        """
+        Find the calibration sets that fit the session's lights and aren't in it yet.
+
+        The best set for each exposure, camera, or filter and night that has none
+        is marked as suggested. The other sets that fit are returned as well.
+        """
         session = self.db_service.db_manager.get_session()
         
         try:
@@ -409,10 +416,13 @@ class ProcessingSessionManager:
             covered_darks = set()  # (camera, exposure) tuples
             session_flats = []     # flats already in the session (covered per night)
             covered_bias = set()   # camera names
+            calibration_ids = {'DARK': set(), 'BIAS': set()}  # files already in the session
             
             light_files = []
             
             for f in existing_files:
+                if f.frame_type in calibration_ids:
+                    calibration_ids[f.frame_type].add(f.id)
                 if f.frame_type == 'LIGHT':
                     light_files.append(f)
                 elif f.frame_type == 'DARK':
@@ -441,12 +451,9 @@ class ProcessingSessionManager:
             flat_nights = defaultdict(set)  # (camera, telescope, filter) -> light dates
             needed_bias = set()
             
-            light_sessions = set()
             light_dates = set()
 
             for f in light_files:
-                if f.imaging_session_id:
-                    light_sessions.add(f.imaging_session_id)
                 if f.obs_date:
                     light_dates.add(f.obs_date)
                     
@@ -461,20 +468,14 @@ class ProcessingSessionManager:
                         if f.obs_date:
                             flat_nights[(f.camera, f.telescope, f.filter)].add(f.obs_date)
             
-            # Calculate GAPS - what's needed but not covered
-            gap_darks = needed_darks - covered_darks
-            gap_bias = needed_bias - covered_bias
-            
             logger.info(f"Calibration analysis for session {session_id}:")
             logger.info(f"  Already covered - Darks: {covered_darks}, Bias: {covered_bias}; flat files in session: {len(session_flats)}")
             logger.info(f"  Needed - Darks: {needed_darks}, Flats: {set(flat_nights)}, Bias: {needed_bias}")
-            logger.info(f"  Gaps to fill - Darks: {gap_darks}, Bias: {gap_bias} (flats are checked per night)")
             
-            # Only search for calibration that fills the gaps
             matches = {
-                'darks': self._find_matching_darks(session, light_sessions, gap_darks, light_dates),
+                'darks': self._find_matching_darks(session, needed_darks, light_dates, calibration_ids['DARK']),
                 'flats': self._find_matching_flats(session, flat_nights, session_flats),
-                'bias': self._find_matching_bias(session, light_sessions, gap_bias, light_dates),
+                'bias': self._find_matching_bias(session, needed_bias, light_dates, calibration_ids['BIAS']),
                 'already_has': {
                     'darks': len(covered_darks) > 0,
                     'flats': len(session_flats) > 0,
@@ -488,136 +489,68 @@ class ProcessingSessionManager:
             session.close()
 
 
-    def _find_closest_calibration_for_dates(self, calibration_files: List[FitsFile], 
-                                           target_dates: List[str],
-                                           max_days: Optional[int] = None) -> Optional[Tuple[List[FitsFile], int]]:
+    def _sets_by_session(self, files: List[FitsFile], light_dates: Set[str], session_ids: Set[int],
+                         **details) -> List[CalibrationMatch]:
         """
-        Find the calibration files closest in time to the target dates.
-        
-        Args:
-            calibration_files: List of potential calibration files
-            target_dates: List of target observation dates (YYYY-MM-DD)
-            max_days: Maximum allowed days difference (None = no limit)
-            
-        Returns:
-            Tuple of (matching files, days_difference) or None if no match within range
-        """
-        if not calibration_files or not target_dates:
-            return None
-        
-        # Calculate the median date of the target light frames
-        target_datetimes = []
-        for date_str in target_dates:
-            try:
-                target_datetimes.append(datetime.strptime(date_str, '%Y-%m-%d'))
-            except:
-                continue
-        
-        if not target_datetimes:
-            return None
-        
-        target_datetimes.sort()
-        median_target = target_datetimes[len(target_datetimes) // 2]
-        
-        # Group calibration files by session and find closest
-        by_session = defaultdict(list)
-        for f in calibration_files:
-            if f.obs_date:
-                sid = f.imaging_session_id or 'UNKNOWN'
-                by_session[sid].append(f)
-        
-        closest_match = None
-        closest_days = None
-        
-        for sid, session_files in by_session.items():
-            # Get median date of this calibration session
-            cal_dates = []
-            for f in session_files:
-                if f.obs_date:
-                    try:
-                        cal_dates.append(datetime.strptime(f.obs_date, '%Y-%m-%d'))
-                    except:
-                        continue
-            
-            if not cal_dates:
-                continue
-            
-            cal_dates.sort()
-            median_cal = cal_dates[len(cal_dates) // 2]
-            
-            days_diff = abs((median_cal - median_target).days)
-            
-            # Check if within max_days limit (if specified)
-            if max_days is not None and days_diff > max_days:
-                continue
-            
-            # Track closest match
-            if closest_days is None or days_diff < closest_days:
-                closest_days = days_diff
-                closest_match = session_files
-        
-        if closest_match is None:
-            return None
-        
-        return (closest_match, closest_days)
-    
+        The darks or bias to choose from, one set per imaging session, closest first.
 
-    def _find_matching_darks(self, session, light_sessions: set, gap_combinations: set,
-                            light_dates: set) -> List[CalibrationMatch]:
+        The closest set is suggested, unless the processing session already has
+        some of these files. Age is measured from the middle light night to the
+        middle of the set, with no limit. Files already in the session are left out.
         """
-        Find dark frames only for camera+exposure combinations that aren't already covered.
-        Returns only ONE set of darks per (camera, exposure) - the closest to ALL light frames.
-        No time limit - will find the closest match regardless of age.
-        """
+        def middle_date(dates):
+            parsed = []
+            for date_str in dates:
+                try:
+                    parsed.append(datetime.strptime(date_str, '%Y-%m-%d'))
+                except (TypeError, ValueError):
+                    continue
+            return sorted(parsed)[len(parsed) // 2] if parsed else None
+
+        lights_date = middle_date(light_dates)
+        if lights_date is None:
+            return []
+
+        by_session = defaultdict(list)
+        for f in files:
+            by_session[f.imaging_session_id or 'UNKNOWN'].append(f)
+
+        sets = []
+        for sid, set_files in by_session.items():
+            set_date = middle_date(f.obs_date for f in set_files)
+            new_files = [f for f in set_files if f.id not in session_ids]
+            if set_date is None or not new_files:
+                continue
+            sets.append(CalibrationMatch(
+                capture_session_id=sid,
+                capture_date=set_date.strftime('%Y-%m-%d'),
+                file_count=len(new_files),
+                files=new_files,
+                matched_light_dates=sorted(light_dates),
+                days_from_lights=abs((set_date - lights_date).days),
+                suggested=False,
+                **details
+            ))
+        sets.sort(key=lambda m: (m.days_from_lights, m.capture_session_id))
+        if sets and not any(f.id in session_ids for f in files):
+            sets[0].suggested = True
+        return sets
+
+    def _find_matching_darks(self, session, needed_combinations: Set[Tuple[str, float]],
+                             light_dates: Set[str], session_ids: Set[int]) -> List[CalibrationMatch]:
+        """Find the dark sets for each camera and exposure the lights use."""
         matches = []
-        
-        # Convert set to list for matching (use ALL dates, not clusters)
-        all_light_dates = list(light_dates) if light_dates else []
-        
-        for camera, exposure in gap_combinations:
-            # Query for ALL matching darks
-            query = session.query(FitsFile).filter(
+        for camera, exposure in sorted(needed_combinations):
+            darks = session.query(FitsFile).filter(
                 FitsFile.frame_type == 'DARK',
                 FitsFile.camera == camera,
                 FitsFile.exposure == exposure,
-                FitsFile.migration_ready == True
-            )
-            
-            all_darks = query.all()
-            
-            if not all_darks:
-                continue
-            
-            # Find the single closest match to ALL light dates
-            result = self._find_closest_calibration_for_dates(
-                all_darks, 
-                all_light_dates,
-                max_days=None  # No time limit for darks
-            )
-            
-            if result:
-                matched_files, days_diff = result
-                
-                # Get the session ID and date from the matched files
-                sid = matched_files[0].imaging_session_id or 'UNKNOWN'
-                obs_date = matched_files[0].obs_date if matched_files[0].obs_date else 'Unknown'
-                
-                matches.append(CalibrationMatch(
-                    capture_session_id=sid,
-                    camera=camera,
-                    telescope=None,
-                    filters=[],
-                    capture_date=obs_date,
-                    frame_type='DARK',
-                    file_count=len(matched_files),
-                    exposure_times=[exposure],
-                    files=matched_files,
-                    matched_light_dates=all_light_dates,
-                    days_from_lights=days_diff
-                ))
-        
+                (FitsFile.migration_ready == True) | FitsFile.id.in_(session_ids)
+            ).all()
+            matches += self._sets_by_session(
+                darks, light_dates, session_ids, frame_type='DARK', camera=camera,
+                telescope=None, filters=[], exposure_times=[exposure])
         return matches
-
 
     def _find_matching_flats(self, session, flat_nights: Dict[Tuple[str, str, str], Set[str]],
                             session_flats: List[FitsFile],
@@ -629,6 +562,9 @@ class ProcessingSessionManager:
         within max_days. Only files not already in the processing session are
         returned, and a set serving several nights is returned once, with
         days_from_lights giving the furthest of those nights.
+
+        The other sets within max_days of a night are returned too, not
+        suggested, with days_from_lights giving the closest night.
 
         Args:
             flat_nights: (camera, telescope, filter) -> dates with light frames
@@ -700,61 +636,44 @@ class ProcessingSessionManager:
                     days_from_lights=max(days for _, days in used_by)
                 ))
 
+            night_dates = [d for d in map(parse, nights) if d is not None]
+            others = []
+            for key, files in flat_sets.items():
+                new_files = [f for f in files if f.id not in session_ids]
+                if key in nights_by_set or not new_files or not night_dates or set_dates[key] is None:
+                    continue
+                days = min(abs((set_dates[key] - night).days) for night in night_dates)
+                if days <= max_days:
+                    others.append(CalibrationMatch(
+                        capture_session_id=key[1],
+                        camera=camera,
+                        telescope=telescope,
+                        filters=[filter_name],
+                        capture_date=key[0],
+                        frame_type='FLAT',
+                        file_count=len(new_files),
+                        exposure_times=[],
+                        files=new_files,
+                        days_from_lights=days,
+                        suggested=False
+                    ))
+            matches += sorted(others, key=lambda m: (m.days_from_lights, m.capture_date))
+
         return matches
 
-    def _find_matching_bias(self, session, light_sessions: set, gap_cameras: set,
-                           light_dates: set) -> List[CalibrationMatch]:
-        """
-        Find bias frames only for cameras that aren't already covered.
-        Returns only ONE set of bias per camera - the closest to ALL light frames.
-        No time limit - will find the closest match regardless of age.
-        """
+    def _find_matching_bias(self, session, needed_cameras: Set[str],
+                            light_dates: Set[str], session_ids: Set[int]) -> List[CalibrationMatch]:
+        """Find the bias sets for each camera the lights use."""
         matches = []
-        
-        # Convert set to list for matching (use ALL dates, not clusters)
-        all_light_dates = list(light_dates) if light_dates else []
-        
-        for camera in gap_cameras:
-            # Query for ALL matching bias
-            query = session.query(FitsFile).filter(
+        for camera in sorted(needed_cameras):
+            bias = session.query(FitsFile).filter(
                 FitsFile.frame_type == 'BIAS',
                 FitsFile.camera == camera,
-                FitsFile.migration_ready == True
-            )
-            
-            all_bias = query.all()
-            
-            if not all_bias:
-                continue
-            
-            # Find the single closest match to ALL light dates
-            result = self._find_closest_calibration_for_dates(
-                all_bias, 
-                all_light_dates,
-                max_days=None  # No time limit for bias
-            )
-            
-            if result:
-                matched_files, days_diff = result
-                
-                # Get the session ID and date from the matched files
-                sid = matched_files[0].imaging_session_id or 'UNKNOWN'
-                obs_date = matched_files[0].obs_date if matched_files[0].obs_date else 'Unknown'
-                
-                matches.append(CalibrationMatch(
-                    capture_session_id=sid,
-                    camera=camera,
-                    telescope=None,
-                    filters=[],
-                    capture_date=obs_date,
-                    frame_type='BIAS',
-                    file_count=len(matched_files),
-                    exposure_times=[],
-                    files=matched_files,
-                    matched_light_dates=all_light_dates,
-                    days_from_lights=days_diff
-                ))
-        
+                (FitsFile.migration_ready == True) | FitsFile.id.in_(session_ids)
+            ).all()
+            matches += self._sets_by_session(
+                bias, light_dates, session_ids, frame_type='BIAS', camera=camera,
+                telescope=None, filters=[], exposure_times=[])
         return matches
 
     def add_calibration_to_session(self, session_id: str, 
@@ -1348,8 +1267,22 @@ _No processing steps completed yet_
         finally:
             session.close()
     
-    def delete_processing_session(self, session_id: str, remove_files: bool = True) -> bool:
-        """Delete a processing session and optionally remove staged files."""
+    def notes_path(self, session_id: str) -> Path:
+        """Where the session's Markdown notes are kept (they may not exist)."""
+        try:
+            year = int(session_id[:4])
+        except ValueError:
+            year = datetime.now().year
+        return Path(self.config.paths.notes_dir) / "Processing_Sessions" / str(year) / f"{session_id}.md"
+
+    def delete_processing_session(self, session_id: str, remove_files: bool = False,
+                                  remove_notes: bool = False) -> bool:
+        """
+        Delete a processing session's records.
+
+        remove_files also deletes its whole folder, including the final images.
+        Links to the original FITS files go with it, the originals don't.
+        """
         session = self.db_service.db_manager.get_session()
         
         try:
@@ -1360,38 +1293,25 @@ _No processing steps completed yet_
             if not ps:
                 return False
             
-            folder_path = Path(ps.folder_path)
-            
+            # The folder goes first: if that fails, the session is still there to try again
+            folder_path = Path(ps.folder_path) if ps.folder_path else None
+            if remove_files and folder_path and folder_path.exists():
+                processing_dir = Path(self.config.paths.processing_dir).resolve()
+                if processing_dir not in folder_path.resolve().parents:
+                    raise ValueError(f"{folder_path} is not inside the processing folder, so it was not deleted")
+                shutil.rmtree(folder_path)
+                logger.info(f"Removed processing session folder: {folder_path}")
+
             # Delete database records (cascade will handle ProcessingSessionFile)
             session.delete(ps)
             session.commit()
-            
-            # Remove folder and files if requested
-            if remove_files and folder_path.exists():
-                import shutil
-                shutil.rmtree(folder_path)
-                logger.info(f"Removed processing session folder: {folder_path}")
-            
-            # NEW: Always delete the session notes file
-            try:
-                # Extract year from session_id (format: YYYYMMDD_...)
+
+            if remove_notes:
                 try:
-                    year = int(session_id[:4])
-                except (ValueError, IndexError):
-                    year = datetime.now().year
-                
-                # Build path to notes file
-                notes_dir = Path(self.config.paths.notes_dir) / "Processing_Sessions" / str(year)
-                notes_file = notes_dir / f"{session_id}.md"
-                
-                # Delete notes file if it exists
-                if notes_file.exists():
-                    notes_file.unlink()
-                    logger.info(f"Removed processing session notes: {notes_file}")
-            except Exception as notes_error:
-                # Don't fail the whole deletion if notes deletion fails
-                logger.warning(f"Failed to delete notes file for {session_id}: {notes_error}")
-            
+                    self.notes_path(session_id).unlink(missing_ok=True)
+                except OSError as e:
+                    logger.warning(f"Failed to delete notes file for {session_id}: {e}")
+
             logger.info(f"Deleted processing session {session_id}")
             return True
             

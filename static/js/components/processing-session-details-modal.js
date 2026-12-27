@@ -6,7 +6,7 @@
 
 const ProcessingSessionDetailsModal = {
     template: `
-        <div v-if="showSessionDetailsModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 250;">
+        <div v-if="showSessionDetailsModal" data-dialog class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 250;">
             <div class="bg-white rounded-lg w-full max-w-6xl max-h-[90vh] overflow-hidden flex flex-col">
                 <!-- Modal Header with Starfield -->
                 <div class="relative text-white p-4" style="min-height: 80px;">
@@ -14,7 +14,7 @@ const ProcessingSessionDetailsModal = {
                     <div class="relative z-10">
                         <div class="flex justify-between items-center">
                             <h2 class="text-xl font-bold">Processing Session Details</h2>
-                            <button @click="closeSessionDetailsModal" class="text-white hover:text-gray-200">
+                            <button data-dialog-close aria-label="Close" @click="closeSessionDetailsModal" class="text-white hover:text-gray-200">
                                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                                 </svg>
@@ -52,9 +52,9 @@ const ProcessingSessionDetailsModal = {
                     <div v-else-if="currentSessionDetails">
                         <!-- Session-Level Summary -->
                         <div class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-6 border border-blue-200 mb-6">
-                            <div class="flex justify-between items-start mb-4">
+                            <div class="flex flex-wrap justify-between items-start gap-3 mb-4">
                                 <h3 class="text-xl font-bold text-blue-900">Session Summary</h3>
-                                <div class="flex items-start space-x-4">
+                                <div class="flex flex-wrap items-start gap-4">
                                     <!-- Action Buttons -->
                                     <div class="flex flex-col space-y-2">
                                         <button @click="openMarkdownEditor" class="btn btn-green text-sm">
@@ -97,67 +97,29 @@ const ProcessingSessionDetailsModal = {
                                             <span class="text-gray-600">Checking...</span>
                                         </div>
                                         <template v-else-if="backupStatus">
-                                            <!-- Intermediate Files Badge -->
-                                            <div v-if="backupStatus.intermediate.total_files > 0">
-                                                <div v-if="backupStatus.intermediate.is_complete" 
-                                                     class="px-3 py-1 bg-green-100 text-green-800 rounded-lg flex items-center space-x-2 text-xs" 
-                                                     :title="'Intermediate: ' + backupStatus.intermediate.backed_up_files + ' of ' + backupStatus.intermediate.total_files + ' files backed up'">
-                                                    <svg class="w-4 h-4 text-green-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
-                                                    </svg>
-                                                    <span class="font-medium">Intermediate Backed Up</span>
-                                                </div>
-                                                <div v-else-if="backupStatus.intermediate.backed_up_files > 0" 
-                                                     class="px-3 py-1 bg-orange-100 text-orange-800 rounded-lg flex items-center space-x-2 text-xs" 
-                                                     :title="'Intermediate: ' + backupStatus.intermediate.backed_up_files + ' of ' + backupStatus.intermediate.total_files + ' files backed up (' + backupStatus.intermediate.backup_percentage.toFixed(0) + '%)'">
-                                                    <svg class="w-4 h-4 text-orange-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                                                    </svg>
-                                                    <span class="font-medium">Intermediate Partial ({{ backupStatus.intermediate.backup_percentage.toFixed(0) }}%)</span>
-                                                </div>
-                                                <button v-else 
-                                                        @click="backupIntermediate" 
-                                                        :disabled="backingUpIntermediate"
-                                                        class="px-3 py-1 bg-yellow-50 hover:bg-yellow-100 text-yellow-800 rounded-lg flex items-center space-x-2 transition-colors text-xs"
-                                                        title="Back up intermediate files to S3">
-                                                    <svg class="w-4 h-4 text-yellow-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
-                                                    </svg>
-                                                    <span v-if="backingUpIntermediate" class="font-medium">Backing up...</span>
-                                                    <span v-else class="font-medium">Backup Intermediate</span>
-                                                </button>
-                                            </div>
-                                            
-                                            <!-- Final Files Badge -->
-                                            <div v-if="backupStatus.final.total_files > 0">
-                                                <div v-if="backupStatus.final.is_complete" 
-                                                     class="px-3 py-1 bg-green-100 text-green-800 rounded-lg flex items-center space-x-2 text-xs" 
-                                                     :title="'Final: ' + backupStatus.final.backed_up_files + ' of ' + backupStatus.final.total_files + ' files backed up'">
-                                                    <svg class="w-4 h-4 text-green-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
-                                                    </svg>
-                                                    <span class="font-medium">Final Backed Up</span>
-                                                </div>
-                                                <div v-else-if="backupStatus.final.backed_up_files > 0" 
-                                                     class="px-3 py-1 bg-orange-100 text-orange-800 rounded-lg flex items-center space-x-2 text-xs" 
-                                                     :title="'Final: ' + backupStatus.final.backed_up_files + ' of ' + backupStatus.final.total_files + ' files backed up (' + backupStatus.final.backup_percentage.toFixed(0) + '%)'">
-                                                    <svg class="w-4 h-4 text-orange-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                                                    </svg>
-                                                    <span class="font-medium">Final Partial ({{ backupStatus.final.backup_percentage.toFixed(0) }}%)</span>
-                                                </div>
-                                                <button v-else 
-                                                        @click="backupFinal" 
-                                                        :disabled="backingUpFinal"
-                                                        class="px-3 py-1 bg-yellow-50 hover:bg-yellow-100 text-yellow-800 rounded-lg flex items-center space-x-2 transition-colors text-xs"
-                                                        title="Back up final files to S3">
-                                                    <svg class="w-4 h-4 text-yellow-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
-                                                    </svg>
-                                                    <span v-if="backingUpFinal" class="font-medium">Backing up...</span>
-                                                    <span v-else class="font-medium">Backup Final</span>
-                                                </button>
-                                            </div>
+                                            <template v-for="kind in ['intermediate', 'final']" :key="kind">
+                                                <template v-if="backupStatus[kind].total_files > 0">
+                                                    <div v-if="backupStatus[kind].is_complete"
+                                                         class="px-3 py-1 bg-green-100 text-green-800 rounded-lg flex items-center space-x-2 text-xs"
+                                                         :title="backedUp(kind)">
+                                                        <svg class="w-4 h-4 text-green-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                                                        </svg>
+                                                        <span class="font-medium">{{ kindLabel(kind) }} Backed Up</span>
+                                                    </div>
+                                                    <button v-else type="button" @click="backupFiles(kind)" :disabled="!!backingUp"
+                                                            class="px-3 py-1 rounded-lg flex items-center space-x-2 transition-colors text-xs text-left"
+                                                            :class="backupStatus[kind].backed_up_files ? 'bg-orange-100 hover:bg-orange-200 text-orange-800' : 'bg-yellow-50 hover:bg-yellow-100 text-yellow-800'"
+                                                            :title="backedUp(kind)">
+                                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                                                        </svg>
+                                                        <span v-if="backingUp === kind" class="font-medium">Backing up...</span>
+                                                        <span v-else-if="backupStatus[kind].backed_up_files" class="font-medium">Finish {{ kindLabel(kind) }} Backup ({{ backupStatus[kind].backup_percentage.toFixed(0) }}%)</span>
+                                                        <span v-else class="font-medium">Backup {{ kindLabel(kind) }}</span>
+                                                    </button>
+                                                </template>
+                                            </template>
                                         </template>
                                     </div>
                                 </div>
@@ -207,18 +169,18 @@ const ProcessingSessionDetailsModal = {
                                 </div>
                                 <div class="md:col-span-2 lg:col-span-3">
                                     <p class="text-xs text-gray-600 uppercase tracking-wide">AstroBin</p>
-                                    <!-- keydown.stop: the arrow keys and Escape also control this window -->
+                                    <!-- Without a link there is nothing to cancel, so Escape closes the window as usual -->
                                     <form v-if="astrobinInput !== null" class="flex flex-wrap gap-2 mt-1" @submit.prevent="saveAstrobinUrl"
-                                          @keydown.stop @keydown.esc="astrobinInput = null">
+                                          @keydown.esc="currentSessionDetails.astrobin_url && ($event.stopPropagation(), astrobinInput = null)">
                                         <input ref="astrobin" v-model="astrobinInput" type="text" inputmode="url" aria-label="AstroBin address" placeholder="https://www.astrobin.com/…"
                                                class="flex-1 border border-gray-300 rounded px-3 py-1" style="min-width: 200px">
-                                        <button type="submit" class="dash-button small primary">Save</button>
-                                        <button type="button" class="dash-button small" @click="astrobinInput = null">Cancel</button>
+                                        <button type="submit" class="dash-button small primary" :disabled="!astrobinInput.trim() && !currentSessionDetails.astrobin_url">Save</button>
+                                        <button v-if="currentSessionDetails.astrobin_url" type="button" class="dash-button small" @click="astrobinInput = null">Cancel</button>
                                     </form>
                                     <p v-else>
                                         <a v-if="/^https?:/.test(currentSessionDetails.astrobin_url)" :href="currentSessionDetails.astrobin_url" target="_blank" rel="noopener"
                                            class="text-blue-600 hover:underline break-all mr-3">{{ currentSessionDetails.astrobin_url }}</a>
-                                        <button type="button" class="text-sm text-gray-600 underline" @click="editAstrobinUrl">{{ currentSessionDetails.astrobin_url ? 'Edit' : 'Add a link' }}</button>
+                                        <button type="button" class="text-sm text-gray-600 underline" @click="editAstrobinUrl">Edit</button>
                                     </p>
                                 </div>
                             </div>
@@ -556,7 +518,11 @@ const ProcessingSessionDetailsModal = {
                             </div>
                         </div>
 
-
+                        <!-- At the very bottom, away from the everyday buttons -->
+                        <div class="mt-10 pt-4 border-t border-gray-200 flex flex-wrap items-center justify-between gap-3">
+                            <p class="text-sm text-gray-600">Delete this processing session. You choose whether its files and notes are kept.</p>
+                            <button type="button" class="dash-button small danger" @click="deleteSession">Delete Session…</button>
+                        </div>
                     </div>
                 </div>
 
@@ -565,13 +531,13 @@ const ProcessingSessionDetailsModal = {
                     <div class="flex justify-between items-center">
                         <!-- Navigation Buttons -->
                         <div class="flex space-x-2">
-                            <button @click="navigateToPrevSession" 
+                            <button data-dialog-prev @click="navigateToPrevSession" 
                                     :disabled="!hasPreviousSession"
                                     :class="hasPreviousSession ? 'btn btn-blue' : 'btn btn-gray cursor-not-allowed'"
                                     class="text-sm">
                                 ← Previous Session
                             </button>
-                            <button @click="navigateToNextSession" 
+                            <button data-dialog-next @click="navigateToNextSession" 
                                     :disabled="!hasNextSession"
                                     :class="hasNextSession ? 'btn btn-blue' : 'btn btn-gray cursor-not-allowed'"
                                     class="text-sm">
@@ -611,7 +577,7 @@ const ProcessingSessionDetailsModal = {
             loadingProcessedStats: false,
             finalImages: null,
             choosingImage: false,
-            astrobinInput: null,  // null when not editing
+            astrobinInput: null,  // null when showing a saved link
 
             // Collapsible card states
             processedFilesCollapsed: false,
@@ -620,8 +586,7 @@ const ProcessingSessionDetailsModal = {
             // S3 Backup status
             backupStatus: null,
             loadingBackupStatus: false,
-            backingUpIntermediate: false,
-            backingUpFinal: false,
+            backingUp: null,  // 'intermediate' or 'final' while uploading
             s3BackupEnabled: null,
             s3BackupError: false,
         };
@@ -681,7 +646,7 @@ const ProcessingSessionDetailsModal = {
                 
                 const response = await ApiService.processingSessions.getById(sessionId);
                 this.currentSessionDetails = response.data;
-                this.astrobinInput = null;
+                this.astrobinInput = this.currentSessionDetails.astrobin_url ? null : '';
                 this.loadFinalImages(sessionId);
                 
                 await this.loadWebDAVInfo(sessionId);
@@ -699,7 +664,7 @@ const ProcessingSessionDetailsModal = {
         },
 
         async editAstrobinUrl() {
-            this.astrobinInput = this.currentSessionDetails.astrobin_url || '';
+            this.astrobinInput = this.currentSessionDetails.astrobin_url;
             await this.$nextTick();
             this.$refs.astrobin.focus();
         },
@@ -708,7 +673,7 @@ const ProcessingSessionDetailsModal = {
             try {
                 const { data } = await ApiService.processingSessions.setAstrobinUrl(this.currentSessionDetails.id, this.astrobinInput);
                 this.currentSessionDetails.astrobin_url = data.astrobin_url;
-                this.astrobinInput = null;
+                this.astrobinInput = data.astrobin_url ? null : '';
                 this.$root.loadProcessingSessions();
             } catch (error) {
                 alert(`Failed to save the AstroBin link: ${error.response?.data?.detail || error.message}`);
@@ -932,9 +897,13 @@ const ProcessingSessionDetailsModal = {
             this.imagingSessionsLoading = false;
         },
         
+        deleteSession() {
+            this.$root.$refs.deleteSessionDialog.ask(this.currentSessionDetails.id);
+        },
+
         findCalibrationFromDetails() {
             const app = this.$root;
-            app.$refs.calibrationModal.findCalibrationFiles(this.currentSessionDetails.id);
+            app.findCalibrationFiles(this.currentSessionDetails.id, this.currentSessionDetails.name);
             this.closeSessionDetailsModal();
         },
 
@@ -1012,9 +981,7 @@ const ProcessingSessionDetailsModal = {
                     );
                     
                     if (deleteSession) {
-                        await this.$root.deleteProcessingSession(this.currentSessionDetails.id);
-                        this.closeSessionDetailsModal();
-                        return;
+                        this.deleteSession();
                     }
                 } else {
                     alert(message);
@@ -1136,105 +1103,51 @@ const ProcessingSessionDetailsModal = {
             }
         },
 
-        async backupIntermediate() {
-            if (!this.currentSessionDetails || this.backingUpIntermediate) return;
-            
-            if (!confirm(`Backup intermediate files for this session?\n\nThis will upload ${this.backupStatus.intermediate.total_files} files to S3.`)) {
-                return;
-            }
-            
-            this.backingUpIntermediate = true;
-            
-            try {
-                const response = await fetch(
-                    `/s3-backup/api/processing-session/${this.currentSessionDetails.id}/backup-intermediate`,
-                    {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json'
-                        }
-                    }
-                );
-                
-                if (!response.ok) {
-                    const error = await response.json();
-                    throw new Error(error.detail || 'Backup failed');
-                }
-                
-                const result = await response.json();
-                alert(`Backup complete!\n\nUploaded: ${result.stats.uploaded}\nSkipped: ${result.stats.skipped}\nFailed: ${result.stats.failed}`);
-                
-                // Refresh backup status
-                await this.checkBackupStatus();
-                
-            } catch (error) {
-                console.error('Error backing up intermediate files:', error);
-                alert(`Backup error: ${error.message}`);
-            } finally {
-                this.backingUpIntermediate = false;
-            }
+        kindLabel(kind) {
+            return kind === 'final' ? 'Final' : 'Intermediate';
         },
 
-        async backupFinal() {
-            if (!this.currentSessionDetails || this.backingUpFinal) return;
-            
-            if (!confirm(`Backup final files for this session?\n\nThis will upload ${this.backupStatus.final.total_files} files to S3.`)) {
-                return;
-            }
-            
-            this.backingUpFinal = true;
-            
+        backedUp(kind) {
+            const { backed_up_files: done, total_files: total } = this.backupStatus[kind];
+            return `${this.kindLabel(kind)}: ${done} of ${total} files backed up`;
+        },
+
+        // Files already in S3 and unchanged are skipped, so this also finishes a partial backup
+        async backupFiles(kind) {
+            if (!this.currentSessionDetails || this.backingUp) return;
+
+            const id = this.currentSessionDetails.id;
+            const { backed_up_files: done, total_files: total } = this.backupStatus[kind];
+            const question = done
+                ? `Finish backing up the ${kind} files for this session?\n\n${done} of ${total} files are already in S3. The other ${total - done} will be uploaded, and any that changed since.`
+                : `Back up the ${kind} files for this session?\n\nThis will upload ${total} files to S3.`;
+            if (!confirm(question)) return;
+
+            this.backingUp = kind;
             try {
-                const response = await fetch(
-                    `/s3-backup/api/processing-session/${this.currentSessionDetails.id}/backup-final`,
-                    {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json'
-                        }
-                    }
-                );
-                
+                const response = await fetch(`/s3-backup/api/processing-session/${id}/backup-${kind}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
                 if (!response.ok) {
                     const error = await response.json();
                     throw new Error(error.detail || 'Backup failed');
                 }
-                
-                const result = await response.json();
-                alert(`Backup complete!\n\nUploaded: ${result.stats.uploaded}\nSkipped: ${result.stats.skipped}\nFailed: ${result.stats.failed}`);
-                
-                // Refresh backup status
-                await this.checkBackupStatus();
-                
+                const { stats } = await response.json();
+                alert(`${stats.failed ? 'Some files failed to back up' : 'Backup complete'}.\n\nUploaded: ${stats.uploaded}\nSkipped: ${stats.skipped}\nFailed: ${stats.failed}`);
             } catch (error) {
-                console.error('Error backing up final files:', error);
+                console.error(`Error backing up ${kind} files:`, error);
                 alert(`Backup error: ${error.message}`);
             } finally {
-                this.backingUpFinal = false;
+                this.backingUp = null;
             }
-        }
+            await this.checkBackupStatus();
+        },
 
     },
 
     async mounted() {
-        this.handleKeypress = (e) => {
-            if (!this.showSessionDetailsModal) return;
-            if (e.key === 'ArrowLeft' && this.hasPreviousSession) {
-                this.navigateToPrevSession();
-            } else if (e.key === 'ArrowRight' && this.hasNextSession) {
-                this.navigateToNextSession();
-            } else if (e.key === 'Escape') {
-                this.closeSessionDetailsModal();
-            }
-        };
         await this.checkWebdavStatus();
-        window.addEventListener('keydown', this.handleKeypress);
-    },
-
-    beforeDestroy() {
-        if (this.handleKeypress) {
-            window.removeEventListener('keydown', this.handleKeypress);
-        }
     },
 };
 

@@ -63,12 +63,11 @@ const ProcessingSessionsTab = {
 
                             <div class="session-buttons">
                                 <button type="button" @click="openEditor(session.id, session.name, $event)" class="dash-button small">Edit Notes</button>
-                                <button type="button" @click.stop="$root.findCalibrationFiles(session.id)" class="dash-button small">Find Calibration</button>
+                                <button type="button" @click.stop="$root.findCalibrationFiles(session.id, session.name)" class="dash-button small">Find Calibration</button>
                                 <button type="button" @click="runCalibrationScoring(session.id, session.name, $event)" class="dash-button small">Cal. Scoring</button>
                                 <select class="dash-button small" aria-label="Update status" :value="session.status" @click.stop @change="updateStatus(session, $event.target.value)">
                                     <option v-for="[value, label] in statuses.slice(1)" :key="value" :value="value">{{ label }}</option>
                                 </select>
-                                <button type="button" @click.stop="$root.deleteProcessingSession(session.id)" class="dash-button small danger">Delete</button>
                             </div>
                         </div>
                     </div>

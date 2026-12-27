@@ -3,7 +3,7 @@
 
 window.ImagingSessionDetailModal = {
     template: `
-        <div v-if="showDetailModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 250;">
+        <div v-if="showDetailModal" data-dialog class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 250;">
             <div class="bg-white rounded-lg w-full max-w-6xl max-h-[90vh] overflow-hidden flex flex-col">
                 <!-- Modal Header with Starfield -->
                 <div class="relative text-white p-4" style="min-height: 100px;">
@@ -11,7 +11,7 @@ window.ImagingSessionDetailModal = {
                     <div class="relative z-10">
                         <div class="flex justify-between items-center">
                             <h2 class="text-xl font-bold">Imaging Session Details</h2>
-                            <button @click="closeSessionDetails" class="text-white hover:text-gray-200">
+                            <button data-dialog-close aria-label="Close" @click="closeSessionDetails" class="text-white hover:text-gray-200">
                                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                                 </svg>
@@ -378,13 +378,13 @@ window.ImagingSessionDetailModal = {
                     <div class="flex justify-between items-center">
                         <!-- Navigation Buttons -->
                         <div class="flex space-x-2">
-                            <button @click="navigateToPrevSession"
+                            <button data-dialog-prev @click="navigateToPrevSession"
                                     :disabled="!hasPreviousSession"
                                     :class="hasPreviousSession ? 'btn btn-blue' : 'btn btn-gray cursor-not-allowed'"
                                     class="text-sm">
                                 ← Previous Session
                             </button>
-                            <button @click="navigateToNextSession"
+                            <button data-dialog-next @click="navigateToNextSession"
                                     :disabled="!hasNextSession"
                                     :class="hasNextSession ? 'btn btn-blue' : 'btn btn-gray cursor-not-allowed'"
                                     class="text-sm">
@@ -973,25 +973,4 @@ window.ImagingSessionDetailModal = {
         }
     },
 
-    mounted() {
-        this.handleKeypress = (e) => {
-            if (!this.showDetailModal) return;
-            
-            if (e.key === 'ArrowLeft' && this.hasPreviousSession) {
-                this.navigateToPrevSession();
-            } else if (e.key === 'ArrowRight' && this.hasNextSession) {
-                this.navigateToNextSession();
-            } else if (e.key === 'Escape') {
-                this.closeSessionDetails();
-            }
-        };
-        
-        window.addEventListener('keydown', this.handleKeypress);
-    },
-
-    beforeDestroy() {
-        if (this.handleKeypress) {
-            window.removeEventListener('keydown', this.handleKeypress);
-        }
-    },
 };

@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Find Calibration** lets you choose individual sets. The closest set for each exposure, filter and night is ticked, and the other sets that fit are listed too.
+- A partial backup in the processing session window is now a button that finishes it.
+
+### Changed
+
+- **Deleting a processing session** has moved from the session cards to the bottom of the session window. It shows what would be lost and asks for the session's name. Its files and notes are now kept unless you tick them.
+- **Calibration Scoring** shows one row for each group of lights, with problems first. Open a row for the details.
+- `Escape` closes the dialog on top, in every dialog on the main page.
+- A processing session without an AstroBin link shows an empty field for it.
+
+### Fixed
+
+- The Find Calibration dialog opened underneath the page header.
+- Find Calibration couldn't add files to a session that wasn't on the current page of the list.
+- `python main.py processing-session delete` always failed.
+
 ## v1.11.0
 
 Changes since v1.10.0.

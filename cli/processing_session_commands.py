@@ -305,13 +305,13 @@ def register_commands(cli):
 
     @processing_session_group.command('delete')
     @click.argument('session_id')
-    @click.option('--keep-files', is_flag=True, help='Keep staged files (remove only database records)')
+    @click.option('--keep-files', is_flag=True, help='Keep the files and notes (remove only database records)')
     @click.option('--force', is_flag=True, help='Skip confirmation prompt')
     @click.pass_context
     def delete(ctx, session_id, keep_files, force):
         """Delete a processing session.
 
-        By default, removes both database records and staged files.
+        By default, removes the database records, the session's folder and its notes.
         Use --keep-files to only remove database records.
 
         Examples:
@@ -335,18 +335,20 @@ def register_commands(cli):
             processing_manager = ProcessingSessionManager(config, db_service)
 
             if not force:
-                action = "database records" if keep_files else "session and all files"
+                action = "database records" if keep_files else "session, all its files (including final images) and its notes"
                 if not confirm_action(f"Delete {action} for session {session_id}?"):
                     return
 
-            result = processing_manager.delete_processing_session(session_id, keep_files=keep_files)
+            found = processing_manager.delete_processing_session(
+                session_id, remove_files=not keep_files, remove_notes=not keep_files)
+            if not found:
+                raise click.ClickException(f"Processing session not found: {session_id}")
 
             if keep_files:
                 click.echo(f"✓ Removed database records for session {session_id}")
-                click.echo(f"  Files kept in: {result.get('folder_path', 'N/A')}")
+                click.echo("  Its files and notes were kept")
             else:
-                click.echo(f"✓ Deleted session {session_id}")
-                click.echo(f"  Removed {result.get('files_deleted', 0)} files")
+                click.echo(f"✓ Deleted session {session_id}, its files and its notes")
 
         except Exception as e:
             handle_error(e, verbose)

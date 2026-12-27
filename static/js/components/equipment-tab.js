@@ -189,11 +189,11 @@ const EquipmentTab = {
             </div>
 
             <!-- Edit Modal -->
-            <div v-if="showEditModal" class="modal-overlay" @click.self="closeEditModal">
+            <div v-if="showEditModal" data-dialog class="modal-overlay" @click.self="closeEditModal">
                 <div class="modal-content max-w-2xl">
                     <div class="modal-header">
                         <h3 class="modal-title">{{ editingItem ? 'Edit' : 'Add' }} {{ activeEquipmentType.slice(0, -1) }}</h3>
-                        <button @click="closeEditModal" class="modal-close">&times;</button>
+                        <button data-dialog-close aria-label="Close" @click="closeEditModal" class="modal-close">&times;</button>
                     </div>
                     
                     <div class="modal-body">

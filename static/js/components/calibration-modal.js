@@ -1,343 +1,224 @@
 /**
  * Calibration Modal Component
- * Handles calibration file discovery and selection workflow
+ * Finds the calibration sets that fit a processing session, and adds the ones you tick
  */
+
+const CALIBRATION_TYPES = { darks: 'Darks', flats: 'Flats', bias: 'Bias' };
 
 const CalibrationModalComponent = {
     template: `
-        <div v-if="showCalibrationModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-250 modal-backdrop">
-            <div class="bg-white rounded-lg p-6 max-w-4xl w-full mx-4 max-h-[90vh] overflow-y-auto modal-content">
-                <div class="flex justify-between items-center mb-4">
-                    <h3 class="text-lg font-bold">Calibration Files for {{ currentCalibrationSession?.name }}</h3>
-                    <button @click="closeCalibrationModal" class="text-gray-500 hover:text-gray-700">
-                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
-                        </svg>
-                    </button>
+        <div v-if="show" data-dialog class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 300;">
+            <div class="bg-white rounded-lg w-full max-w-4xl flex flex-col" style="max-height: 92vh;" role="dialog" aria-modal="true" aria-labelledby="calibration-title">
+                <div class="flex justify-between items-start gap-3 px-5 py-4 border-b">
+                    <div>
+                        <h3 id="calibration-title" class="text-lg font-bold">Find Calibration</h3>
+                        <p class="text-sm text-gray-600">{{ sessionName }}</p>
+                    </div>
+                    <button type="button" data-dialog-close aria-label="Close" @click="close" class="text-gray-500 hover:text-gray-800 text-2xl leading-none">&times;</button>
                 </div>
 
-                <!-- Already Has Calibration Info -->
-                <div v-if="hasExistingCalibration()" class="mb-4 p-3 bg-blue-50 border border-blue-200 rounded">
-                    <p class="text-sm text-blue-800">
-                        <strong>ℹ️ This session already has:</strong>
-                        <span v-if="calibrationMatches.already_has.darks"> Dark frames</span><span v-if="calibrationMatches.already_has.darks && (calibrationMatches.already_has.flats || calibrationMatches.already_has.bias)">,</span>
-                        <span v-if="calibrationMatches.already_has.flats"> Flat frames</span><span v-if="calibrationMatches.already_has.flats && calibrationMatches.already_has.bias">,</span>
-                        <span v-if="calibrationMatches.already_has.bias"> Bias frames</span>
+                <div class="flex-1 overflow-y-auto px-5 py-4">
+                    <div v-if="loading" class="text-center py-8">
+                        <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                        <p class="mt-2 text-gray-600">Finding calibration sets…</p>
+                    </div>
+
+                    <p v-else-if="!types.length" class="text-center text-gray-600 py-8">
+                        {{ existing ? 'No other calibration sets fit this session.' : 'No calibration sets fit this session.' }}
+                        Darks need the same camera and exposure, flats the same camera, telescope and filter within 90 days, and bias the same camera.
                     </p>
-                    <p class="text-xs text-blue-600 mt-1">Showing only new matches not already in session</p>
-                </div>
-                
-                <!-- Loading State -->
-                <div v-if="calibrationLoading" class="text-center py-8">
-                    <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-                    <p class="mt-2 text-gray-600">Finding calibration matches...</p>
-                </div>
-                
-                <!-- No Matches Found -->
-                <div v-else-if="!hasAnyCalibrationMatches()" class="text-center py-8">
-                    <div class="text-4xl mb-4">🔍</div>
-                    <p class="text-gray-600 text-lg">No matching calibration files found for this session.</p>
-                    <p class="text-sm text-gray-500 mt-2">Calibration files are matched based on camera, telescope, and capture date proximity.</p>
-                    <div class="mt-4">
-                        <button @click="closeCalibrationModal" class="btn btn-blue">
-                            Close
-                        </button>
-                    </div>
-                </div>
-                
-                <!-- Calibration Results -->
-                <div v-else class="space-y-6">
-                    <div class="bg-blue-50 p-4 rounded-lg">
-                        <h4 class="font-semibold text-blue-800 mb-2">📋 Review Calibration Matches</h4>
-                        <p class="text-sm text-blue-700">
-                            Select which calibration types to add to your processing session. Files are automatically matched based on camera, telescope, and capture date.
+
+                    <template v-else>
+                        <p class="text-sm text-gray-600 mb-4">
+                            {{ suggestedCount ? 'The closest set for each exposure, filter and night is ticked.' : 'This session has calibration for everything. You can still add other sets.' }}
+                            <template v-if="existing">Already in the session: {{ existing }}.</template>
                         </p>
-                    </div>
-                    
-                    <!-- Calibration Type Sections -->
-                    <div v-for="(matches, frameType) in getCalibrationFrameTypes()" :key="frameType" class="border rounded-lg p-4 calibration-match-card">
-                        <div class="flex items-center justify-between mb-3">
-                            <div class="flex items-center space-x-3">
-                                <input 
-                                    type="checkbox" 
-                                    :id="'select-' + frameType"
-                                    v-model="selectedCalibrationTypes[frameType]"
-                                    class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 calibration-checkbox"
-                                >
-                                <label :for="'select-' + frameType" class="text-lg font-semibold capitalize cursor-pointer">
-                                    {{ frameType }} Frames
+
+                        <section v-for="type in types" :key="type.key" class="mb-5">
+                            <div class="flex items-center justify-between gap-3 mb-2">
+                                <label class="flex items-center gap-2 text-base font-semibold" :class="{ 'cursor-pointer': type.suggested.length }">
+                                    <input v-if="type.suggested.length" type="checkbox" class="w-5 h-5" :checked="state(type.suggested) === 'all'"
+                                           :indeterminate="state(type.suggested) === 'some'" @change="tick(type.suggested, $event.target.checked)">
+                                    {{ type.label }}
                                 </label>
-                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800 frame-type-badge">
-                                    {{ getTotalFilesForFrameType(matches) }} files
-                                </span>
+                                <span class="text-sm text-gray-600">{{ countFiles(type.sets.filter(isTicked)) }} files ticked</span>
                             </div>
-                        </div>
-                        
-                        <!-- Match Details -->
-                        <div class="space-y-3">
-                            <div v-for="(match, index) in matches" :key="index" class="bg-gray-50 p-3 rounded border-l-4 border-blue-400">
-                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-                                    <div>
-                                        <strong>Session:</strong> {{ match.capture_session_id }}<br>
-                                        <strong>Camera:</strong> {{ match.camera }}<br>
-                                        <span v-if="match.telescope">
-                                            <strong>Telescope:</strong> {{ match.telescope }}<br>
-                                        </span>
-                                        <span v-if="match.filters && match.filters.length > 0">
-                                            <strong>Filter:</strong> {{ match.filters.join(', ') }}<br>
-                                        </span>
-                                        <span v-if="match.exposure_times && match.exposure_times.length > 0">
-                                            <strong>Exposure:</strong> {{ match.exposure_times.join(', ') }}s<br>
-                                        </span>
-                                    </div>
-                                    <div>
-                                        <strong>Calibration Date:</strong> {{ formatDate(match.capture_date) }}<br>
-                                        <span v-if="match.matched_light_dates">
-                                            <strong>Matches Lights:</strong> {{ formatDateRange(match.matched_light_dates) }}<br>
-                                        </span>
-                                        <strong>Files:</strong> {{ match.file_count }}<br>
-                                        <span v-if="match.days_from_lights !== null && match.days_from_lights !== undefined">
-                                            <span class="inline-flex items-center px-2 py-1 rounded text-xs font-medium"
-                                                  :class="getTemporalProximityBadge(match.days_from_lights, frameType).class">
-                                                {{ getTemporalProximityBadge(match.days_from_lights, frameType).text }}
+
+                            <div v-for="group in type.groups" :key="group.key" class="border border-gray-200 rounded-lg mb-2 overflow-hidden">
+                                <button type="button" class="w-full flex items-center justify-between gap-3 px-3 py-2 bg-gray-50 hover:bg-gray-100 text-left text-sm"
+                                        :aria-expanded="isOpen(group)" @click="open[group.key] = !isOpen(group)">
+                                    <span><strong>{{ group.title }}</strong> <span class="text-gray-600">{{ group.rig }}</span></span>
+                                    <span class="flex items-center gap-2 text-gray-600 whitespace-nowrap">
+                                        {{ group.sets.filter(isTicked).length }} of {{ group.sets.length }} {{ group.sets.length === 1 ? 'set' : 'sets' }}
+                                        <span aria-hidden="true">{{ isOpen(group) ? '▾' : '▸' }}</span>
+                                    </span>
+                                </button>
+                                <div v-if="isOpen(group)">
+                                    <label v-for="set in shownSets(group)" :key="set.key" class="flex items-start gap-3 px-3 py-2 border-t border-gray-100 cursor-pointer hover:bg-blue-50 text-sm">
+                                        <input type="checkbox" class="w-5 h-5 flex-shrink-0" :checked="isTicked(set)" @change="tick([set], $event.target.checked)">
+                                        <span class="flex-1" style="min-width: 0">
+                                            <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                                <strong>{{ dashDate(set.capture_date) }}</strong>
+                                                <span>{{ set.file_count }} files</span>
+                                                <span v-if="set.gains && set.gains.length">gain {{ set.gains.join(', ') }}</span>
+                                                <span class="dash-pill" :class="age(set, type.key).class">{{ age(set, type.key).text }}</span>
                                             </span>
+                                            <span v-if="type.key === 'flats' && set.matched_light_dates" class="block text-gray-600">For {{ nights(set.matched_light_dates) }}</span>
+                                            <span class="block text-xs text-gray-500 font-mono break-all">{{ set.capture_session_id }}</span>
                                         </span>
-                                    </div>
+                                    </label>
+                                    <button v-if="hiddenSets(group)" type="button" class="w-full px-3 py-2 border-t border-gray-100 text-left text-sm text-blue-700 hover:bg-gray-50"
+                                            @click="all[group.key] = true">Show {{ hiddenSets(group) }} other {{ hiddenSets(group) === 1 ? 'set' : 'sets' }}</button>
                                 </div>
                             </div>
-                        </div>
-                    </div>
+                        </section>
+                    </template>
+                </div>
 
-                    <!-- Multi-date warning -->
-                    <div v-if="hasMultipleDateClusters()" class="mt-4 p-3 bg-yellow-50 border-l-4 border-yellow-400 text-yellow-800 text-sm">
-                        <strong>Note:</strong> Your session contains light frames from multiple time periods. 
-                        Calibration has been matched to each period separately for best results.
-                    </div>
-                    
-                    <!-- Action Buttons -->
-                    <div class="flex justify-between items-center pt-4 border-t">
-                        <div class="text-sm text-gray-600">
-                            <span v-if="getSelectedCalibrationCount() > 0" class="text-green-600 font-medium">
-                                ✓ {{ getSelectedCalibrationCount() }} calibration files selected
-                            </span>
-                            <span v-else class="text-gray-500">
-                                No calibration files selected
-                            </span>
-                        </div>
-                        <div class="flex space-x-3">
-                            <button @click="closeCalibrationModal" class="btn btn-gray">
-                                Cancel
-                            </button>
-                            <button 
-                                @click="addSelectedCalibrationFiles" 
-                                :disabled="getSelectedCalibrationCount() === 0"
-                                class="btn btn-green"
-                            >
-                                Add Selected Files
-                            </button>
-                        </div>
-                    </div>
+                <div class="flex flex-wrap justify-between items-center gap-3 px-5 py-3 border-t bg-gray-50 rounded-b-lg">
+                    <span class="text-sm text-gray-700" aria-live="polite">{{ types.length ? tickedIds.length + ' files to add' : '' }}</span>
+                    <span class="flex gap-2">
+                        <button type="button" class="dash-button" @click="close">{{ types.length ? 'Cancel' : 'Close' }}</button>
+                        <button v-if="types.length" type="button" class="dash-button primary" :disabled="!tickedIds.length || adding" @click="add">{{ adding ? 'Adding…' : 'Add' }}</button>
+                    </span>
                 </div>
             </div>
         </div>
     `,
-    
+
     data() {
         return {
-            showCalibrationModal: false,
-            calibrationLoading: false,
-            calibrationMatches: {},
-            selectedCalibrationTypes: {},
-            currentCalibrationSession: null,
+            show: false,
+            loading: false,
+            adding: false,
+            request: 0,
+            sessionId: null,
+            sessionName: '',
+            matches: {},
+            ticked: {},  // set key -> true
+            open: {},    // group key -> true or false, once clicked
+            all: {},     // group key -> true when the other sets are shown
         };
     },
-    
+
+    computed: {
+        types() {
+            return Object.entries(CALIBRATION_TYPES).map(([key, label]) => {
+                const groups = {};
+                for (const match of this.matches[key] || []) {
+                    const title = key === 'darks' ? `${match.exposure_times.join(', ')} s` : key === 'flats' ? match.filters.join(', ') : match.camera;
+                    const rig = key === 'darks' ? match.camera : key === 'flats' ? [match.camera, match.telescope].filter(Boolean).join(' · ') : '';
+                    const groupKey = [key, title, rig].join('|');
+                    const group = groups[groupKey] ||= { key: groupKey, title, rig, sets: [] };
+                    group.sets.push({ ...match, key: [groupKey, match.capture_session_id, match.capture_date].join('|') });
+                }
+                const sets = Object.values(groups).flatMap(g => g.sets);
+                return { key, label, groups: Object.values(groups), sets, suggested: sets.filter(s => s.suggested) };
+            }).filter(type => type.sets.length);
+        },
+
+        suggestedCount() {
+            return this.types.reduce((sum, type) => sum + type.suggested.length, 0);
+        },
+
+        // A set can serve more than one group; each file is sent once
+        tickedIds() {
+            return [...new Set(this.types.flatMap(t => t.sets).filter(this.isTicked).flatMap(s => s.file_ids))];
+        },
+
+        existing() {
+            const has = this.matches.already_has || {};
+            return Object.keys(CALIBRATION_TYPES).filter(key => has[key]).map(key => CALIBRATION_TYPES[key].toLowerCase()).join(', ');
+        },
+    },
+
     methods: {
-        async findCalibrationFiles(sessionId) {
+        dashDate,
+
+        async findCalibrationFiles(sessionId, sessionName = '') {
+            const request = ++this.request;
+            Object.assign(this, { show: true, loading: true, adding: false, sessionId, sessionName, matches: {}, ticked: {}, open: {}, all: {} });
             try {
-                this.calibrationLoading = true;
-                this.calibrationMatches = {};
-                this.selectedCalibrationTypes = {};
-                this.showCalibrationModal = true;
-                
-                const response = await ApiService.processingSessions.getCalibrationMatches(sessionId);
-                this.calibrationMatches = response.data;
-                
-                // Access parent's processingSessions
-                const app = this.$root;
-                this.currentCalibrationSession = app.processingSessions.find(s => s.id === sessionId);
-                
+                const { data } = await ApiService.processingSessions.getCalibrationMatches(sessionId);
+                if (request !== this.request) return;
+                this.matches = data;
+                this.tick(this.types.flatMap(t => t.suggested), true);
             } catch (error) {
+                if (request !== this.request) return;
                 console.error('Error finding calibration files:', error);
-                this.showCalibrationModal = false;
+                this.close();
                 alert(`Failed to find calibration files: ${error.response?.data?.detail || error.message}`);
             } finally {
-                this.calibrationLoading = false;
+                if (request === this.request) this.loading = false;
             }
         },
-        
-        async addSelectedCalibrationFiles() {
-            try {
-                const selectedIds = [];
-                
-                // Extract file IDs from selected calibration types
-                Object.keys(this.selectedCalibrationTypes).forEach(frameType => {
-                    if (this.selectedCalibrationTypes[frameType]) {
-                        const matches = this.calibrationMatches[frameType];
-                        if (Array.isArray(matches)) {
-                            matches.forEach(match => {
-                                if (match.file_ids && Array.isArray(match.file_ids)) {
-                                    selectedIds.push(...match.file_ids);
-                                }
-                            });
-                        }
-                    }
-                });
-                
-                // One calibration set can match several groups of nights; send each file once
-                const fileIds = [...new Set(selectedIds)];
-                
-                if (fileIds.length === 0) {
-                    return;
-                }
-                
-                console.log('Sending file IDs:', fileIds);
-                
-                const app = this.$root;
-                await ApiService.processingSessions.addFiles(
-                    this.currentCalibrationSession.id,
-                    fileIds
-                );
-                
-                this.closeCalibrationModal();
-                alert(`Added ${fileIds.length} calibration files to session!`);
-                
-                await app.loadProcessingSessions();
 
-                // REFRESH STATS AFTER ADDING CALIBRATION
+        async add() {
+            const count = this.tickedIds.length;
+            this.adding = true;
+            try {
+                await ApiService.processingSessions.addFiles(this.sessionId, this.tickedIds);
+                this.close();
+                alert(`Added ${count} calibration files to the session.`);
+                await this.$root.loadProcessingSessions();
                 await window.refreshStats();
-                
             } catch (error) {
                 console.error('Error adding calibration files:', error);
-                this.closeCalibrationModal();
-                alert(`Error: ${error.response?.data?.detail || error.message}`);
+                alert(`Failed to add calibration files: ${error.response?.data?.detail || error.message}`);
+            } finally {
+                this.adding = false;
             }
-        },
-        
-        closeCalibrationModal() {
-            this.showCalibrationModal = false;
-            this.calibrationLoading = false;
-            this.calibrationMatches = {};
-            this.selectedCalibrationTypes = {};
-            this.currentCalibrationSession = null;
-        },
-        
-        getCalibrationFrameTypes() {
-            const result = {};
-            ['darks', 'flats', 'bias'].forEach(frameType => {
-                if (this.calibrationMatches[frameType] && Array.isArray(this.calibrationMatches[frameType])) {
-                    result[frameType] = this.calibrationMatches[frameType];
-                }
-            });
-            return result;
-        },
-        
-        hasAnyCalibrationMatches() {
-            const frameTypes = this.getCalibrationFrameTypes();
-            return Object.keys(frameTypes).length > 0;
-        },
-        
-        getTotalFilesForFrameType(matches) {
-            if (!Array.isArray(matches)) {
-                return 0;
-            }
-            
-            return matches.reduce((sum, match) => sum + match.file_count, 0);
-        },
-        
-        getSelectedCalibrationCount() {
-            let total = 0;
-            Object.keys(this.selectedCalibrationTypes).forEach(frameType => {
-                if (this.selectedCalibrationTypes[frameType]) {
-                    const matches = this.calibrationMatches[frameType];
-                    if (Array.isArray(matches)) {
-                        total += this.getTotalFilesForFrameType(matches);
-                    }
-                }
-            });
-            return total;
         },
 
-        hasExistingCalibration() {
-            if (!this.calibrationMatches || !this.calibrationMatches.already_has) {
-                return false;
-            }
-            const has = this.calibrationMatches.already_has;
-            return has.darks || has.flats || has.bias;
-        },
-        
-        formatDate(dateString) {
-            if (!dateString) return 'N/A';
-            // A bare YYYY-MM-DD parses as UTC, which shows as the day before in the Americas
-            const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(dateString);
-            return new Date(isDateOnly ? `${dateString}T00:00:00` : dateString).toLocaleDateString();
+        close() {
+            this.request++;  // ignore a reply that is still on its way
+            this.show = false;
         },
 
-        formatDateRange(dates) {
-            if (!dates || dates.length === 0) return 'N/A';
-            if (dates.length === 1) return this.formatDate(dates[0]);
-            return `${this.formatDate(dates[0])} to ${this.formatDate(dates[dates.length - 1])}`;
+        isTicked(set) {
+            return !!this.ticked[set.key];
         },
-        
-        getTemporalProximityBadge(daysFromLights, frameType) {
-            if (daysFromLights === null || daysFromLights === undefined) {
-                return { text: '', class: '' };
-            }
-            
-            // For flats, use tiered color coding
-            if (frameType === 'flats') {
-                if (daysFromLights === 0) {
-                    return { text: 'Same day', class: 'bg-green-100 text-green-800' };
-                } else if (daysFromLights <= 7) {
-                    return { text: `${daysFromLights}d close`, class: 'bg-green-100 text-green-800' };
-                } else if (daysFromLights <= 30) {
-                    return { text: `${daysFromLights}d away`, class: 'bg-green-100 text-green-800' };
-                } else if (daysFromLights <= 60) {
-                    return { text: `${daysFromLights}d away`, class: 'bg-yellow-100 text-yellow-800' };
-                } else if (daysFromLights <= 90) {
-                    return { text: `${daysFromLights}d away`, class: 'bg-red-100 text-red-800' };
-                } else {
-                    return { text: `${daysFromLights}d (too old)`, class: 'bg-gray-100 text-gray-800' };
-                }
-            } else {
-                // For darks and bias, simpler color coding
-                if (daysFromLights === 0) {
-                    return { text: 'Same day', class: 'bg-green-100 text-green-800' };
-                } else if (daysFromLights <= 7) {
-                    return { text: `${daysFromLights}d close`, class: 'bg-green-100 text-green-800' };
-                } else if (daysFromLights <= 30) {
-                    return { text: `${daysFromLights}d away`, class: 'bg-yellow-100 text-yellow-800' };
-                } else {
-                    return { text: `${daysFromLights}d away`, class: 'bg-orange-100 text-orange-800' };
-                }
-            }
+
+        tick(sets, on) {
+            sets.forEach(set => { this.ticked[set.key] = on; });
         },
-        
-        hasMultipleDateClusters() {
-            // Check if there are multiple distinct date clusters across all calibration matches
-            const dateGroups = new Set();
-            ['darks', 'flats', 'bias'].forEach(frameType => {
-                const matches = this.calibrationMatches[frameType];
-                if (Array.isArray(matches)) {
-                    matches.forEach(match => {
-                        if (match.matched_light_dates) {
-                            dateGroups.add(JSON.stringify(match.matched_light_dates));
-                        }
-                    });
-                }
-            });
-            return dateGroups.size > 1;
-        }
+
+        state(sets) {
+            const count = sets.filter(this.isTicked).length;
+            return !count ? 'none' : count === sets.length ? 'all' : 'some';
+        },
+
+        countFiles(sets) {
+            return new Set(sets.flatMap(s => s.file_ids)).size;
+        },
+
+        // A long list starts closed
+        isOpen(group) {
+            return this.open[group.key] ?? this.types.reduce((sum, t) => sum + t.groups.length, 0) <= 8;
+        },
+
+        // Sets that aren't suggested stay behind a button, unless there is nothing else or one is ticked
+        shownSets(group) {
+            if (this.all[group.key] || !group.sets.some(s => s.suggested)) return group.sets;
+            return group.sets.filter(s => s.suggested || this.isTicked(s));
+        },
+
+        hiddenSets(group) {
+            return group.sets.length - this.shownSets(group).length;
+        },
+
+        nights(dates) {
+            return dates.length > 3 ? `${dates.length} nights, ${dashDate(dates[0])} to ${dashDate(dates[dates.length - 1])}` : dates.map(d => dashDate(d)).join(', ');
+        },
+
+        age({ days_from_lights: days }, type) {
+            if (days === null || days === undefined) return { text: 'Age unknown', class: 'bg-gray-100 text-gray-800' };
+            const limits = type === 'flats' ? [30, 60] : [7, 30];
+            return {
+                text: days === 0 ? 'Same night' : days === 1 ? '1 day apart' : `${days} days apart`,
+                class: days <= limits[0] ? 'bg-green-100 text-green-800' : days <= limits[1] ? 'bg-yellow-100 text-yellow-800' : 'bg-orange-100 text-orange-800',
+            };
+        },
     }
 };
 

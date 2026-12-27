@@ -57,22 +57,3 @@
 .modal-content::-webkit-scrollbar-thumb:hover {
     background: #94a3b8;
 }
-
-/* Calibration Modal */
-.calibration-match-card {
-    transition: background-color 0.2s ease;
-}
-
-.calibration-match-card:hover {
-    background-color: #f8fafc;
-}
-
-.calibration-checkbox:checked {
-    background-color: #3b82f6;
-    border-color: #3b82f6;
-}
-
-.calibration-checkbox:focus {
-    ring-color: #3b82f6;
-    ring-opacity: 0.5;
-}

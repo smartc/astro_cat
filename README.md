@@ -152,12 +152,14 @@ A processing session shows its newest final image. To pick another, open the ses
 A processing session collects the files for one project in its own folder. Files are linked, not copied, so they take almost no extra space.
 
 1. **Choose lights** from Files or Imaging Sessions, and add them to a new or existing session.
-2. **Find Calibration** suggests matching darks, flats and bias. Flats come from the same night when available, otherwise the closest night within 90 days with the same camera, telescope and filter.
+2. **Find Calibration** suggests matching darks, flats and bias. The closest set for each exposure, filter and night is ticked, and you can choose others. Flats come from the same night when available, otherwise the closest night within 90 days with the same camera, telescope and filter.
 3. **Process** the files in PixInsight or another program. The session folder is available on disk or over WebDAV.
 4. **Save results** in the session's `intermediate` or `final` folder. They are picked up the next time you back up processed files, or run `python main.py scan processed --all-sessions`.
 5. **Track progress** with the session's status and Markdown notes.
 
-**Calibration Scoring** rates how well the available calibration frames suit the session's lights.
+**Calibration Scoring** rates how well the calibration frames in the session suit its lights.
+
+To delete a session, use **Delete Session** at the bottom of its window. Its files and notes are kept unless you tick them.
 
 ### Matching flats in PixInsight WBPP
 
@@ -208,7 +210,7 @@ python main.py processing-session create "M31 LRGB" --file-ids "123,124,125"
 python main.py validate raw --check-files --remove-missing --dry-run
 ```
 
-`processing-session delete` removes the session's whole folder, including your outputs, unless you add `--keep-files`.
+`processing-session delete` removes the session's whole folder, including your outputs, and its notes, unless you add `--keep-files`.
 
 ## S3 backup
 

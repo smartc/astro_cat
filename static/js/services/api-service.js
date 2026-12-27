@@ -40,8 +40,9 @@ const ApiService = {
             }),
         updateStatus: (sessionId, payload) => 
             axios.put(`/api/processing-sessions/${sessionId}/status`, payload),
-        delete: (sessionId, removeFiles = false) => 
-            axios.delete(`/api/processing-sessions/${sessionId}?remove_files=${removeFiles}`),
+        getDeletePreview: (sessionId) => axios.get(`/api/processing-sessions/${encodeURIComponent(sessionId)}/delete-preview`),
+        delete: (sessionId, { removeFiles = false, removeNotes = false } = {}) =>
+            axios.delete(`/api/processing-sessions/${encodeURIComponent(sessionId)}`, { params: { remove_files: removeFiles, remove_notes: removeNotes } }),
         getCalibrationMatches: (sessionId) => 
             axios.get(`/api/processing-sessions/${sessionId}/calibration-matches`),
         groupFlats: (sessionId, dryRun = false) =>

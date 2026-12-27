@@ -6,7 +6,7 @@ const ProcessingSessionModals = {
     template: `
         <div>
             <!-- Create Processing Session Modal -->
-            <div v-if="showCreateModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center" style="z-index: 300;">
+            <div v-if="showCreateModal" data-dialog class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center" style="z-index: 300;">
                 <div class="bg-white rounded-lg p-6 max-w-md w-full mx-4">
                     <h3 class="text-lg font-bold mb-4">Create Processing Session</h3>
                     <div class="space-y-4">
@@ -26,13 +26,13 @@ const ProcessingSessionModals = {
                     </div>
                     <div class="flex space-x-3 mt-6">
                         <button @click="createProcessingSession" class="btn btn-green flex-1">Create</button>
-                        <button @click="showCreateModal = false" class="btn btn-red flex-1">Cancel</button>
+                        <button data-dialog-close @click="showCreateModal = false" class="btn btn-red flex-1">Cancel</button>
                     </div>
                 </div>
             </div>
 
             <!-- Add to New Session Modal -->
-            <div v-if="showAddToNewModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center" style="z-index: 300;">
+            <div v-if="showAddToNewModal" data-dialog class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center" style="z-index: 300;">
                 <div class="bg-white rounded-lg p-6 max-w-md w-full mx-4">
                     <h3 class="text-lg font-bold mb-4">Create New Processing Session</h3>
                     <div class="mb-4 p-3 bg-blue-50 rounded">
@@ -52,13 +52,13 @@ const ProcessingSessionModals = {
                     </div>
                     <div class="flex space-x-3 mt-6">
                         <button @click="createSessionFromSelectedFiles" class="btn btn-green flex-1">Create Session</button>
-                        <button @click="showAddToNewModal = false" class="btn btn-red flex-1">Cancel</button>
+                        <button data-dialog-close @click="showAddToNewModal = false" class="btn btn-red flex-1">Cancel</button>
                     </div>
                 </div>
             </div>
 
             <!-- Add to Existing Session Modal -->
-            <div v-if="showAddToExistingSessionModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center" style="z-index: 300;">
+            <div v-if="showAddToExistingSessionModal" data-dialog class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center" style="z-index: 300;">
                 <div class="bg-white rounded-lg p-6 max-w-md w-full mx-4">
                     <h3 class="text-lg font-bold mb-4">Add to Existing Processing Session</h3>
                     <div class="mb-4 p-3 bg-blue-50 rounded">
@@ -79,7 +79,7 @@ const ProcessingSessionModals = {
                     </div>
                     <div class="flex space-x-3 mt-6">
                         <button @click="addToExistingSession" :disabled="!selectedExistingSession" class="btn btn-green flex-1">Add Files</button>
-                        <button @click="showAddToExistingSessionModal = false" class="btn btn-red flex-1">Cancel</button>
+                        <button data-dialog-close @click="showAddToExistingSessionModal = false" class="btn btn-red flex-1">Cancel</button>
                     </div>
                 </div>
             </div>

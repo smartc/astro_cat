@@ -106,28 +106,6 @@ const ProcessingSessionsComponent = {
         //     }
         // },
         
-        async deleteProcessingSession(sessionId) {
-            try {
-                if (!confirm('Are you sure you want to delete this processing session? This action cannot be undone.')) {
-                    return;
-                }
-                
-                const removeFiles = confirm('Also remove staged files from disk?');
-                
-                await ApiService.processingSessions.delete(sessionId, removeFiles);
-                
-                this.loadProcessingSessions();
-                alert('Processing session deleted successfully');
-                
-                // REFRESH STATS AFTER DELETION
-                await window.refreshStats();
-                
-            } catch (error) {
-                console.error('Error deleting processing session:', error);
-                this.errorMessage = `Failed to delete processing session: ${error.response?.data?.detail || error.message}`;
-            }
-        },
-        
         async viewProcessingSession(sessionId) {
             // Get all session IDs matching current filters for navigation
             try {
