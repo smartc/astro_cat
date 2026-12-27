@@ -197,6 +197,17 @@ def _main_target(db: Session, *conditions) -> Optional[str]:
     return row[0] if row else None
 
 
+def solved_lights(db: Session, processing_session_id: str):
+    """[(lights, solution, frame)] for the targets and nights in a processing session, most lights first."""
+    counts = {(s, t): n for s, t, n in db.query(
+        FitsFile.imaging_session_id, FitsFile.object, func.count(FitsFile.id),
+    ).filter(*light_frames(), _in_processing_session(processing_session_id)).group_by(
+        FitsFile.imaging_session_id, FitsFile.object)}
+    found = solutions(db, [*light_frames(), FitsFile.imaging_session_id.in_({s for s, _ in counts})])
+    return sorted(((counts[key], row, frame) for key, (row, frame) in found.items() if key in counts),
+                  key=lambda f: (-f[0], str(f[2].obs_date)))
+
+
 def _in_processing_session(session_id: str):
     return FitsFile.id.in_(
         ProcessingSessionFile.__table__.select().with_only_columns(ProcessingSessionFile.fits_file_id).where(
@@ -237,7 +248,7 @@ def imaging_session_thumbnail(request: Request, session_id: str, target: Optiona
 
 
 @router.get("/thumbnails/processing-session/{session_id}")
-def processing_session_thumbnail(request: Request, session_id: str, file: Optional[str] = None,
+def processing_session_thumbnail(request: Request, session_id: str, file: Optional[str] = None, large: bool = False,
                                  db: Session = Depends(get_db_session)):
     """The session's chosen or newest final image, or else one of its light frames.
 
@@ -250,10 +261,13 @@ def processing_session_thumbnail(request: Request, session_id: str, file: Option
     if file and (not final or final['file'] != file):
         raise HTTPException(status_code=404, detail="No such final image")
     if file:
-        return _serve(request, db, final['path'])
+        return _serve(request, db, final['path'], large=large)
     in_session = _in_processing_session(session_id)
+    # A large light frame is a solved one, so the labels fit it
+    solved = solved_lights(db, session_id) if large and not final else None
+    solved = solved and Path(solved[0][2].folder or '', solved[0][2].file)
     raw = _raw_picture(db, in_session, FitsFile.object == _main_target(db, in_session))
-    return _serve(request, db, final and final['path'], raw)
+    return _serve(request, db, final and final['path'], solved, raw, large=large)
 
 
 @router.get("/thumbnails/target")

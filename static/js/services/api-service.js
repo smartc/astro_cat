@@ -37,6 +37,7 @@ const ApiService = {
         getById: (sessionId) => axios.get(`/api/processing-sessions/${sessionId}`),
         getIds: (params) => axios.get('/api/processing-sessions/ids', { params }),
         getFiles: (sessionId) => axios.get(`/api/processing-sessions/${sessionId}/files`),
+        getSky: (sessionId) => axios.get(`/api/processing-sessions/${encodeURIComponent(sessionId)}/sky`),
         getFinalImages: (sessionId) => axios.get(`/api/processing-sessions/${encodeURIComponent(sessionId)}/final-images`),
         setAstrobinUrl: (sessionId, url) => axios.put(`/api/processing-sessions/${encodeURIComponent(sessionId)}/astrobin`, { url }),
         setThumbnail: (sessionId, file) => axios.put(`/api/processing-sessions/${encodeURIComponent(sessionId)}/thumbnail`, { file }),

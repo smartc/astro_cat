@@ -166,6 +166,8 @@
 
 /* Labels on a solved frame */
 .sky-label { position: absolute; padding: 1px 6px; border-radius: 4px; background: rgba(11, 16, 32, 0.8); font-size: 0.8125rem; font-weight: 600; line-height: 1.4; white-space: nowrap; pointer-events: none; }
+.copy-field { padding: 1px 6px; border-radius: 4px; background: #f3f4f6; color: #1f2937; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; cursor: pointer; }
+.copy-field:hover { background: #e5e7eb; }
 .sky-compass { position: absolute; right: 8px; bottom: 8px; width: 12%; min-width: 48px; max-width: 80px; }
 
 /* Session cards */

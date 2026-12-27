@@ -3,20 +3,25 @@ Solved frames: what is in the picture, and the settings of the astrometry server
 """
 
 import logging
+import math
 import sys
 from collections import Counter
-from typing import Dict, Optional
+from pathlib import Path
+from typing import Dict, List, Optional
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
+from PIL import Image
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 import sky_solver
-from models import FitsFile, SkySolution
-from sky_catalog import directions, objects_in
+import xisf
+from models import FitsFile, ProcessingSession, SkySolution
+from sky_catalog import Solution, directions, objects_in
+from thumbnails import chosen_final
 from web.dependencies import get_config, get_db_session
-from web.routes.overview import light_frames
+from web.routes.overview import display_name, light_frames, solved_lights
 
 logger = logging.getLogger(__name__)
 
@@ -29,20 +34,86 @@ def get_session_sky(session_id: str, db: Session = Depends(get_db_session)) -> D
     result = {}
     conditions = [*light_frames(), FitsFile.imaging_session_id == session_id]
     for (_, target), (row, _) in sky_solver.solutions(db, conditions).items():
-        solution = sky_solver.as_solution(row)
-        result[target] = {
-            'width': row.width,
-            'height': row.height,
-            'ra': row.ra,
-            'dec': row.dec,
-            'scale': round(row.scale, 2),
-            'field': [round(side * row.scale / 60, 1) for side in (row.width, row.height)],
-            # As N.I.N.A. shows it, not as the server does
-            'rotation': round((row.orientation + 180) % 360, 1),
-            **directions(solution),
-            'objects': objects_in(solution),
-        }
+        result[target] = _describe(sky_solver.as_solution(row))
     return result
+
+
+@router.get("/processing-sessions/{session_id}/sky")
+def get_processing_session_sky(session_id: str, db: Session = Depends(get_db_session)) -> dict:
+    """Where a processing session's picture points, and how its light frames are framed.
+
+    The picture is a final image, which is only known to point somewhere if it was solved in PixInsight,
+    or else one of the solved light frames.
+    """
+    ps = db.get(ProcessingSession, session_id)
+    if not ps:
+        raise HTTPException(status_code=404, detail="Processing session not found")
+    lights = solved_lights(db, session_id)
+    final = chosen_final(ps.folder_path, ps.thumbnail_file)
+    if final:
+        solution = _final_solution(final['path'])
+    else:
+        solution = sky_solver.as_solution(lights[0][1]) if lights else None
+    return {
+        'picture': 'final' if final else 'light' if lights else None,
+        'sky': solution and _describe(solution),
+        'framings': _framings(lights),
+    }
+
+
+def _describe(solution: Solution) -> dict:
+    return {
+        'width': solution.width,
+        'height': solution.height,
+        'ra': solution.ra,
+        'dec': solution.dec,
+        'scale': round(solution.scale, 2),
+        'field': [round(side * solution.scale / 60, 1) for side in (solution.width, solution.height)],
+        'rotation': _rotation(solution),
+        **directions(solution),
+        'objects': objects_in(solution),
+    }
+
+
+def _rotation(solution) -> float:
+    """As N.I.N.A. shows it, not as the server does."""
+    return round((solution.orientation + 180) % 360, 1) % 360
+
+
+def _final_solution(path: Path) -> Optional[Solution]:
+    """The solution in an XISF file, or in the one that a JPG was saved from."""
+    source = path.with_suffix('.xisf')
+    solution = xisf.solution(source)
+    if not solution or path == source:
+        return solution
+    # A JPG that was cut afterwards has another shape
+    try:
+        with Image.open(path) as picture:
+            width, height = picture.size
+    except OSError:
+        return None
+    return solution if abs(width / height * solution.height / solution.width - 1) < 0.005 else None
+
+
+def _framings(lights) -> List[dict]:
+    """The different ways that the light frames are framed, most lights first."""
+    framings = []
+    for count, row, frame in lights:
+        for f in framings:
+            field = row.width * row.scale / 3600
+            off = math.hypot(((f['ra'] - row.ra + 180) % 360 - 180) * math.cos(math.radians(row.dec)), f['dec'] - row.dec)
+            # Turned by half a circle it's the same framing, from the other side of the meridian
+            turned = abs((f['rotation'] - _rotation(row) + 90) % 180 - 90)
+            if f['camera'] == frame.camera and f['telescope'] == frame.telescope and off < field / 10 and turned < 5:
+                f['lights'] += count
+                f['targets'].add(display_name(frame.object))
+                break
+        else:
+            framings.append({'targets': {display_name(frame.object)}, 'camera': frame.camera, 'telescope': frame.telescope,
+                             'lights': count, 'ra': row.ra, 'dec': row.dec, 'rotation': _rotation(row)})
+    for f in framings:
+        f['targets'] = sorted(f['targets'])
+    return sorted(framings, key=lambda f: -f['lights'])
 
 
 # ----------------------------------------------------------------------------

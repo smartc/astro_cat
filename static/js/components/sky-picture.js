@@ -29,18 +29,43 @@ const copyText = async (text, near) => {
     if (!copied) throw new Error('Copying is not allowed');
 };
 
+// Where a frame points. A click on the coordinates or the angle copies them
+const SkyPlace = {
+    props: ['ra', 'dec', 'rotation'],
+    data: () => ({ copied: '' }),
+    computed: { position() { return skyPosition(this.ra, this.dec); } },
+    template: `
+        <span class="inline-flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-600">
+            <span>Center <button type="button" class="copy-field" title="Click to copy the coordinates" @click="copy('coordinates', position, $event)">{{ position }}</button></span>
+            <span>Rotation <button type="button" class="copy-field" title="Click to copy the angle" @click="copy('angle', String(rotation), $event)">{{ rotation }}°</button></span>
+            <span role="status">{{ copied }}</span>
+        </span>
+    `,
+    methods: {
+        async copy(what, text, event) {
+            try {
+                await copyText(text, event.currentTarget);
+                this.copied = `Copied the ${what}.`;
+            } catch (error) {
+                this.copied = "Your browser didn't allow copying. Select the text instead.";
+            }
+            clearTimeout(this.timer);
+            this.timer = setTimeout(() => { this.copied = ''; }, 4000);
+        },
+    },
+    beforeUnmount() { clearTimeout(this.timer); },
+};
+
 const SkyPicture = {
-    components: { 'dash-picture': DashPicture },
+    components: { 'dash-picture': DashPicture, 'sky-place': SkyPlace },
     props: ['src', 'alt', 'sky'],
 
-    data: () => ({ labels: true, all: false, picked: null, width: 0, state: 'loading', copied: '' }),
+    data: () => ({ labels: true, all: false, picked: null, width: 0, state: 'loading' }),
 
     watch: { src() { this.state = 'loading'; } },
 
     computed: {
         listed() { return this.all ? this.sky.objects : this.sky.objects.slice(0, SKY_LISTED); },
-
-        position() { return skyPosition(this.sky.ra, this.sky.dec); },
 
         // Objects with an outline on the picture. The label goes where it fits, or is left out
         drawn() {
@@ -109,13 +134,7 @@ const SkyPicture = {
                     <span>{{ arcminutes(sky.field[0]) }} × {{ arcminutes(sky.field[1]) }}</span>
                     <span>{{ sky.scale }}″/px</span>
                 </div>
-                <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mt-2 text-sm text-gray-600">
-                    <span>Center {{ position }}</span>
-                    <button type="button" class="dash-button small" @click="copy('coordinates', position, $event)">Copy coordinates</button>
-                    <span>Rotation {{ sky.rotation }}°</span>
-                    <button type="button" class="dash-button small" @click="copy('rotation', String(sky.rotation), $event)">Copy rotation</button>
-                    <span role="status">{{ copied }}</span>
-                </div>
+                <sky-place class="mt-2" :ra="sky.ra" :dec="sky.dec" :rotation="sky.rotation"></sky-place>
             </div>
             <div style="flex: 1 1 210px; min-width: 0">
                 <h5 class="text-sm font-semibold mb-1">In this frame</h5>
@@ -137,17 +156,6 @@ const SkyPicture = {
     methods: {
         arcminutes,
 
-        async copy(what, text, event) {
-            try {
-                await copyText(text, event.currentTarget);
-                this.copied = `Copied the ${what}.`;
-            } catch (error) {
-                this.copied = "Your browser didn't allow copying. Select the text instead.";
-            }
-            clearTimeout(this.copiedTimer);
-            this.copiedTimer = setTimeout(() => { this.copied = ''; }, 4000);
-        },
-
         pick(object) {
             this.picked = this.picked === object.name ? null : object.name;
             if (this.picked) this.labels = true;
@@ -159,8 +167,5 @@ const SkyPicture = {
         this.observer.observe(this.$refs.picture);
     },
 
-    beforeUnmount() {
-        this.observer.disconnect();
-        clearTimeout(this.copiedTimer);
-    },
+    beforeUnmount() { this.observer.disconnect(); },
 };

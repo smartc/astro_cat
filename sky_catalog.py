@@ -52,6 +52,27 @@ def _project(ra, dec, s: Solution):
     return np.degrees(east), np.degrees(north)
 
 
+def _from_plane(east, north, ra0, dec0):
+    """The opposite of _project: a position in degrees."""
+    x, y, dec0 = math.radians(east), math.radians(north), math.radians(dec0)
+    across = math.cos(dec0) - y * math.sin(dec0)
+    ra = float(ra0) + math.degrees(math.atan2(x, across))
+    dec = math.atan2(math.sin(dec0) + y * math.cos(dec0), math.hypot(x, across))
+    return ra % 360, math.degrees(dec)
+
+
+def solution_from_matrix(ra0, dec0, matrix, reference, width: int, height: int) -> Solution:
+    """A solution from a matrix of degrees east and north per pixel right and down, around a reference pixel."""
+    place = lambda x, y: _from_plane(*(matrix @ (np.array([x, y]) - reference)), ra0, dec0)
+    middle = Solution(*place(width / 2, height / 2), 1, 0, 1, width, height)
+    # The directions turn a little away from the reference, so they are measured in the middle
+    steps = [_project(*place(width / 2 + x, height / 2 + y), middle) for x, y in ((1, 0), (0, 1))]
+    (a, c), (b, d) = steps
+    turned = a * d - b * c
+    return middle._replace(scale=math.sqrt(abs(turned)) * 3600, parity=math.copysign(1, turned),
+                           orientation=math.degrees(math.atan2(b, d)))
+
+
 def _importance(row: Dict, major: float, mag: float):
     """Sort key: Messier objects, then named and large ones, with faint galaxies and stars last."""
     name, kind = row['name'], row['kind']

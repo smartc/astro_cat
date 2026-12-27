@@ -10,7 +10,8 @@
 
 - **Find Calibration** lets you choose individual sets, and shows which flats each imaging session gets. The best sets are ticked, with a matching gain preferred for darks and bias. Sets already in the session are marked, and the other darks and bias that fit are listed too. Imaging sessions with no flats within 90 days are pointed out, and you can choose other flats for any of them. A different gain or camera angle is flagged. Flats at the same camera angle are preferred when they are within 30 days, with the same gain and binning.
 - Targets show how many of their hours are used in processing sessions. **Unused** marks those with no processing session, and **New data** those with a session from the last 30 days that isn't used yet. You can filter by both, and imaging sessions show **New data** too.
-- Copy a solved frame's center and rotation from the imaging session window, to frame the target the same way again in N.I.N.A. or another program
+- The processing session window shows a large picture. If the final image was solved in PixInsight, its objects are labeled too. The card image moved to the top of the window, with a link to change it.
+- Click a solved image's center or rotation in the session windows to copy it, to frame the target the same way again in N.I.N.A. or another program
 - **Plate solving**, which is optional. Enter the address of an astrometry server on the Configuration page, and AstroCat finds out exactly where your frames point. It solves one frame of each target in each imaging session, in the background. The imaging session window then labels the objects in the picture and lists them, with the directions of north and east, the field size, the scale and the rotation. Session cards name the main objects in the frame.
 - The imaging session window shows a picture and a table of filters for each target, and whether its lights are used.
 - A partial backup in the processing session window is now a button that finishes it.

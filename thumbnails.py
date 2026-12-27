@@ -11,7 +11,6 @@ import logging
 import os
 import re
 import threading
-import xml.etree.ElementTree as ET
 import zlib
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -19,6 +18,8 @@ from typing import Dict, List, Optional
 import numpy as np
 from astropy.io import fits
 from PIL import Image
+
+import xisf
 
 logger = logging.getLogger(__name__)
 
@@ -151,17 +152,18 @@ def _crop(picture: Image.Image) -> Image.Image:
 def _read_xisf(path: Path, size=SIZE) -> Image.Image:
     """The preview PixInsight stores in the file, or else the image itself."""
     with open(path, 'rb') as f:
-        if f.read(8) != b'XISF0100':
-            raise ValueError(f'Not an XISF file: {path}')
-        length = int.from_bytes(f.read(4), 'little')
-        f.read(4)
-        root = ET.fromstring(f.read(length).rstrip(b'\0'))
+        root = xisf.read_header(f, path)
         elements = {}
         for element in root.iter():
             elements.setdefault(element.tag.split('}')[-1], element)
 
+        image = elements['Image']
+        sample = {'Float32': '<f4', 'Float64': '<f8', 'UInt16': '<u2', 'UInt8': 'u1'}.get(image.get('sampleFormat'))
+        readable = sample and not image.get('compression') and image.get('location', '').startswith('attachment:')
+
+        # The preview is too small for a large picture, so that is only for images that can't be read
         preview = elements.get('Thumbnail')
-        if preview is not None and preview.get('sampleFormat') == 'UInt8':
+        if preview is not None and (size == SIZE or not readable) and preview.get('sampleFormat') == 'UInt8':
             width, height, channels = (int(n) for n in preview.get('geometry').split(':'))
             _, start, length = preview.get('location').split(':')
             f.seek(int(start))
@@ -169,9 +171,7 @@ def _read_xisf(path: Path, size=SIZE) -> Image.Image:
             data = np.frombuffer(data, 'u1').reshape(channels, height, width)
             return Image.fromarray(np.stack([data[c % channels] for c in range(3)], -1))
 
-    image = elements['Image']
-    sample = {'Float32': '<f4', 'Float64': '<f8', 'UInt16': '<u2', 'UInt8': 'u1'}.get(image.get('sampleFormat'))
-    if not sample or image.get('compression') or not image.get('location', '').startswith('attachment:'):
+    if not readable:
         raise ValueError(f'No preview in {path}')
     width, height, channels = (int(n) for n in image.get('geometry').split(':'))
     data = np.memmap(path, sample, 'r', int(image.get('location').split(':')[1]), (channels, height, width))

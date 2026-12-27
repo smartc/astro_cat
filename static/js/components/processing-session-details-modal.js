@@ -20,6 +20,12 @@ const ProcessingSessionDetailsModal = {
                                 </svg>
                             </button>
                         </div>
+                        <div class="flex items-start gap-4">
+                        <div v-if="currentSessionDetails && picture && picture.picture" class="flex-shrink-0 mt-2 text-center" style="width: 96px">
+                            <dash-picture class="rounded" :src="$root.thumbnail.processingSession(currentSessionDetails.id)" alt="This session's card image"></dash-picture>
+                            <button v-if="canChange" type="button" class="text-xs text-gray-200 underline hover:text-white" aria-label="Change the card image" :aria-expanded="choosingImage" @click="toggleChoosing">{{ choosingImage ? 'Done' : 'Change' }}</button>
+                        </div>
+                        <div class="flex-1 min-w-0">
                         <!-- Session ID (clickable to copy) -->
                         <div v-if="currentSessionDetails" class="mt-2 text-sm">
                             <span class="text-gray-200 mr-2">🆔 Session ID:</span>
@@ -33,16 +39,18 @@ const ProcessingSessionDetailsModal = {
                         <div v-if="webdavStatus && webdavStatus.running && nativeFilePath" class="mt-2 text-sm">
                             <span class="text-gray-200 mr-2">📂 Quick Access:</span>
                             <code @click="copyPathToClipboard" 
-                                  class="bg-white bg-opacity-20 px-2 py-1 rounded cursor-pointer hover:bg-opacity-30 transition-colors"
+                                  class="break-all bg-white bg-opacity-20 px-2 py-1 rounded cursor-pointer hover:bg-opacity-30 transition-colors"
                                   title="Click to copy path">
                                 {{ nativeFilePath }}
                             </code>
+                        </div>
+                        </div>
                         </div>
                     </div>
                 </div>
                 
                 <!-- Modal Body -->
-                <div class="flex-1 overflow-y-auto p-6" style="max-height: calc(90vh - 200px);">
+                <div ref="body" class="flex-1 overflow-y-auto p-6" style="max-height: calc(90vh - 200px);">
                     <!-- Loading State -->
                     <div v-if="sessionDetailsLoading" class="flex justify-center items-center py-12">
                         <div class="spinner"></div>
@@ -50,6 +58,20 @@ const ProcessingSessionDetailsModal = {
                     </div>
                     
                     <div v-else-if="currentSessionDetails">
+                        <!-- Choosing the card image, opened from the header -->
+                        <div v-if="choosingImage && finalImages" class="bg-white border border-gray-200 rounded-lg p-4 mb-6">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <h3 class="font-semibold text-gray-800">Choose the image for this session</h3>
+                                <button v-if="finalImages.chosen" type="button" class="dash-button small" @click="chooseImage(null)">Always use the newest</button>
+                            </div>
+                            <div class="picture-choices mt-4">
+                                <button v-for="image in finalImages.images" :key="image.file" type="button" class="picture-choice" :aria-pressed="image.file === finalImages.shown" @click="chooseImage(image.file)">
+                                    <dash-picture :src="$root.thumbnail.finalImage(currentSessionDetails.id, image.file)" alt=""></dash-picture>
+                                    <span class="block text-xs p-2 break-words">{{ image.file }}<br><span class="text-gray-600">{{ new Date(image.modified).toLocaleDateString() }}</span></span>
+                                </button>
+                            </div>
+                        </div>
+
                         <!-- Session-Level Summary -->
                         <div class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-6 border border-blue-200 mb-6">
                             <div class="flex flex-wrap justify-between items-start gap-3 mb-4">
@@ -206,23 +228,24 @@ const ProcessingSessionDetailsModal = {
                             </div>
                         </div>
 
-                        <!-- Card image -->
-                        <div v-if="finalImages && finalImages.images.length" class="bg-white border border-gray-200 rounded-lg p-4 mb-6">
-                            <div class="flex flex-wrap items-center gap-4">
-                                <dash-picture class="rounded-lg" style="width: 160px" :src="$root.thumbnail.processingSession(currentSessionDetails.id)" alt="This session's card image"></dash-picture>
-                                <div class="flex-1" style="min-width: 200px">
-                                    <h4 class="font-semibold text-gray-800">Card Image</h4>
-                                    <p class="text-sm text-gray-600 break-words">{{ finalImages.shown }}</p>
-                                    <p class="text-sm text-gray-600">{{ finalImages.chosen ? 'Chosen by you' : 'The newest final image' }}</p>
-                                </div>
-                                <button v-if="finalImages.chosen" type="button" class="dash-button" @click="chooseImage(null)">Use the newest</button>
-                                <button v-if="finalImages.images.length > 1" type="button" class="dash-button" :aria-expanded="choosingImage" @click="choosingImage = !choosingImage">{{ choosingImage ? 'Done' : 'Change image' }}</button>
-                            </div>
-                            <div v-if="choosingImage" class="picture-choices mt-4">
-                                <button v-for="image in finalImages.images" :key="image.file" type="button" class="picture-choice" :aria-pressed="image.file === finalImages.shown" @click="chooseImage(image.file)">
-                                    <dash-picture :src="$root.thumbnail.finalImage(currentSessionDetails.id, image.file)" alt=""></dash-picture>
-                                    <span class="block text-xs p-2 break-words">{{ image.file }}<br><span class="text-gray-600">{{ new Date(image.modified).toLocaleDateString() }}</span></span>
-                                </button>
+                        <!-- Picture, and where it points -->
+                        <div v-if="picture" class="bg-white border border-gray-200 rounded-lg p-4 mb-6">
+                            <sky-picture v-if="picture.sky" :sky="picture.sky" :src="largePicture" :alt="pictureName"></sky-picture>
+                            <template v-else>
+                                <img v-if="!pictureFailed" class="block mx-auto rounded-lg" style="max-width: 100%; max-height: 70vh; min-height: 120px; background: #0b1020" :src="largePicture" :alt="pictureName" @error="pictureFailed = true">
+                                <p v-else class="text-sm text-gray-600">This picture can't be shown.</p>
+                            </template>
+                            <p class="text-sm text-gray-600 mt-2 break-words">{{ pictureName }}</p>
+
+                            <div v-if="picture.framings.length && (!picture.sky || picture.framings.length > 1)" class="mt-4">
+                                <h4 class="text-sm font-semibold">Framing of the light frames</h4>
+                                <ul>
+                                    <li v-for="(f, i) in shownFramings" :key="i" class="py-2 border-b border-gray-100">
+                                        <span class="block text-sm">{{ f.targets.join(', ') }} · {{ [f.camera, f.telescope].filter(Boolean).join(' · ') }} · {{ f.lights.toLocaleString() }} lights</span>
+                                        <sky-place :ra="f.ra" :dec="f.dec" :rotation="f.rotation"></sky-place>
+                                    </li>
+                                </ul>
+                                <button v-if="picture.framings.length > 3" type="button" class="dash-button small mt-2" :aria-expanded="allFramings" @click="allFramings = !allFramings">{{ allFramings ? 'Show fewer' : 'Show all ' + picture.framings.length }}</button>
                             </div>
                         </div>
 
@@ -577,6 +600,9 @@ const ProcessingSessionDetailsModal = {
             loadingProcessedStats: false,
             finalImages: null,
             choosingImage: false,
+            picture: null,  // where the session's picture points
+            pictureFailed: false,
+            allFramings: false,
             astrobinInput: null,  // null when showing a saved link
 
             // Collapsible card states
@@ -594,10 +620,19 @@ const ProcessingSessionDetailsModal = {
 
     components: {
         'starfield-background': StarfieldBackground,
-        'dash-picture': DashPicture
+        'dash-picture': DashPicture,
+        'sky-picture': SkyPicture,
+        'sky-place': SkyPlace
     },
 
     computed: {
+        largePicture() { return this.$root.thumbnail.processingSession(this.currentSessionDetails.id) + '&large=true'; },
+        pictureName() {
+            if (this.picture.picture === 'light') return 'A light frame. There is no final image yet.';
+            return this.finalImages?.shown ? `Final image: ${this.finalImages.shown}` : 'Final image';
+        },
+        canChange() { return this.finalImages && (this.finalImages.images.length > 1 || this.finalImages.chosen); },
+        shownFramings() { return this.allFramings ? this.picture.framings : this.picture.framings.slice(0, 3); },
         hasPreviousSession() {
             return this.currentSessionIndex > 0;
         },
@@ -682,22 +717,36 @@ const ProcessingSessionDetailsModal = {
 
         async loadFinalImages(sessionId) {
             this.finalImages = null;
+            this.picture = null;
             this.choosingImage = false;
+            this.allFramings = false;
+            await this.refreshPicture(sessionId);
+        },
+
+        async refreshPicture(sessionId) {
             try {
-                const { data } = await ApiService.processingSessions.getFinalImages(sessionId);
-                if (this.currentSessionDetails?.id === sessionId) this.finalImages = data;
+                const [images, picture] = await Promise.all([
+                    ApiService.processingSessions.getFinalImages(sessionId), ApiService.processingSessions.getSky(sessionId)]);
+                if (this.currentSessionDetails?.id !== sessionId) return;
+                this.finalImages = images.data;
+                this.picture = picture.data.picture ? picture.data : null;
+                this.pictureFailed = false;
             } catch (error) {
-                console.error('Error loading final images:', error);
+                console.error('Error loading the picture:', error);
             }
+        },
+
+        toggleChoosing() {
+            this.choosingImage = !this.choosingImage;
+            if (this.choosingImage) this.$refs.body.scrollTop = 0;
         },
 
         async chooseImage(file) {
             const sessionId = this.currentSessionDetails.id;
             try {
                 await ApiService.processingSessions.setThumbnail(sessionId, file);
-                const { data } = await ApiService.processingSessions.getFinalImages(sessionId);
-                this.finalImages = data;
                 this.$root.pictureVersion++;
+                await this.refreshPicture(sessionId);
             } catch (error) {
                 alert(`Failed to change the image: ${error.response?.data?.detail || error.message}`);
             }
