@@ -4,6 +4,7 @@ Processing session routes.
 
 import json
 import logging
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -381,6 +382,22 @@ def set_thumbnail(session_id: str, file: Optional[str] = Body(None, embed=True),
     ps.thumbnail_file = file or None
     db.commit()
     return {"chosen": ps.thumbnail_file}
+
+
+@router.put("/{session_id}/astrobin")
+def set_astrobin_url(session_id: str, url: str = Body("", embed=True), db: Session = Depends(get_db_session)):
+    """Set the session's AstroBin address. An empty one removes it."""
+    ps = db.get(ProcessingSession, session_id)
+    if not ps:
+        raise HTTPException(status_code=404, detail="Processing session not found")
+    url = url.strip()
+    if url and '://' not in url:
+        url = f'https://{url}'
+    if url and (len(url) > 500 or not re.fullmatch(r'https?://([\w-]+\.)?astrobin\.com/\S+', url, re.IGNORECASE)):
+        raise HTTPException(status_code=400, detail="That isn't the address of an AstroBin page, such as https://www.astrobin.com/abc123/")
+    ps.astrobin_url = url or None
+    db.commit()
+    return {"astrobin_url": ps.astrobin_url}
 
 
 @router.put("/{session_id}/status")

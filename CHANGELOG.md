@@ -12,7 +12,7 @@
 - **Targets page.** Every target with a picture, its hours and when you last imaged it.
 - **Thumbnails.** Processing sessions show their newest final image, or another that you choose with **Change image** in the session window. Everything else shows a light frame.
 - **Find unprocessed data.** On Imaging Sessions, **Used in processing** shows sessions that are not used, partly used or used, together with the other filters. It also adds up the hours not used.
-- Session cards show integration time, frame counts, hours per filter and targets. Imaging sessions list the processing sessions that use them. Processing sessions can be filtered by target, and link to AstroBin if they have an address.
+- Session cards show integration time, frame counts, hours per filter and targets. Imaging sessions list the processing sessions that use them. Processing sessions can be filtered by target, and link to their AstroBin page, which you can add in the session window.
 
 ### Changed
 

@@ -205,6 +205,22 @@ const ProcessingSessionDetailsModal = {
                                         {{ formatDate(currentSessionDetails?.created_at) }}
                                     </p>
                                 </div>
+                                <div class="md:col-span-2 lg:col-span-3">
+                                    <p class="text-xs text-gray-600 uppercase tracking-wide">AstroBin</p>
+                                    <!-- keydown.stop: the arrow keys and Escape also control this window -->
+                                    <form v-if="astrobinInput !== null" class="flex flex-wrap gap-2 mt-1" @submit.prevent="saveAstrobinUrl"
+                                          @keydown.stop @keydown.esc="astrobinInput = null">
+                                        <input ref="astrobin" v-model="astrobinInput" type="text" inputmode="url" aria-label="AstroBin address" placeholder="https://www.astrobin.com/…"
+                                               class="flex-1 border border-gray-300 rounded px-3 py-1" style="min-width: 200px">
+                                        <button type="submit" class="dash-button small primary">Save</button>
+                                        <button type="button" class="dash-button small" @click="astrobinInput = null">Cancel</button>
+                                    </form>
+                                    <p v-else>
+                                        <a v-if="/^https?:/.test(currentSessionDetails.astrobin_url)" :href="currentSessionDetails.astrobin_url" target="_blank" rel="noopener"
+                                           class="text-blue-600 hover:underline break-all mr-3">{{ currentSessionDetails.astrobin_url }}</a>
+                                        <button type="button" class="text-sm text-gray-600 underline" @click="editAstrobinUrl">{{ currentSessionDetails.astrobin_url ? 'Edit' : 'Add a link' }}</button>
+                                    </p>
+                                </div>
                             </div>
 
                             <!-- Statistics Cards -->
@@ -595,6 +611,7 @@ const ProcessingSessionDetailsModal = {
             loadingProcessedStats: false,
             finalImages: null,
             choosingImage: false,
+            astrobinInput: null,  // null when not editing
 
             // Collapsible card states
             processedFilesCollapsed: false,
@@ -664,6 +681,7 @@ const ProcessingSessionDetailsModal = {
                 
                 const response = await ApiService.processingSessions.getById(sessionId);
                 this.currentSessionDetails = response.data;
+                this.astrobinInput = null;
                 this.loadFinalImages(sessionId);
                 
                 await this.loadWebDAVInfo(sessionId);
@@ -677,6 +695,23 @@ const ProcessingSessionDetailsModal = {
                 alert(`Failed to load session details: ${error.response?.data?.detail || error.message}`);
             } finally {
                 this.sessionDetailsLoading = false;
+            }
+        },
+
+        async editAstrobinUrl() {
+            this.astrobinInput = this.currentSessionDetails.astrobin_url || '';
+            await this.$nextTick();
+            this.$refs.astrobin.focus();
+        },
+
+        async saveAstrobinUrl() {
+            try {
+                const { data } = await ApiService.processingSessions.setAstrobinUrl(this.currentSessionDetails.id, this.astrobinInput);
+                this.currentSessionDetails.astrobin_url = data.astrobin_url;
+                this.astrobinInput = null;
+                this.$root.loadProcessingSessions();
+            } catch (error) {
+                alert(`Failed to save the AstroBin link: ${error.response?.data?.detail || error.message}`);
             }
         },
 
