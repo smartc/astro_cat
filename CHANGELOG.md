@@ -36,6 +36,7 @@
 
 ### Fixed
 
+- A scan could now and then freeze, which held up imports until the server was restarted. The names of files that can't be read are now in the log.
 - The commands `processing-set add-files` and `processing-set notes` no longer end with an error
 - The Find Calibration dialog opened underneath the page header.
 - Find Calibration couldn't add files to a session that wasn't on the current page of the list.

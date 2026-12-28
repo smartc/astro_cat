@@ -21,6 +21,20 @@ from .parallel_processor import extract_fits_metadata_with_streaming_hash
 logger = logging.getLogger(__name__)
 
 
+def _start_logging():
+    logging.basicConfig(level=logging.WARNING)
+
+
+def _worker_pool(workers: int, files: int) -> ProcessPoolExecutor:
+    """Programs that read files at the same time.
+
+    They are started fresh. A copy of the web server, which is what fork makes, can hold a lock
+    that another thread of the server had at that moment, and then wait for it forever.
+    """
+    return ProcessPoolExecutor(max_workers=max(1, min(workers, files)), mp_context=mp.get_context('spawn'),
+                               initializer=_start_logging)
+
+
 class OptimizedFitsProcessor:
     """
     Optimized FITS processor with multiprocessing and memory mapping.
@@ -149,8 +163,8 @@ class OptimizedFitsProcessor:
                 camera_fingerprints=self.camera_fingerprints
             )
             
-            # Process in parallel with ProcessPoolExecutor
-            with ProcessPoolExecutor(max_workers=self.metadata_workers) as executor:
+            # Process in parallel
+            with _worker_pool(self.metadata_workers, len(filepaths)) as executor:
                 future_to_file = {
                     executor.submit(worker_func, filepath): filepath 
                     for filepath in filepaths
@@ -186,7 +200,7 @@ class OptimizedFitsProcessor:
         # Report results
         logger.info(f"Successfully processed: {len(results)} files")
         if failed_files:
-            logger.warning(f"Failed to process: {len(failed_files)} files")
+            logger.warning(f"Failed to process: {len(failed_files)} files: {', '.join(failed_files)}")
         logger.info(f"Identified {len(sessions)} unique imaging sessions")
         
         # Convert to DataFrame
@@ -237,7 +251,7 @@ class OptimizedFitsProcessor:
             )
             
             # Process in parallel
-            with ProcessPoolExecutor(max_workers=self.metadata_workers) as executor:
+            with _worker_pool(self.metadata_workers, len(filepaths)) as executor:
                 future_to_file = {
                     executor.submit(worker_func, filepath): filepath 
                     for filepath in filepaths
@@ -265,7 +279,7 @@ class OptimizedFitsProcessor:
         # Report results
         logger.info(f"Successfully processed: {len(results)} files")
         if failed_files:
-            logger.warning(f"Failed to process: {len(failed_files)} files")
+            logger.warning(f"Failed to process: {len(failed_files)} files: {', '.join(failed_files)}")
         
         # Convert to DataFrame
         if results:
