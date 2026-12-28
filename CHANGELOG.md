@@ -8,26 +8,31 @@
 
 ### Added
 
-- **Find Calibration** lets you choose individual sets, and shows which flats each imaging session gets. The best sets are ticked, with a matching gain preferred for darks and bias. Sets already in the session are marked, and the other darks and bias that fit are listed too. Imaging sessions with no flats within 90 days are pointed out, and you can choose other flats for any of them. A different gain or camera angle is flagged. Flats at the same camera angle are preferred when they are within 30 days, with the same gain and binning.
-- Targets show how many of their hours are used in processing sessions. **Unused** marks those with no processing session, and **New data** those with a session from the last 30 days that isn't used yet. You can filter by both, and imaging sessions show **New data** too.
-- The processing session window shows a large picture. Its objects are labeled too: the final image's position comes from PixInsight's solution, or else from the astrometry server. The card image moved to the session's summary, with a link to change it.
-- If the light frames of a processing session are framed in more than one way, a map shows how they overlap. Point at a frame on the map or in the list to mark it in both.
+- **Add imaging sessions to a processing set** from their cards. Use **Add to set** on one card, or tick several, also across pages. Then choose which targets and filters to add, and a new or existing set.
+- The processing set window lists the hours of each framing, by filter, and the imaging sessions in it. Tick sessions to **remove their light frames from the set**. Calibration that nothing else in the set needs goes with them. Your original files are never touched.
+- **Find Calibration** lets you choose individual sets, and shows which flats each imaging session gets. The best sets are ticked, with a matching gain preferred for darks and bias. Those already in the processing set are marked, and the other darks and bias that fit are listed too. Imaging sessions with no flats within 90 days are pointed out, and you can choose other flats for any of them. A different gain or camera angle is flagged. Flats at the same camera angle are preferred when they are within 30 days, with the same gain and binning.
+- Targets show how many of their hours are used in processing sets. **Unused** marks those with no processing set, and **New data** those with a session from the last 30 days that isn't used yet. You can filter by both, and imaging sessions show **New data** too.
+- The processing set window shows a large picture. Its objects are labeled too: the final image's position comes from PixInsight's solution, or else from the astrometry server. The card image moved to the set's summary, with a link to change it.
+- If the light frames of a processing set are framed in more than one way, a map shows how they overlap. Point at a frame on the map or in the list to mark it in both.
 - **Save position in the XISF file** writes a final image's position into its header, in the form PixInsight uses. This is only done when you press the button.
 - Click a solved image's center or rotation in the session windows to copy it, to frame the target the same way again in N.I.N.A. or another program
 - **Plate solving**, which is optional. Enter the address of an astrometry server on the Configuration page, and AstroCat finds out exactly where your frames point. It solves one frame of each target in each imaging session, in the background. The imaging session window then labels the objects in the picture and lists them, with the directions of north and east, the field size, the scale and the rotation. Session cards name the main objects in the frame.
 - The imaging session window shows a picture and a table of filters for each target, and whether its lights are used.
-- A partial backup in the processing session window is now a button that finishes it.
+- A partial backup in the processing set window is now a button that finishes it.
 
 ### Changed
 
+- **Processing sessions are now called processing sets**, so they aren't confused with imaging sessions. On the command line use `processing-set`, `list processing-sets`, `--processing-set` and `--all-sets`. The old names still work, with a note, and will be removed in a later version. IDs, folders and web addresses stay the same.
+- Removing a target from a processing set now keeps calibration that never fitted the target, and also removes flats that only its lights used.
 - Flats taken at different camera angles in one night are now separate sets, with separate `FLATSET` folders for WBPP.
-- **Deleting a processing session** has moved from the session cards to the bottom of the session window. It shows what would be lost and asks for the session's name. Its files and notes are now kept unless you tick them.
+- **Deleting a processing set** has moved from the session cards to the bottom of the set's window. It shows what would be lost and asks for the set's name. Its files and notes are now kept unless you tick them.
 - **Calibration Scoring** shows one row for each group of lights, with problems first. Open a row for the details.
 - `Escape` closes the dialog on top, in every dialog on the main page.
-- A processing session without an AstroBin link shows an empty field for it.
+- A processing set without an AstroBin link shows an empty field for it.
 
 ### Fixed
 
+- The commands `processing-set add-files` and `processing-set notes` no longer end with an error
 - The Find Calibration dialog opened underneath the page header.
 - Find Calibration couldn't add files to a session that wasn't on the current page of the list.
 - `python main.py processing-session delete` always failed.

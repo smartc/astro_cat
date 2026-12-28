@@ -94,7 +94,7 @@ const ConfigurationTab = {
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">
                                 Processing Directory
-                                <span class="text-gray-500 text-xs">(active processing sessions)</span>
+                                <span class="text-gray-500 text-xs">(active processing sets)</span>
                             </label>
                             <input 
                                 v-model="config.paths.processing_dir" 

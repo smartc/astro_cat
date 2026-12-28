@@ -25,7 +25,7 @@ async def get_webdav_status():
 
 @router.get("/session/{session_id}")
 async def get_session_webdav_info(session_id: str, request: Request):
-    """Get WebDAV connection info for a processing session."""
+    """Get WebDAV connection info for a processing set."""
     try:
         server = get_webdav_server()
         if not server or not server.is_running():

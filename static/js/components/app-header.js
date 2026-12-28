@@ -59,7 +59,7 @@ const AppHeader = {
                         
                             <a @click="openTab('processing-sessions')" class="menu-item">
                                 <span v-html="icons.clipboard"></span>
-                                Processing Sessions
+                                Processing Sets
                             </a>
                         
                             <a @click="navigateTo('/?tab=operations')" class="menu-item">
@@ -126,7 +126,7 @@ const AppHeader = {
             userOpen: false,
             username: '',
             mainPages: [['dashboard', 'Overview'], ['sky-map', 'Sky Map'], ['targets', 'Targets'],
-                        ['imaging-sessions', 'Imaging Sessions'], ['processing-sessions', 'Processing Sessions']]
+                        ['imaging-sessions', 'Imaging Sessions'], ['processing-sessions', 'Processing Sets']]
         }
     },
     

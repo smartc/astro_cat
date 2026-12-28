@@ -1,4 +1,4 @@
-"""Processing session management for FITS Cataloger - Enhanced version."""
+"""Processing set management for FITS Cataloger - Enhanced version."""
 
 import os
 import json
@@ -7,9 +7,9 @@ import logging
 import shutil
 from pathlib import Path
 from datetime import datetime, timedelta
-from typing import List, Dict, Optional, Tuple, Set
+from typing import Callable, List, Dict, Optional, Tuple, Set
 from dataclasses import dataclass
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import click
 from sqlalchemy.orm import Session
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class ProcessingSessionInfo:
-    """Information about a processing session."""
+    """Information about a processing set."""
     id: str
     name: str
     objects: List[str]
@@ -61,7 +61,7 @@ class CalibrationMatch:
     frame_type: str
     file_count: int  # Whole set
     exposure_times: List[float]  # For darks
-    files: List[FitsFile]  # Those not in the processing session yet
+    files: List[FitsFile]  # Those not in the processing set yet
     gains: List[int]
     light_gains: Optional[List[int]] = None  # For darks and bias, which should match
     days_from_lights: Optional[int] = None
@@ -69,7 +69,7 @@ class CalibrationMatch:
 
 
 class ProcessingSessionManager:
-    """Manages processing sessions and file staging."""
+    """Manages processing sets and file staging."""
     
     def __init__(self, config: Config, db_service: DatabaseService):
         self.config = config
@@ -126,7 +126,7 @@ class ProcessingSessionManager:
                 
                 if existing_in_session:
                     duplicate_ids = {row[0] for row in existing_in_session}
-                    warnings['already_in_session'] = f"Files already in this session: {duplicate_ids}"
+                    warnings['already_in_session'] = f"Files already in this set: {duplicate_ids}"
             
             return files, warnings
             
@@ -135,10 +135,10 @@ class ProcessingSessionManager:
 
     def create_processing_session(self, name: str, file_ids: Optional[List[int]] = None, 
                                 notes: Optional[str] = None) -> ProcessingSessionInfo:
-        """Create a new processing session with selected files.
+        """Create a new processing set with selected files.
         
         Args:
-            name: Name of the processing session
+            name: Name of the processing set
             file_ids: Optional list of file IDs to include. If None or empty, creates an empty session.
             notes: Optional notes for the session
         """
@@ -157,7 +157,7 @@ class ProcessingSessionManager:
             
             if warnings:
                 warning_msg = "; ".join(warnings.values())
-                logger.warning(f"Processing session creation warnings: {warning_msg}")
+                logger.warning(f"Processing set creation warnings: {warning_msg}")
                 if 'missing_files' in warnings or 'missing_on_disk' in warnings:
                     raise ValueError(f"Cannot create session: {warning_msg}")
             
@@ -183,7 +183,7 @@ class ProcessingSessionManager:
         session = self.db_service.db_manager.get_session()
         
         try:
-            # Create processing session record
+            # Create processing set record
             processing_session = ProcessingSession(
                 id=session_id,
                 name=name,
@@ -200,7 +200,7 @@ class ProcessingSessionManager:
                 # Stage files and create symbolic links
                 staged_files = self._stage_files(session_folder, files, session_id, grouped=True)
                 
-                # Create processing session file records
+                # Create processing set file records
                 for staged_file in staged_files:
                     ps_file = ProcessingSessionFile(
                         processing_session_id=session_id,
@@ -222,10 +222,10 @@ class ProcessingSessionManager:
             session.commit()
             
             if files:
-                logger.info(f"Created processing session {session_id} with {len(files)} files")
+                logger.info(f"Created processing set {session_id} with {len(files)} files")
                 self._regroup_after_change(session_id)
             else:
-                logger.info(f"Created empty processing session {session_id}")
+                logger.info(f"Created empty processing set {session_id}")
             
             return ProcessingSessionInfo(
                 id=session_id,
@@ -253,7 +253,7 @@ class ProcessingSessionManager:
             session.close()
     
     def add_files_to_session(self, session_id: str, file_ids: List[int]) -> bool:
-        """Add additional files to an existing processing session."""
+        """Add additional files to an existing processing set."""
         # Validate files - NOW PASS THE SESSION_ID
         files, warnings = self.validate_file_selection(file_ids, session_id)
         
@@ -267,7 +267,7 @@ class ProcessingSessionManager:
         session = self.db_service.db_manager.get_session()
         
         try:
-            # Get existing processing session
+            # Get existing processing set
             ps = session.query(ProcessingSession).filter(
                 ProcessingSession.id == session_id
             ).first()
@@ -293,7 +293,7 @@ class ProcessingSessionManager:
             grouped = self.is_flat_grouped(session, ps)
             staged_files = self._stage_files(session_folder, files, session_id, grouped)
             
-            # Create processing session file records
+            # Create processing set file records
             for staged_file in staged_files:
                 ps_file = ProcessingSessionFile(
                     processing_session_id=session_id,
@@ -314,7 +314,7 @@ class ProcessingSessionManager:
             # Update session info file
             self._update_session_info_file(session_folder, ps)
             
-            logger.info(f"Added {len(files)} files to processing session {session_id}")
+            logger.info(f"Added {len(files)} files to processing set {session_id}")
             if grouped:
                 self._regroup_after_change(session_id)
             return True
@@ -326,6 +326,100 @@ class ProcessingSessionManager:
         finally:
             session.close()
     
+    def remove_lights(self, session_id: str, wanted: Callable[[FitsFile], bool], dry_run: bool = False) -> Optional[Dict]:
+        """
+        Take light frames out of a processing set, along with the calibration that only they needed.
+
+        Only the staged links are removed, never the library's files.
+
+        Args:
+            wanted: Whether a light frame has to go
+
+        Returns:
+            What was removed, or would be. None if there is no such set.
+        """
+        session = self.db_service.db_manager.get_session()
+        try:
+            ps = session.get(ProcessingSession, session_id)
+            if not ps:
+                return None
+            rows = session.query(ProcessingSessionFile, FitsFile).join(
+                FitsFile, FitsFile.id == ProcessingSessionFile.fits_file_id
+            ).filter(ProcessingSessionFile.processing_session_id == session_id).order_by(ProcessingSessionFile.id).all()
+            gone, left, calibration = [], [], []
+            for row in rows:
+                if row[1].frame_type != 'LIGHT':
+                    calibration.append(row)
+                else:
+                    (gone if wanted(row[1]) else left).append(row)
+            if not gone:
+                raise ValueError("None of these light frames are in the processing set")
+            unneeded = self._unneeded_calibration(gone, left, calibration) if left else calibration
+
+            objects = {f.object for _, f in left}
+            result = {
+                'lights': len(gone),
+                'hours': round(sum(f.exposure or 0 for _, f in gone) / 3600, 2),
+                'lights_left': len(left),
+                'filters_lost': sorted({f.filter for _, f in gone if f.filter} - {f.filter for _, f in left}),
+                'calibration': dict(Counter(f.frame_type for _, f in unneeded)),
+                'objects_left': sorted(o for o in objects if o and o != 'CALIBRATION'),
+            }
+            if dry_run:
+                return result
+
+            grouped = self.is_flat_grouped(session, ps)
+            links = [Path(p.staged_path) for p, _ in gone + unneeded]
+            for p, _ in gone + unneeded:
+                session.delete(p)
+            removed = {f.object for _, f in gone} - objects
+            ps.objects = json.dumps([o for o in json.loads(ps.objects or '[]') if o not in removed])
+            ps.updated_at = datetime.now()
+            session.commit()
+
+            for link in links:
+                if link.is_symlink():
+                    link.unlink()
+            self._update_session_info_file(Path(ps.folder_path), ps)
+            logger.info(f"Removed {len(gone)} lights and {len(unneeded)} calibration files from processing set {session_id}")
+            if grouped:
+                self._regroup_after_change(session_id)
+            return result
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    @staticmethod
+    def _unneeded_calibration(gone: List[Tuple], left: List[Tuple], calibration: List[Tuple]) -> List[Tuple]:
+        """The calibration that fits lights that are going, but none that are left.
+
+        Anything that fitted neither was added on purpose, so it stays.
+        """
+        kinds = {
+            'DARK': lambda f: (f.camera, f.exposure),
+            'FLAT': lambda f: (f.camera, f.telescope, f.filter),
+            'BIAS': lambda f: f.camera,
+        }
+        flats = [row for row in calibration if row[0].subfolder == 'flats']
+
+        def used_flats(lights):
+            assignment, _ = flat_grouping.plan_groups(lights + flats)
+            folders = {assignment[p.id] for p, _ in lights}
+            return {p.id for p, _ in flats if assignment[p.id] in folders}
+
+        only_before = used_flats(gone + left) - used_flats(left)
+        unneeded = []
+        for p, f in calibration:
+            setup = kinds.get(f.frame_type)
+            if not setup:
+                continue
+            fits_gone, fits_left = (any(setup(light) == setup(f) for _, light in lights) for lights in (gone, left))
+            if (fits_gone and not fits_left) or p.id in only_before:
+                unneeded.append((p, f))
+        return unneeded
+
     def _flat_group_rows(self, session, session_id: str) -> List[Tuple[ProcessingSessionFile, FitsFile]]:
         """The session's lights and flats, with their catalog records."""
         return session.query(ProcessingSessionFile, FitsFile).join(
@@ -408,7 +502,7 @@ class ProcessingSessionManager:
         session = self.db_service.db_manager.get_session()
         
         try:
-            # Get ALL files in the processing session (both lights and existing calibration)
+            # Get ALL files in the processing set (both lights and existing calibration)
             existing_files = session.query(FitsFile).join(ProcessingSessionFile).filter(
                 ProcessingSessionFile.processing_session_id == session_id
             ).all()
@@ -494,7 +588,7 @@ class ProcessingSessionManager:
         The darks or bias to choose from, one set per imaging session, closest first.
 
         For each gain the lights use, the closest set with that gain is suggested,
-        unless the processing session already has one as good. Without a set with
+        unless the processing set already has one as good. Without a set with
         that gain, the closest of the others is. Age is measured from the middle light night to the
         middle of the set, with no limit.
         """
@@ -674,7 +768,7 @@ class ProcessingSessionManager:
 
     def add_calibration_to_session(self, session_id: str, 
                                  calibration_matches: Dict[str, List[CalibrationMatch]]) -> bool:
-        """Add selected calibration files to processing session."""
+        """Add selected calibration files to processing set."""
         all_files = []
         
         # Collect all files from selected matches
@@ -690,7 +784,7 @@ class ProcessingSessionManager:
         return self.add_files_to_session(session_id, file_ids)
     
     def _create_folder_structure(self, session_folder: Path):
-        """Create the processing session folder structure."""
+        """Create the processing set folder structure."""
         folders = [
             session_folder / "raw" / "calibration" / "darks",
             session_folder / "raw" / "calibration" / "bias",
@@ -733,7 +827,7 @@ class ProcessingSessionManager:
     
     def _stage_files(self, session_folder: Path, files: List[FitsFile], 
                     session_id: str, grouped: bool = False) -> List[Dict]:
-        """Create symbolic links for files in the processing session.
+        """Create symbolic links for files in the processing set.
 
         In the grouped layout, lights and flats start in the unmatched folder and
         group_flats() then moves them to the right one.
@@ -815,7 +909,7 @@ class ProcessingSessionManager:
     def _create_session_info_file(self, session_folder: Path, session_id: str, 
                                     name: str, objects: List[str], frame_counts: Dict[str, int],
                                     notes: Optional[str], files: Optional[List[FitsFile]] = None):
-        """Create a markdown info file for the processing session in centralized location."""
+        """Create a markdown info file for the processing set in centralized location."""
         
         # Store markdown in centralized Session_Notes folder from config
         # Extract year from session_id (format: YYYYMMDD_...)
@@ -842,9 +936,9 @@ class ProcessingSessionManager:
         
         raw_tree = self._raw_tree(session_id)
         
-        content = f"""# Processing Session: {name}
+        content = f"""# Processing Set: {name}
 
-**Session ID:** `{session_id}`  
+**Set ID:** `{session_id}`  
 **Created:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}  
 **Status:** Not Started  
 
@@ -892,7 +986,7 @@ class ProcessingSessionManager:
 _No processing steps completed yet_
 
 ---
-*Generated by FITS Cataloger Processing Session Manager*
+*Generated by FITS Cataloger Processing Set Manager*
 """
     
         with open(info_file, 'w') as f:
@@ -1102,9 +1196,9 @@ _No processing steps completed yet_
             default_references = '- **AstroBin URL:** _TBD_\n- **Social Media:** _TBD_'
 
             # Reconstruct file with updated sections and preserved custom content
-            content = f"""# Processing Session: {ps.name}
+            content = f"""# Processing Set: {ps.name}
 
-**Session ID:** `{ps.id}`
+**Set ID:** `{ps.id}`
 **Created:** {ps.created_at.strftime('%Y-%m-%d %H:%M:%S') if ps.created_at else datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
 **Status:** {ps.status or 'Not Started'}
 
@@ -1142,7 +1236,7 @@ _No processing steps completed yet_
 {preserved_sections.get('Processing History', '_No processing steps completed yet_')}
 
 ---
-*Generated by FITS Cataloger Processing Session Manager*
+*Generated by FITS Cataloger Processing Set Manager*
 """
 
             with open(info_file, 'w') as f:
@@ -1155,7 +1249,7 @@ _No processing steps completed yet_
                                          frame_counts, ps.notes, None)
         
     def list_processing_sessions(self, status_filter: Optional[str] = None) -> List[ProcessingSessionInfo]:
-        """List all processing sessions with optional status filter."""
+        """List all processing sets with optional status filter."""
         session = self.db_service.db_manager.get_session()
         
         try:
@@ -1210,7 +1304,7 @@ _No processing steps completed yet_
             session.close()    
     
     def get_processing_session(self, session_id: str) -> Optional[ProcessingSessionInfo]:
-        """Get details for a specific processing session."""
+        """Get details for a specific processing set."""
         sessions = self.list_processing_sessions()
         for session in sessions:
             if session.id == session_id:
@@ -1219,7 +1313,7 @@ _No processing steps completed yet_
     
     def update_session_status(self, session_id: str, status: str, 
                             notes: Optional[str] = None) -> bool:
-        """Update processing session status and optionally notes."""
+        """Update processing set status and optionally notes."""
         valid_statuses = ['not_started', 'in_progress', 'complete']
         if status not in valid_statuses:
             raise ValueError(f"Invalid status. Must be one of: {valid_statuses}")
@@ -1253,7 +1347,7 @@ _No processing steps completed yet_
             session_folder = Path(ps.folder_path)
             self._update_session_info_file(session_folder, ps)
 
-            logger.info(f"Updated processing session {session_id} status: {old_status} -> {status}")
+            logger.info(f"Updated processing set {session_id} status: {old_status} -> {status}")
             return True
             
         except Exception as e:
@@ -1274,7 +1368,7 @@ _No processing steps completed yet_
     def delete_processing_session(self, session_id: str, remove_files: bool = False,
                                   remove_notes: bool = False) -> bool:
         """
-        Delete a processing session's records.
+        Delete a processing set's records.
 
         remove_files also deletes its whole folder, including the final images.
         Links to the original FITS files go with it, the originals don't.
@@ -1296,7 +1390,7 @@ _No processing steps completed yet_
                 if processing_dir not in folder_path.resolve().parents:
                     raise ValueError(f"{folder_path} is not inside the processing folder, so it was not deleted")
                 shutil.rmtree(folder_path)
-                logger.info(f"Removed processing session folder: {folder_path}")
+                logger.info(f"Removed processing set folder: {folder_path}")
 
             # Delete database records (cascade will handle ProcessingSessionFile)
             session.delete(ps)
@@ -1308,7 +1402,7 @@ _No processing steps completed yet_
                 except OSError as e:
                     logger.warning(f"Failed to delete notes file for {session_id}: {e}")
 
-            logger.info(f"Deleted processing session {session_id}")
+            logger.info(f"Deleted processing set {session_id}")
             return True
             
         except Exception as e:

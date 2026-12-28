@@ -173,16 +173,27 @@ const SkyPicture = {
 const FRAMINGS_LISTED = 3;  // framings listed before "Show all"
 
 // How the light frames are framed, with a map. Pointing at a frame on the map or in the list marks it in both
+// One target's light frames from one imaging session
+const keyOf = (group) => `${group.session_id}|${group.object}`;
+
 const SkyFramings = {
     components: { 'sky-place': SkyPlace },
-    props: ['framings', 'map'],
-    data: () => ({ all: false, picked: null, over: null, width: 0 }),
+    props: ['framings', 'map', 'unplaced', 'busy'],
+    emits: ['remove'],
+    data: () => ({ all: false, picked: null, over: null, width: 0, open: [], ticked: [] }),
 
-    watch: { framings() { this.all = false; this.picked = this.over = null; } },
+    watch: { framings() { this.all = false; this.picked = this.over = null; this.open = []; this.ticked = []; } },
 
     computed: {
         marked() { return this.over ?? this.picked; },
         listed() { return this.all ? this.framings : this.framings.slice(0, FRAMINGS_LISTED); },
+        rows() {
+            const rows = this.listed.map((f, index) => ({ ...f, index, title: [f.targets.join(', '), f.camera, f.telescope].filter(Boolean).join(' · ') }));
+            return this.unplaced ? [...rows, { ...this.unplaced, index: null, title: 'Position not known' }] : rows;
+        },
+        chosen() { return this.framings.concat(this.unplaced || []).flatMap(f => f.sessions).filter(s => this.ticked.includes(keyOf(s))); },
+        chosenText() { return dashLights(this.chosen.reduce((sum, s) => sum + s.lights, 0), this.chosen.reduce((sum, s) => sum + s.seconds, 0)); },
+        severalTargets() { return new Set(this.framings.concat(this.unplaced || []).flatMap(f => f.sessions.map(s => s.name))).size > 1; },
         unit() { return this.map.width / (this.width || 400); },  // one pixel of the screen
 
         // Each number is on a corner of its frame, as far as possible from the other numbers
@@ -234,14 +245,31 @@ const SkyFramings = {
                 </div>
                 <div style="flex: 1 1 300px; min-width: 0">
                     <ul>
-                        <li v-for="(f, i) in listed" :key="i" class="px-2 py-2 border-b border-gray-100" :class="{ 'framing-marked': map && marked === i }" @mouseenter="over = i" @mouseleave="over = null">
-                            <component :is="map ? 'button' : 'span'" :type="map ? 'button' : null" class="block w-full text-left text-sm" :aria-pressed="map ? picked === i : null" @click="pick(i)" @focus="over = i" @blur="over = null">
-                                <strong v-if="map">{{ i + 1 }}. </strong>{{ f.targets.join(', ') }} · {{ [f.camera, f.telescope].filter(Boolean).join(' · ') }} · {{ f.lights.toLocaleString() }} lights
+                        <li v-for="(f, i) in rows" :key="i" class="px-2 py-2 border-b border-gray-100" :class="{ 'framing-marked': map && f.index !== null && marked === f.index }" @mouseenter="over = f.index" @mouseleave="over = null">
+                            <component :is="map && f.index !== null ? 'button' : 'span'" :type="map && f.index !== null ? 'button' : null" class="block w-full text-left text-sm" :aria-pressed="map && f.index !== null ? picked === f.index : null" @click="pick(f.index)" @focus="over = f.index" @blur="over = null">
+                                <strong v-if="map && f.index !== null">{{ f.index + 1 }}. </strong>{{ f.title }}
+                                <span class="block"><strong>{{ dashLights(f.lights, f.seconds) }}</strong> <span class="text-gray-600">({{ filtersOf(f) }})</span></span>
                             </component>
-                            <sky-place :ra="f.ra" :dec="f.dec" :rotation="f.rotation"></sky-place>
+                            <sky-place v-if="f.index !== null" :ra="f.ra" :dec="f.dec" :rotation="f.rotation"></sky-place>
+                            <button type="button" class="dash-button small mt-2" :aria-expanded="open.includes(i)" @click="toggle(i)">{{ open.includes(i) ? 'Hide' : 'Show' }} imaging sessions ({{ f.sessions.length }})</button>
+                            <div v-if="open.includes(i)" class="mt-1 text-sm">
+                                <label v-if="f.sessions.length > 1" class="add-choice font-semibold">
+                                    <input type="checkbox" :checked="f.sessions.every(isTicked)" :indeterminate.prop="f.sessions.some(isTicked) && !f.sessions.every(isTicked)" @change="tick(f.sessions, $event.target.checked)">All of them
+                                </label>
+                                <label v-for="s in f.sessions" :key="s.session_id + s.object" class="add-choice">
+                                    <input type="checkbox" :checked="isTicked(s)" @change="tick([s], $event.target.checked)">
+                                    <span class="flex-1">{{ s.date ? dashDate(s.date) : 'No date' }}<template v-if="severalTargets"> · {{ s.name }}</template> · {{ s.filters.map(x => x.name).join(', ') }}</span>
+                                    <span class="whitespace-nowrap">{{ dashLights(s.lights, s.seconds) }}</span>
+                                </label>
+                            </div>
                         </li>
                     </ul>
                     <button v-if="framings.length > ${FRAMINGS_LISTED}" type="button" class="dash-button small mt-2" :aria-expanded="all" @click="all = !all">{{ all ? 'Show fewer' : 'Show all ' + framings.length }}</button>
+                    <div v-if="chosen.length" class="flex flex-wrap items-center gap-3 mt-3 text-sm">
+                        <strong aria-live="polite">{{ chosenText }}</strong>
+                        <button type="button" class="dash-button small" @click="ticked = []">Clear</button>
+                        <button type="button" class="dash-button small danger" :disabled="busy" @click="$emit('remove', chosen)">Remove from set…</button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -253,8 +281,17 @@ const SkyFramings = {
             const [a, b] = points[(i + 1) % points.length];
             return sum + x * b - a * y;
         }, 0)) / 2,
+        dashDate,
+        dashLights,
+        filtersOf: ({ filters }) => filters.length === 1 ? filters[0].name : filters.map(f => `${f.name} ${(f.seconds / 3600).toFixed(1)} h`).join(', '),
+        isTicked(session) { return this.ticked.includes(keyOf(session)); },
+        tick(sessions, on) {
+            const keys = sessions.map(keyOf);
+            this.ticked = this.ticked.filter(key => !keys.includes(key)).concat(on ? keys : []);
+        },
+        toggle(row) { this.open = this.open.includes(row) ? this.open.filter(i => i !== row) : [...this.open, row]; },
         pick(index) {
-            if (!this.map) return;
+            if (!this.map || index === null) return;
             this.picked = this.picked === index ? null : index;
             if (this.picked >= FRAMINGS_LISTED) this.all = true;
         },

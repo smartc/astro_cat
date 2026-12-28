@@ -6,9 +6,10 @@ import logging
 import traceback
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Body
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, func
 
@@ -147,7 +148,7 @@ async def get_imaging_sessions(
                                        telescopes, objects, filters, frame_types, used)
 
         total = query.count()
-        # Hours over all pages, and how many of them aren't in a processing session
+        # Hours over all pages, and how many of them aren't in a processing set
         seconds, used_seconds = session.query(
             func.sum(FitsFile.exposure), func.sum(FitsFile.exposure * is_used(session))
         ).filter(
@@ -192,6 +193,33 @@ async def get_imaging_sessions(
     except Exception as e:
         logger.error(f"Error fetching imaging sessions: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+class SessionLights(BaseModel):
+    session_ids: List[str]
+
+
+@router.post("/lights")
+def get_session_lights(request: SessionLights, db: Session = Depends(get_db_session)):
+    """The light frames of imaging sessions by target and filter, to choose which go in a processing set."""
+    sessions = {}
+    for f in db.query(
+        FitsFile.id, FitsFile.imaging_session_id, FitsFile.object, FitsFile.filter, FitsFile.exposure,
+        FitsFile.obs_date, FitsFile.camera, FitsFile.telescope,
+    ).filter(FitsFile.imaging_session_id.in_(request.session_ids), *light_frames()).order_by(
+            FitsFile.obs_date, FitsFile.id):
+        session = sessions.setdefault(f.imaging_session_id, {
+            'session_id': f.imaging_session_id, 'date': f.obs_date,
+            'camera': f.camera, 'telescope': f.telescope, 'targets': {}})
+        target = session['targets'].setdefault(f.object, {
+            'object': f.object, 'name': display_name(f.object), 'filters': {}})
+        name = f.filter or 'No filter'
+        part = target['filters'].setdefault(name, {'name': name, 'seconds': 0, 'file_ids': []})
+        part['seconds'] += f.exposure or 0
+        part['file_ids'].append(f.id)
+    for session in sessions.values():
+        session['targets'] = [{**t, 'filters': list(t['filters'].values())} for t in session['targets'].values()]
+    return {'sessions': list(sessions.values())}
+
 
 @router.get("/{session_id}/details")
 async def get_imaging_session_details(
@@ -291,7 +319,7 @@ async def get_imaging_session_details(
                         objects_data[obj_name]['filter_data'][filter_name]['exposures'][exp_time] = []
                     objects_data[obj_name]['filter_data'][filter_name]['exposures'][exp_time].append(file.id)
         
-        # How much of each target is in processing sessions, counted as on the session's card
+        # How much of each target is in processing sets, counted as on the session's card
         use = {target: (lights, used, night) for target, lights, used, night in session.query(
             FitsFile.object, func.count(FitsFile.id), func.sum(is_used(session)), func.max(FitsFile.obs_date),
         ).filter(FitsFile.imaging_session_id == session_id, *light_frames()).group_by(FitsFile.object)}
@@ -616,15 +644,15 @@ async def get_processing_sessions_for_imaging_session(
     session: Session = Depends(get_db_session)
 ):
     """
-    Get all processing sessions that use files from this imaging session.
-    Returns processing session details including frame counts.
+    Get all processing sets that use files from this imaging session.
+    Returns processing set details including frame counts.
     """
     try:
         from models import ProcessingSession, ProcessingSessionFile
         from sqlalchemy import func, distinct
         import json
         
-        # Find all processing sessions that contain files from this imaging session
+        # Find all processing sets that contain files from this imaging session
         # We need to join: ProcessingSession -> ProcessingSessionFile -> FitsFile
         # and filter where FitsFile.session_id matches our imaging session_id
         
@@ -641,7 +669,7 @@ async def get_processing_sessions_for_imaging_session(
         if not processing_sessions:
             return []
         
-        # Build response with file counts for each processing session
+        # Build response with file counts for each processing set
         result = []
         for ps in processing_sessions:
             # Get file counts by frame type for files from THIS imaging session
@@ -680,5 +708,5 @@ async def get_processing_sessions_for_imaging_session(
         return result
         
     except Exception as e:
-        logger.error(f"Error fetching processing sessions for imaging session {session_id}: {e}")
+        logger.error(f"Error fetching processing sets for imaging session {session_id}: {e}")
         raise HTTPException(status_code=500, detail=str(e))

@@ -30,7 +30,7 @@
         <div class="session-info-bar">
             <div v-if="sessionDetails" class="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div>
-                    <span class="text-gray-600 text-xs uppercase tracking-wide">Session</span>
+                    <span class="text-gray-600 text-xs uppercase tracking-wide">Set</span>
                     <div class="font-mono text-green-600 font-semibold">{{ sessionId }}</div>
                 </div>
                 <div>
@@ -51,7 +51,7 @@
                 </div>
             </div>
             <div v-else class="flex items-center gap-4">
-                <span class="text-gray-400 text-sm">{{ restoredPath ? 'Restored from S3:' : 'Session:' }}</span>
+                <span class="text-gray-400 text-sm">{{ restoredPath ? 'Restored from S3:' : 'Set:' }}</span>
                 <span class="font-mono text-green-600 font-semibold">{{ restoredPath || sessionId || 'Loading...' }}</span>
             </div>
         </div>
@@ -269,7 +269,7 @@
                 if (this.restoredPath) {
                     this.loadWebDAVInfo();
                 } else if (!this.sessionId) {
-                    this.showError('No session ID provided');
+                    this.showError('No set ID provided');
                 } else {
                     this.loadProcessingSessionDetails();
                     this.loadWebDAVInfo();

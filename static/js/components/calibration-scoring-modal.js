@@ -1,7 +1,7 @@
 /**
  * Calibration Scoring Modal Component
  *
- * Runs the calibration scoring analysis for a processing session and displays:
+ * Runs the calibration scoring analysis for a processing set and displays:
  *   - One row per group of lights, with the match for darks, flats and bias;
  *     open a row for the details. Groups with problems come first
  *   - Markdown report (downloadable)
@@ -64,7 +64,7 @@ const CalibrationScoringModal = {
 
                         <!-- Nothing to score -->
                         <div v-if="!groups.length || !hasCalibration" class="text-center py-10">
-                            <p class="text-lg font-semibold text-gray-800">{{ groups.length ? 'This session has no calibration frames yet' : 'This session has no lights to score' }}</p>
+                            <p class="text-lg font-semibold text-gray-800">{{ groups.length ? 'This set has no calibration frames yet' : 'This set has no lights to score' }}</p>
                             <p v-if="groups.length" class="text-gray-600 mt-2 mb-4">
                                 Its {{ lightCount }} lights are in {{ groups.length }} {{ groups.length === 1 ? 'group' : 'groups' }} of the same camera, filter and exposure. Add darks, flats and bias, then score them here.
                             </p>
@@ -100,7 +100,7 @@ const CalibrationScoringModal = {
                                     <div v-for="c in group.checks" :key="c.type" class="mb-2">
                                         <strong>{{ c.label }}</strong>
                                         <template v-if="c.best">: {{ c.best.count }} frames from {{ (c.best.obs_dates || []).slice(0, 2).map(d => dashDate(d)).join('; ') || 'an unknown date' }}, score {{ c.best.score.toFixed(0) }}</template>
-                                        <template v-else>: none in this session</template>
+                                        <template v-else>: none in this set</template>
                                         <ul v-if="c.issues.length" class="list-disc list-inside text-gray-700">
                                             <li v-for="issue in c.issues" :key="issue">{{ issue }}</li>
                                         </ul>

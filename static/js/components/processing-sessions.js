@@ -1,12 +1,12 @@
 /**
- * Processing Sessions Component
- * Handles processing session list and operations (not modals)
+ * Processing Sets Component
+ * Handles processing set list and operations (not modals)
  */
 
 const ProcessingSessionsComponent = {
     data() {
         return {
-            // Processing Sessions Data
+            // Processing Sets Data
             processingSessions: [],
             processingSessionPagination: { page: 1, limit: 20, total: 0, pages: 0 },
             processingSessionStatusFilter: '',
@@ -52,8 +52,8 @@ const ProcessingSessionsComponent = {
                 this.processingSessionPagination.pages = response.data.pagination.pages;
                 
             } catch (error) {
-                console.error('Error loading processing sessions:', error);
-                this.errorMessage = 'Failed to load processing sessions';
+                console.error('Error loading processing sets:', error);
+                this.errorMessage = 'Failed to load processing sets';
             } finally {
                 this.loading = false;
             }
@@ -101,7 +101,7 @@ const ProcessingSessionsComponent = {
         //         await window.refreshStats();
 
         //     } catch (error) {
-        //         console.error('Error updating processing session status:', error);
+        //         console.error('Error updating processing set status:', error);
         //         this.errorMessage = `Failed to update status: ${error.response?.data?.detail || error.message}`;
         //     }
         // },

@@ -4,7 +4,7 @@
  * Faceted search over imaging sessions. Each selector's options are narrowed
  * by the other selections (server computes facets), results are grouped by
  * imaging session, and selected sessions' matching files can be handed to the
- * existing "add to new / existing processing session" modals.
+ * existing "add to new / existing processing set" modals.
  */
 
 const SessionSearchModal = {
@@ -95,8 +95,8 @@ const SessionSearchModal = {
                 <div class="flex justify-between items-center px-6 py-4 border-t">
                     <span class="text-xs text-gray-500">Only files matching the criteria are added from each selected session.</span>
                     <div class="flex space-x-3">
-                        <button @click="addToProcessing('new')" :disabled="!selectedIds.length || busy" class="btn btn-green">➕ Add to New Processing Session</button>
-                        <button @click="addToProcessing('existing')" :disabled="!selectedIds.length || busy" class="btn btn-blue">📁 Add to Existing Session</button>
+                        <button @click="addToProcessing('new')" :disabled="!selectedIds.length || busy" class="btn btn-green">➕ Add to New Processing Set</button>
+                        <button @click="addToProcessing('existing')" :disabled="!selectedIds.length || busy" class="btn btn-blue">📁 Add to Existing Processing Set</button>
                     </div>
                 </div>
             </div>

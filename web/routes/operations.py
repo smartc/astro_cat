@@ -133,7 +133,7 @@ def _run_scan_sync(task_id: str, filepaths: list = None):
 
             # Get sessions and catalog files
             sessions_to_catalog = processed_cataloger.get_processing_sessions(processing_dir)
-            logger.info(f"Found {len(sessions_to_catalog)} processing session(s) to catalog")
+            logger.info(f"Found {len(sessions_to_catalog)} processing set(s) to catalog")
 
             for session_info in sessions_to_catalog:
                 processed_cataloger.catalog_session(session_info)
@@ -171,7 +171,7 @@ def _run_scan_sync(task_id: str, filepaths: list = None):
 
             # Get sessions and catalog files
             sessions_to_catalog = processed_cataloger.get_processing_sessions(processing_dir)
-            logger.info(f"Found {len(sessions_to_catalog)} processing session(s) to catalog")
+            logger.info(f"Found {len(sessions_to_catalog)} processing set(s) to catalog")
 
             for session_info in sessions_to_catalog:
                 processed_cataloger.catalog_session(session_info)
@@ -503,7 +503,7 @@ def _delete_folder_records(db_service, folder) -> int:
 
 @router.get("/orphans")
 async def get_orphans(db_service = Depends(get_db_service)):
-    """Orphan counts plus the non-adopted processing sessions that have no files."""
+    """Orphan counts plus the non-adopted processing sets that have no files."""
     return {
         "counts": db_service.get_orphaned_records(),
         "processing_sessions": db_service.list_orphaned_processing_sessions(),
@@ -524,9 +524,9 @@ async def relink_orphans(db_service = Depends(get_db_service)):
 async def cleanup_orphans(db_service = Depends(get_db_service)):
     """Delete orphaned records.
 
-    Removes imaging sessions with no files, non-adopted processing sessions with no
+    Removes imaging sessions with no files, non-adopted processing sets with no
     files, and processing-file links that cannot be relinked. Relinkable links are
-    repaired first, and adopted processing sessions are never touched.
+    repaired first, and adopted processing sets are never touched.
     """
     if bg_tasks.is_operation_in_progress():
         raise HTTPException(status_code=409, detail="Operation already in progress")

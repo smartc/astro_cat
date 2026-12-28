@@ -24,6 +24,7 @@ createApp({
         'imaging-session-detail-modal': ImagingSessionDetailModal,
         'calibration-modal': CalibrationModalComponent,
         'delete-session-dialog': DeleteSessionDialog,
+        'add-to-set-dialog': AddToSetDialog,
         'processing-session-details-modal': ProcessingSessionDetailsModal,
         'calibration-scoring-modal': CalibrationScoringModal,
         'processing-session-modals': ProcessingSessionModals,

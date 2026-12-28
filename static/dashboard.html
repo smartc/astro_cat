@@ -64,7 +64,7 @@
             <!-- Imaging Sessions Tab -->
             <imaging-sessions-tab v-show="activeTab === 'imaging-sessions'"></imaging-sessions-tab>
 
-            <!-- Processing Sessions Tab -->
+            <!-- Processing Sets Tab -->
             <processing-sessions-tab v-show="activeTab === 'processing-sessions'"></processing-sessions-tab>
 
             <!-- Operations Tab -->
@@ -89,6 +89,7 @@
         <session-search-modal ref="sessionSearchModal"></session-search-modal>
         <processing-session-modals ref="processingModals"></processing-session-modals>
         <delete-session-dialog ref="deleteSessionDialog"></delete-session-dialog>
+        <add-to-set-dialog ref="addToSetDialog"></add-to-set-dialog>
     </div>
 
     <!-- Existing Scripts -->
@@ -107,6 +108,7 @@
     <script src="/static/js/components/calibration-scoring-modal.js"></script>
     <script src="/static/js/components/processing-session-modals.js"></script>
     <script src="/static/js/components/delete-session-dialog.js"></script>
+    <script src="/static/js/components/add-to-set-dialog.js"></script>
     <script src="/static/js/components/session-search-modal.js"></script>
     <script src="/static/js/components/targets-tab.js"></script>
     <script src="/static/js/components/imaging-history.js"></script>

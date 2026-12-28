@@ -1,6 +1,6 @@
 /**
  * Calibration Modal Component
- * Finds the calibration sets that fit a processing session, and adds the ones you tick
+ * Finds the calibration sets that fit a processing set, and adds the ones you tick
  */
 
 const degrees = (angle) => `${Math.round(angle * 10) / 10}°`;
@@ -19,8 +19,8 @@ const FlatSet = {
         <span class="text-gray-600">{{ set.file_count }} files</span>
         <span v-if="set.angle !== null" class="text-gray-600">angle {{ degrees(set.angle) }}</span>
         <span v-if="option.angle_mismatch" class="dash-pill bg-yellow-100 text-yellow-800">Mismatched angle</span>
-        <span v-if="!set.file_ids.length" class="dash-pill bg-blue-100 text-blue-800">In this session</span>
-        <span v-else-if="set.file_ids.length < set.file_count" class="text-gray-600">{{ set.file_ids.length }} not in this session yet</span>
+        <span v-if="!set.file_ids.length" class="dash-pill bg-blue-100 text-blue-800">In this set</span>
+        <span v-else-if="set.file_ids.length < set.file_count" class="text-gray-600">{{ set.file_ids.length }} not in this set yet</span>
     `,
     methods: { dashDate, degrees },
 };
@@ -46,13 +46,13 @@ const CalibrationModalComponent = {
                     </div>
 
                     <p v-else-if="!types.length" class="text-center text-gray-600 py-8">
-                        No calibration sets fit this session.
+                        No calibration frames fit this processing set.
                         Darks need the same camera and exposure, flats the same camera, telescope and filter within 90 days, and bias the same camera.
                     </p>
 
                     <template v-else>
                         <p class="text-sm text-gray-600 mb-4">
-                            {{ needed ? 'The best sets are ticked.' : 'This session already has the best sets.' }}
+                            {{ needed ? 'The best sets are ticked.' : 'This set already has the best sets.' }}
                             Each imaging session gets its own flats when it has them, otherwise the closest within 90 days. Recent flats at the same camera angle come before any at a different angle.
                         </p>
 
@@ -126,8 +126,8 @@ const CalibrationModalComponent = {
                                                     <span>lights gain {{ set.light_gains.join(', ') }}</span>
                                                     <span class="dash-pill bg-yellow-100 text-yellow-800">Mismatched gain</span>
                                                 </template>
-                                                <span v-if="inSession(set)" class="dash-pill bg-blue-100 text-blue-800">In this session</span>
-                                                <span v-else-if="set.file_ids.length < set.file_count">{{ set.file_ids.length }} not in this session yet</span>
+                                                <span v-if="inSession(set)" class="dash-pill bg-blue-100 text-blue-800">In this set</span>
+                                                <span v-else-if="set.file_ids.length < set.file_count">{{ set.file_ids.length }} not in this set yet</span>
                                                 <span class="dash-pill" :class="age(set.days_from_lights, type.key).class">{{ age(set.days_from_lights, type.key).text }}</span>
                                             </span>
                                             <span class="block text-xs text-gray-500 font-mono break-all">{{ set.capture_session_id }}</span>
@@ -239,7 +239,7 @@ const CalibrationModalComponent = {
                 if (this.changedChoices.length) await ApiService.processingSessions.setFlatChoices(this.sessionId, this.changedChoices);
                 if (count) await ApiService.processingSessions.addFiles(this.sessionId, this.tickedIds);
                 this.close();
-                alert(count ? `Added ${count} calibration files to the session.` : 'Saved your choice of flats.');
+                alert(count ? `Added ${count} calibration files to the set.` : 'Saved your choice of flats.');
                 await this.$root.loadProcessingSessions();
                 await window.refreshStats();
             } catch (error) {

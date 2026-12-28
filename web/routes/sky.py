@@ -7,16 +7,18 @@ import math
 import sys
 import threading
 from collections import Counter
+from itertools import combinations
 from typing import Dict, List, Optional
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import sky_solver
 import xisf
-from models import FinalSolution, FitsFile, ProcessingSession, SkySolution
+from models import FinalSolution, FitsFile, ProcessingSession, ProcessingSessionFile, SkySolution
 from sky_catalog import Solution, directions, map_of, objects_in
 from thumbnails import chosen_final, final_images
 from web.dependencies import get_config, get_db_session
@@ -25,6 +27,8 @@ from web.routes.overview import display_name, light_frames, solved_lights
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api")
+
+MAP_LIMIT = 30  # degrees; frames further apart would only be dots on a map
 
 
 @router.get("/imaging-sessions/{session_id}/sky")
@@ -39,25 +43,29 @@ def get_session_sky(session_id: str, db: Session = Depends(get_db_session)) -> D
 
 @router.get("/processing-sessions/{session_id}/sky")
 def get_processing_session_sky(session_id: str, db: Session = Depends(get_db_session)) -> dict:
-    """Where a processing session's picture points, and how its light frames are framed.
+    """Where a processing set's picture points, and how its light frames are framed.
 
     The picture is a final image, if there is one,
     or else one of the solved light frames.
     """
     ps = db.get(ProcessingSession, session_id)
     if not ps:
-        raise HTTPException(status_code=404, detail="Processing session not found")
+        raise HTTPException(status_code=404, detail="Processing set not found")
     lights = solved_lights(db, session_id)
     final = chosen_final(ps.folder_path, ps.thumbnail_file)
     if final:
         solution = sky_solver.final_solution(db, final['path'])
     else:
         solution = sky_solver.as_solution(lights[0][1]) if lights else None
-    framings = _framings(lights)
+    groups = _light_groups(db, session_id)
+    framings = _framings(lights, groups)
+    placed = {(frame.imaging_session_id, frame.object) for _, _, frame in lights}
+    unplaced = [g for key, g in groups.items() if key not in placed]
     return {
         'picture': 'final' if final else 'light' if lights else None,
         'sky': solution and _describe(solution),
         'framings': framings,
+        'unplaced': _totals(unplaced) if unplaced else None,
         'map': _map(framings, solution if final else None),
         'can_save': bool(final and solution and _unsolved_xisf(final['path'])),
     }
@@ -82,34 +90,77 @@ def _rotation(solution) -> float:
     return round((solution.orientation + 180) % 360, 1) % 360
 
 
-def _framings(lights) -> List[dict]:
+def _light_groups(db: Session, session_id: str) -> Dict[tuple, dict]:
+    """All light frames of a processing set, by imaging session and target."""
+    groups = {}
+    for imaging_session, target, filter_name, count, seconds, night in db.query(
+        FitsFile.imaging_session_id, FitsFile.object, FitsFile.filter,
+        func.count(FitsFile.id), func.sum(FitsFile.exposure), func.min(FitsFile.obs_date),
+    ).join(ProcessingSessionFile, ProcessingSessionFile.fits_file_id == FitsFile.id).filter(
+        ProcessingSessionFile.processing_session_id == session_id, FitsFile.frame_type == 'LIGHT',
+    ).group_by(FitsFile.imaging_session_id, FitsFile.object, FitsFile.filter):
+        group = groups.setdefault((imaging_session, target), {
+            'session_id': imaging_session, 'object': target, 'name': display_name(target or 'No target'),
+            'date': night, 'lights': 0, 'seconds': 0, 'filters': []})
+        group['lights'] += count
+        group['seconds'] += seconds or 0
+        group['filters'].append({'name': filter_name or 'No filter', 'seconds': seconds or 0})
+    return groups
+
+
+def _totals(groups: List[dict]) -> dict:
+    filters = {}
+    for g in groups:
+        for f in g['filters']:
+            filters[f['name']] = filters.get(f['name'], 0) + f['seconds']
+    return {
+        'lights': sum(g['lights'] for g in groups),
+        'seconds': sum(g['seconds'] for g in groups),
+        'filters': [{'name': name, 'seconds': s} for name, s in sorted(filters.items(), key=lambda f: -f[1])],
+        'sessions': sorted(groups, key=lambda g: (str(g['date']), g['name'])),
+    }
+
+
+def _framings(lights, groups: Dict[tuple, dict]) -> List[dict]:
     """The different ways that the light frames are framed, most lights first."""
     framings = []
-    for count, row, frame in lights:
+    for _, row, frame in lights:
+        group = groups[frame.imaging_session_id, frame.object]
         for f in framings:
             field = row.width * row.scale / 3600
             off = math.hypot(((f['ra'] - row.ra + 180) % 360 - 180) * math.cos(math.radians(row.dec)), f['dec'] - row.dec)
             # Turned by half a circle it's the same framing, from the other side of the meridian
             turned = abs((f['rotation'] - _rotation(row) + 90) % 180 - 90)
             if f['camera'] == frame.camera and f['telescope'] == frame.telescope and off < field / 10 and turned < 5:
-                f['lights'] += count
-                f['targets'].add(display_name(frame.object))
+                f['groups'].append(group)
                 break
         else:
-            framings.append({'targets': {display_name(frame.object)}, 'camera': frame.camera, 'telescope': frame.telescope,
-                             'lights': count, 'ra': row.ra, 'dec': row.dec, 'rotation': _rotation(row),
+            framings.append({'groups': [group], 'camera': frame.camera, 'telescope': frame.telescope,
+                             'ra': row.ra, 'dec': row.dec, 'rotation': _rotation(row),
                              'solution': sky_solver.as_solution(row)})
     for f in framings:
-        f['targets'] = sorted(f['targets'])
+        members = f.pop('groups')
+        f['targets'] = sorted({g['name'] for g in members})
+        f.update(_totals(members))
     return sorted(framings, key=lambda f: -f['lights'])
 
 
+def _apart(a: Solution, b: Solution) -> float:
+    """Degrees between the centers of two frames."""
+    dec_a, dec_b, ra = math.radians(a.dec), math.radians(b.dec), math.radians(a.ra - b.ra)
+    cosine = math.sin(dec_a) * math.sin(dec_b) + math.cos(dec_a) * math.cos(dec_b) * math.cos(ra)
+    return math.degrees(math.acos(max(-1, min(1, cosine))))
+
+
 def _map(framings: List[dict], final: Optional[Solution]) -> Optional[dict]:
-    """A map of the framings, if there is more than one. Gives each of them its outline."""
+    """A map of the framings, if there is more than one and they are near each other. Gives each of them its outline."""
     frames = [f.pop('solution') for f in framings]
     if len(frames) < 2:
         return None
-    chart, outlines = map_of(frames + ([final] if final else []))
+    every = frames + ([final] if final else [])
+    if any(_apart(a, b) > MAP_LIMIT for a, b in combinations(every, 2)):
+        return None
+    chart, outlines = map_of(every)
     for f, outline in zip(framings, outlines):
         f['outline'] = outline
     objects = [o for o in objects_in(chart) if not o['partly'] and o['kind'] != 'star' and o['rx'] < chart.width / 2]
@@ -145,7 +196,7 @@ def save_solution(session_id: str, request: SaveSolution, db: Session = Depends(
     """Write a final image's solution into its XISF file. This goes on in the background."""
     ps = db.get(ProcessingSession, session_id)
     if not ps:
-        raise HTTPException(status_code=404, detail="Processing session not found")
+        raise HTTPException(status_code=404, detail="Processing set not found")
     image = next((i for i in final_images(ps.folder_path) if i['file'] == request.file), None)
     source = image and _unsolved_xisf(image['path'])
     solution = image and sky_solver.final_solution(db, image['path'])

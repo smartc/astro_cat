@@ -1,6 +1,6 @@
 """
 WebDAV Server Module for FITS Cataloger
-Provides file access to processing sessions via WebDAV protocol.
+Provides file access to processing sets via WebDAV protocol.
 """
 
 import logging
@@ -25,7 +25,7 @@ RESTORED_SHARE = "restored"
 
 
 class WebDAVServer:
-    """WebDAV server for serving processing session files."""
+    """WebDAV server for serving processing set files."""
     
     def __init__(self, processing_dir: Path, host: str = "127.0.0.1", port: int = 8082,
                  restore_dir: Optional[Path] = None):
@@ -33,7 +33,7 @@ class WebDAVServer:
         Initialize WebDAV server.
         
         Args:
-            processing_dir: Root directory containing processing sessions
+            processing_dir: Root directory containing processing sets
             host: Host address to bind to
             port: Port to listen on
             restore_dir: Folder with files restored from S3, shared read-only
@@ -155,7 +155,7 @@ def start_webdav_server(processing_dir: Path, host: str = None, port: int = 8082
     Start the global WebDAV server instance.
 
     Args:
-        processing_dir: Root directory for processing sessions
+        processing_dir: Root directory for processing sets
         host: Host to bind to (default: based on ASTROCAT_BIND_EXTERNAL env var)
         port: Port to listen on
         restore_dir: Folder with files restored from S3

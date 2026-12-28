@@ -1,5 +1,5 @@
 /**
- * Processing Session Details Modal Component
+ * Processing Set Details Modal Component
  * ONLY CHANGED: Updated processed files stats tables to match imaging sessions table style
  * and added formatBytes() function for smart file size formatting
  */
@@ -13,7 +13,7 @@ const ProcessingSessionDetailsModal = {
                     <starfield-background :num-stars="30" :min-size="0.3" :max-size="0.7"></starfield-background>
                     <div class="relative z-10">
                         <div class="flex justify-between items-center">
-                            <h2 class="text-xl font-bold">Processing Session Details</h2>
+                            <h2 class="text-xl font-bold">Processing Set Details</h2>
                             <button data-dialog-close aria-label="Close" @click="closeSessionDetailsModal" class="text-white hover:text-gray-200">
                                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
@@ -22,10 +22,10 @@ const ProcessingSessionDetailsModal = {
                         </div>
                         <!-- Session ID (clickable to copy) -->
                         <div v-if="currentSessionDetails" class="mt-2 text-sm">
-                            <span class="text-gray-200 mr-2">🆔 Session ID:</span>
+                            <span class="text-gray-200 mr-2">🆔 Set ID:</span>
                             <code @click="copySessionIdToClipboard" 
                                   class="bg-white bg-opacity-20 px-2 py-1 rounded cursor-pointer hover:bg-opacity-30 transition-colors"
-                                  title="Click to copy session ID">
+                                  title="Click to copy the set ID">
                                 {{ currentSessionDetails.id }}
                             </code>
                         </div>
@@ -46,7 +46,7 @@ const ProcessingSessionDetailsModal = {
                     <!-- Loading State -->
                     <div v-if="sessionDetailsLoading" class="flex justify-center items-center py-12">
                         <div class="spinner"></div>
-                        <span class="ml-3 text-gray-600">Loading session details...</span>
+                        <span class="ml-3 text-gray-600">Loading set details...</span>
                     </div>
                     
                     <div v-else-if="currentSessionDetails">
@@ -55,10 +55,10 @@ const ProcessingSessionDetailsModal = {
                             <div class="flex flex-wrap justify-between items-start gap-3 mb-4">
                                 <div class="flex items-start gap-4">
                                     <div v-if="picture" class="flex-shrink-0 text-center" style="width: 112px">
-                                        <dash-picture class="rounded" :src="$root.thumbnail.processingSession(currentSessionDetails.id)" alt="This session's card image"></dash-picture>
+                                        <dash-picture class="rounded" :src="$root.thumbnail.processingSession(currentSessionDetails.id)" alt="This set's card image"></dash-picture>
                                         <button v-if="canChange" type="button" class="text-xs text-gray-600 underline hover:text-gray-900" aria-label="Change the card image" :aria-expanded="choosingImage" @click="choosingImage = !choosingImage">{{ choosingImage ? 'Done' : 'Change' }}</button>
                                     </div>
-                                    <h3 class="text-xl font-bold text-blue-900">Session Summary</h3>
+                                    <h3 class="text-xl font-bold text-blue-900">Set Summary</h3>
                                 </div>
                                 <div class="flex flex-wrap items-start gap-4">
                                     <!-- Action Buttons -->
@@ -134,7 +134,7 @@ const ProcessingSessionDetailsModal = {
                             <!-- Choosing the card image -->
                             <div v-if="choosingImage && finalImages" class="bg-white border border-gray-200 rounded-lg p-4 mb-6">
                                 <div class="flex flex-wrap items-center justify-between gap-3">
-                                    <h3 class="font-semibold text-gray-800">Choose the image for this session</h3>
+                                    <h3 class="font-semibold text-gray-800">Choose the image for this set</h3>
                                     <button v-if="finalImages.chosen" type="button" class="dash-button small" @click="chooseImage(null)">Always use the newest</button>
                                 </div>
                                 <div class="picture-choices mt-4">
@@ -153,7 +153,7 @@ const ProcessingSessionDetailsModal = {
                                     </p>
                                     <div v-if="currentSessionDetails?.adopted" class="mt-1 flex items-center gap-2">
                                         <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800"
-                                              title="Adopted sessions are kept even though they have no files in the catalog">
+                                              title="Adopted sets are kept even though they have no files in the catalog">
                                             Legacy (adopted)
                                         </span>
                                         <button @click="setAdopted(false)"
@@ -238,10 +238,11 @@ const ProcessingSessionDetailsModal = {
                                 <button v-if="picture.can_save" type="button" class="dash-button small" :disabled="savingNow" @click="saveSolution">Save position in the XISF file</button>
                                 <span role="status">{{ savingText }}</span>
                             </div>
+                        </div>
 
-                            <div v-if="picture.framings.length && (!picture.sky || picture.framings.length > 1)" class="mt-4">
-                                <sky-framings :key="currentSessionDetails.id" :framings="picture.framings" :map="picture.map"></sky-framings>
-                            </div>
+                        <!-- How the lights are framed, and which imaging sessions they are from -->
+                        <div v-if="framing && (framing.framings.length || framing.unplaced)" class="bg-white border border-gray-200 rounded-lg p-4 mb-6">
+                            <sky-framings :key="currentSessionDetails.id" :framings="framing.framings" :map="framing.map" :unplaced="framing.unplaced" :busy="removing" @remove="removeLights"></sky-framings>
                         </div>
 
                         <!-- Notes -->
@@ -408,7 +409,7 @@ const ProcessingSessionDetailsModal = {
                                 
                                 <!-- No Sessions State -->
                                 <div v-else class="text-gray-500 text-sm italic">
-                                    No imaging sessions found for this processing session.
+                                    No imaging sessions found for this processing set.
                                 </div>
                             </div>
                         </div>
@@ -531,15 +532,15 @@ const ProcessingSessionDetailsModal = {
                                 <!-- No Files Message -->
                                 <div v-if="!loadingProcessedStats && processedFilesStats.final.total_count === 0 && processedFilesStats.intermediate.total_count === 0" 
                                      class="text-center py-4 text-gray-500">
-                                    No processed files cataloged for this session yet
+                                    No processed files cataloged for this set yet
                                 </div>
                             </div>
                         </div>
 
                         <!-- At the very bottom, away from the everyday buttons -->
                         <div class="mt-10 pt-4 border-t border-gray-200 flex flex-wrap items-center justify-between gap-3">
-                            <p class="text-sm text-gray-600">Delete this processing session. You choose whether its files and notes are kept.</p>
-                            <button type="button" class="dash-button small danger" @click="deleteSession">Delete Session…</button>
+                            <p class="text-sm text-gray-600">Delete this processing set. You choose whether its files and notes are kept.</p>
+                            <button type="button" class="dash-button small danger" @click="deleteSession">Delete Set…</button>
                         </div>
                     </div>
                 </div>
@@ -553,13 +554,13 @@ const ProcessingSessionDetailsModal = {
                                     :disabled="!hasPreviousSession"
                                     :class="hasPreviousSession ? 'btn btn-blue' : 'btn btn-gray cursor-not-allowed'"
                                     class="text-sm">
-                                ← Previous Session
+                                ← Previous Set
                             </button>
                             <button data-dialog-next @click="navigateToNextSession" 
                                     :disabled="!hasNextSession"
                                     :class="hasNextSession ? 'btn btn-blue' : 'btn btn-gray cursor-not-allowed'"
                                     class="text-sm">
-                                Next Session →
+                                Next Set →
                             </button>
                         </div>
 
@@ -596,6 +597,8 @@ const ProcessingSessionDetailsModal = {
             finalImages: null,
             choosingImage: false,
             picture: null,  // where the session's picture points
+            framing: null,  // how the light frames are framed
+            removing: false,
             pictureFailed: false,
             saving: null,  // writing the picture's position into its XISF file
             astrobinInput: null,  // null when showing a saved link
@@ -647,7 +650,7 @@ const ProcessingSessionDetailsModal = {
     methods: {
         async setAdopted(adopted) {
             const sessionId = this.currentSessionDetails.id;
-            if (!adopted && !confirm('Un-adopt this session? If it has no files it will count as an orphan again and could be removed by Clean Up Orphans.')) {
+            if (!adopted && !confirm('Un-adopt this set? If it has no files it will count as an orphan again and could be removed by Clean Up Orphans.')) {
                 return;
             }
             try {
@@ -656,7 +659,7 @@ const ProcessingSessionDetailsModal = {
                 await window.refreshStats();
             } catch (error) {
                 console.error('Error updating adopted flag:', error);
-                this.$toast?.error?.('Failed to update session.');
+                this.$toast?.error?.('Failed to update the set.');
             }
         },
 
@@ -670,7 +673,7 @@ const ProcessingSessionDetailsModal = {
                 this.$toast?.success?.(`Status updated to ${this.formatProcessingStatus(newStatus)}.`);
             } catch (error) {
                 console.error('Error updating session status:', error);
-                this.$toast?.error?.('Failed to update session status.');
+                this.$toast?.error?.('Failed to update the status.');
             }
             this.$parent.loadProcessingSessions();
         },
@@ -695,7 +698,7 @@ const ProcessingSessionDetailsModal = {
             } catch (error) {
                 console.error('Error loading session details:', error);
                 this.closeSessionDetailsModal();
-                alert(`Failed to load session details: ${error.response?.data?.detail || error.message}`);
+                alert(`Failed to load the set: ${error.response?.data?.detail || error.message}`);
             } finally {
                 this.sessionDetailsLoading = false;
             }
@@ -721,6 +724,7 @@ const ProcessingSessionDetailsModal = {
         async loadFinalImages(sessionId) {
             this.finalImages = null;
             this.picture = null;
+            this.framing = null;
             this.choosingImage = false;
             this.saving = null;
             await this.refreshPicture(sessionId);
@@ -734,6 +738,7 @@ const ProcessingSessionDetailsModal = {
                 if (this.currentSessionDetails?.id !== sessionId) return;
                 this.finalImages = images.data;
                 this.picture = picture.data.picture ? picture.data : null;
+                this.framing = picture.data;
                 this.pictureFailed = false;
             } catch (error) {
                 console.error('Error loading the picture:', error);
@@ -742,7 +747,7 @@ const ProcessingSessionDetailsModal = {
 
         async saveSolution() {
             const sessionId = this.currentSessionDetails.id, file = this.finalImages.shown;
-            if (!confirm(`Write the position into the XISF file of ${file}?\n\nOnly the header changes, and the image data stays the same. The file will be uploaded again the next time you back up this session.`)) return;
+            if (!confirm(`Write the position into the XISF file of ${file}?\n\nOnly the header changes, and the image data stays the same. The file will be uploaded again the next time you back up this set.`)) return;
             try {
                 this.saving = (await ApiService.processingSessions.saveSolution(sessionId, file)).data;
                 this.followSaving(sessionId);
@@ -990,9 +995,9 @@ const ProcessingSessionDetailsModal = {
                     const nights = g.nights.map(n => n.date + (n.days_from_flats ? ` (${n.days_from_flats}d)` : '')).join(', ');
                     return `${g.folder}: ${g.lights} lights, ${g.flats} flats${nights ? '\n    nights: ' + nights : ''}`;
                 });
-                let message = `Move this session's lights and flats into these folders?\n\n${lines.join('\n')}\n\n`;
+                let message = `Move this set's lights and flats into these folders?\n\n${lines.join('\n')}\n\n`;
                 if (untracked) {
-                    message += `${untracked} files in the session folders aren't part of this session and will stay where they are.\n\n`;
+                    message += `${untracked} files in the set's folders aren't part of this set and will stay where they are.\n\n`;
                 }
                 message += 'Original FITS files are not changed. PixInsight projects that point to the current folders will need their paths updated.';
                 if (!confirm(message)) return;
@@ -1033,9 +1038,36 @@ const ProcessingSessionDetailsModal = {
             return this.formatExposureTime(totalSeconds);
         },
 
+        async removeLights(sessions) {
+            const id = this.currentSessionDetails.id;
+            const groups = sessions.map(s => ({ session_id: s.session_id, object: s.object }));
+            this.removing = true;
+            try {
+                const { data } = await ApiService.processingSessions.removeLights(id, groups, true);
+                const notes = [];
+                if (!data.lights_left) notes.push('No light frames will be left in this set.');
+                else if (data.filters_lost.length) notes.push(`No light frames will be left in this set for: ${data.filters_lost.join(', ')}.`);
+                const calibration = [['DARK', 'dark'], ['FLAT', 'flat'], ['BIAS', 'bias frame']].filter(([type]) => data.calibration[type])
+                    .map(([type, name]) => dashCount(data.calibration[type], name)).join(', ');
+                if (calibration) notes.push(`Calibration that nothing else in the set needs will go too: ${calibration}.`);
+                notes.push('Only the links in the set\'s folder are removed. Your original FITS files stay, and you can add them again.');
+                if (!confirm(`Remove ${dashLights(data.lights, data.hours * 3600)} from this set?\n\n${notes.join('\n\n')}`)) return;
+                await ApiService.processingSessions.removeLights(id, groups);
+            } catch (error) {
+                alert(`Failed to remove the light frames: ${error.response?.data?.detail || error.message}`);
+                return;
+            } finally {
+                this.removing = false;
+            }
+            this.$root.loadProcessingSessions();
+            this.$root.loadImagingSessions();
+            if (this.currentSessionDetails?.id === id) await this.viewProcessingSession(id, this.allSessionIds);
+            await window.refreshStats();
+        },
+
         async removeObjectFromSession(objectName) {
             try {
-                if (!confirm(`Remove all "${objectName}" light frames and associated calibration files from this session?`)) {
+                if (!confirm(`Remove all "${objectName}" light frames and associated calibration files from this set?`)) {
                     return;
                 }
                 
@@ -1052,7 +1084,7 @@ const ProcessingSessionDetailsModal = {
                 
                 if (result.session_empty) {
                     const deleteSession = confirm(
-                        `${message}.\n\nNo objects remain in this session. Delete the entire processing session?`
+                        `${message}.\n\nNo objects remain in this set. Delete the entire processing set?`
                     );
                     
                     if (deleteSession) {
@@ -1194,8 +1226,8 @@ const ProcessingSessionDetailsModal = {
             const id = this.currentSessionDetails.id;
             const { backed_up_files: done, total_files: total } = this.backupStatus[kind];
             const question = done
-                ? `Finish backing up the ${kind} files for this session?\n\n${done} of ${total} files are already in S3. The other ${total - done} will be uploaded, and any that changed since.`
-                : `Back up the ${kind} files for this session?\n\nThis will upload ${total} files to S3.`;
+                ? `Finish backing up the ${kind} files for this set?\n\n${done} of ${total} files are already in S3. The other ${total - done} will be uploaded, and any that changed since.`
+                : `Back up the ${kind} files for this set?\n\nThis will upload ${total} files to S3.`;
             if (!confirm(question)) return;
 
             this.backingUp = kind;

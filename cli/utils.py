@@ -1,5 +1,7 @@
 """Shared utilities for CLI commands."""
 
+import copy
+import functools
 import logging
 import sys
 from pathlib import Path
@@ -238,3 +240,47 @@ def format_table_row(columns: List[str], widths: List[int]) -> str:
     for col, width in zip(columns, widths):
         formatted.append(str(col).ljust(width))
     return "  ".join(formatted)
+
+
+def _renamed_option(new: str, old: str, **attributes):
+    """An option under its new name, that also works under its old one, with a note."""
+    new_key, old_key = (name.lstrip('-').replace('-', '_') for name in (new[0], old))
+
+    def decorate(command):
+        @functools.wraps(command)
+        def with_old_name(*args, **kwargs):
+            old_value = kwargs.pop(old_key)
+            if old_value:
+                _note_old_name(old, new[0])
+            kwargs[new_key] = kwargs[new_key] or old_value
+            return command(*args, **kwargs)
+
+        hidden = click.option(old, hidden=True, is_flag=attributes.get('is_flag', False))
+        return click.option(*new, **attributes)(hidden(with_old_name))
+    return decorate
+
+
+def processing_set_option(help_text: str):
+    return _renamed_option(('--processing-set', '-s'), '--processing-session', help=help_text)
+
+
+def all_sets_option(help_text: str):
+    return _renamed_option(('--all-sets',), '--all-sessions', is_flag=True, help=help_text)
+
+
+def add_old_name(group: click.Group, command: click.Command, old: str) -> None:
+    """Keep a renamed command working under its old name. The help doesn't list it."""
+    alias = copy.copy(command)
+    alias.name, alias.hidden = old, True
+
+    def with_note(*args, **kwargs):
+        _note_old_name(old, command.name)
+        return command.callback(*args, **kwargs)
+
+    alias.callback = functools.wraps(command.callback)(with_note)
+    group.add_command(alias)
+
+
+def _note_old_name(old: str, new: str) -> None:
+    # On stderr, so that scripts reading the output aren't affected
+    click.echo(f"Note: '{old}' is now called '{new}'. The old name still works, but will be removed in a later version.", err=True)

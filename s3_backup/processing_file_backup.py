@@ -1,5 +1,5 @@
 """
-S3 Backup Manager for Processing Session Files (Individual File Backup)
+S3 Backup Manager for Processing Set Files (Individual File Backup)
 Backs up intermediate and final files individually rather than as tarballs.
 """
 
@@ -55,7 +55,7 @@ class UploadProgressCallback:
 
 
 class ProcessingSessionFileBackup:
-    """Manages individual file backups for processing sessions to S3."""
+    """Manages individual file backups for processing sets to S3."""
     
     def __init__(self, config, s3_config, db_service, auto_cleanup: bool = True):
         """
@@ -175,7 +175,7 @@ class ProcessingSessionFileBackup:
 
     def _get_file_s3_key(self, session_id: str, subfolder: str, filename: str) -> str:
         """
-        Generate S3 key for a processing session file.
+        Generate S3 key for a processing set file.
         
         Structure: backups/processed/YEAR/SESSION_ID/subfolder/filename
         Example: backups/processed/2025/20250115_ABC123/final/M31_final.xisf
@@ -493,7 +493,7 @@ class ProcessingSessionFileBackup:
         force: bool = False,
         progress=None
     ) -> Dict:
-        """Backup all files from a processing session.
+        """Backup all files from a processing set.
 
         `progress` is an optional BackupProgress to report to.
         """
@@ -625,7 +625,7 @@ class ProcessingSessionFileBackup:
             session.close()
     
     def list_session_backups(self, session_id: str) -> Dict:
-        """List all backed up files for a processing session."""
+        """List all backed up files for a processing set."""
         session = self.db_service.db_manager.get_session()
         
         try:

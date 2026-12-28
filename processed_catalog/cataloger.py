@@ -1,7 +1,7 @@
 """
 Processed file cataloger core functionality.
 
-Handles scanning processing session folders for output files and
+Handles scanning processing set folders for output files and
 cataloging them with metadata extraction.
 """
 
@@ -79,7 +79,7 @@ class ProcessedFileCataloger:
     def get_processing_sessions(self, processing_dir: Path, 
                                session_id: Optional[str] = None) -> List[Dict]:
         """
-        Get processing sessions to scan.
+        Get processing sets to scan.
         
         Args:
             processing_dir: Root processing directory
@@ -122,7 +122,7 @@ class ProcessedFileCataloger:
         Discover processable files in a session folder.
         
         Args:
-            session_folder: Path to processing session folder
+            session_folder: Path to processing set folder
             
         Returns:
             List of tuples: (file_path, file_type, subfolder)
@@ -202,7 +202,7 @@ class ProcessedFileCataloger:
         Args:
             filepath: Path to file
             file_type: Type of file
-            session_id: Processing session ID
+            session_id: Processing set ID
             subfolder: Subfolder (final/intermediate)
             session_objects: Objects in the session
 
@@ -419,7 +419,7 @@ class ProcessedFileCataloger:
 
         Args:
             discovered_files: List of (filepath, file_type, subfolder) tuples
-            session_id: Processing session ID
+            session_id: Processing set ID
 
         Returns:
             Filtered list of files that need cataloging (new or modified)
@@ -462,7 +462,7 @@ class ProcessedFileCataloger:
 
     def catalog_session(self, session_info: Dict, on_file: Optional[Callable[[str], None]] = None) -> int:
         """
-        Catalog all files in a processing session.
+        Catalog all files in a processing set.
 
         Args:
             session_info: Session information dictionary
@@ -559,7 +559,7 @@ class ProcessedFileCataloger:
         sessions = self.get_processing_sessions(processing_dir, session_id)
         
         if not sessions:
-            logger.warning("No processing sessions found to scan")
+            logger.warning("No processing sets found to scan")
             return
         
         logger.info(f"Found {len(sessions)} session(s) to scan")
@@ -568,7 +568,7 @@ class ProcessedFileCataloger:
         # Process each session
         if len(sessions) > 1:
             # Multiple sessions - show session progress bar
-            with tqdm(total=len(sessions), desc="Processing sessions", unit="session") as session_pbar:
+            with tqdm(total=len(sessions), desc="Processing sets", unit="session") as session_pbar:
                 for session_info in sessions:
                     self.catalog_session(session_info)
                     self.stats['sessions_scanned'] += 1

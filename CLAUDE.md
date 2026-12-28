@@ -113,7 +113,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 
 - **`fits_files`** — one row per FITS file; 100+ columns including all FITS header values, `imaging_session_id` FK, `frame_type`. The session ID is also written to the `IMGSESS` FITS header on migration, not to a DB column
 - **`imaging_sessions`** — grouped capture sessions; primary key is a string ID (not integer)
-- **`processing_sessions`** — processing workflows; linked to imaging sessions
+- **`processing_sessions`** — processing sets (workflows); linked to imaging sessions
 - **`processing_session_files`** — M2M join between processing sessions and source files
 
 ### Web Routes (`web/routes/`)
@@ -144,6 +144,8 @@ The codebase went through four migration phases. Phase 4 (complete) removed all 
 | `file.width_pixels` was `file.x` | `file.width_pixels` |
 | `file.height_pixels` was `file.y` | `file.height_pixels` |
 | FITS keyword `IMG_SESS` | `IMGSESS` |
+
+What the code and database call a processing session is a **processing set** in everything the user sees: the web pages, messages, the README and the CLI. Class, table, column and API names keep `processing_session`. The old CLI names still work through `add_old_name` and the option helpers in `cli/utils.py`.
 
 Do not introduce `Session` aliases or old column names anywhere in new code.
 

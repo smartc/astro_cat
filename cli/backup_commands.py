@@ -7,7 +7,9 @@ import click
 from cli.utils import (
     load_app_config,
     setup_logging,
-    handle_error
+    handle_error,
+    processing_set_option,
+    all_sets_option
 )
 from models import DatabaseService, ProcessingSession
 from s3_backup.manager import S3BackupConfig
@@ -19,9 +21,9 @@ def register_commands(cli):
 
     @cli.command('backup')
     @click.argument('target', type=click.Choice(['raw', 'processed', 'database']))
-    @click.option('--processing-session', '-s', help='Processing session ID (for processed files)')
-    @click.option('--all-sessions', is_flag=True, help='Backup all processing sessions')
-    @click.option('--incomplete', is_flag=True, help='Only backup sessions with incomplete backups')
+    @processing_set_option('Processing set ID (for processed files)')
+    @all_sets_option('Backup all processing sets')
+    @click.option('--incomplete', is_flag=True, help='Only back up sets with incomplete backups')
     @click.option('--subfolder', multiple=True,
                   type=click.Choice(['final', 'intermediate']),
                   help='Specific subfolder(s) to backup')
@@ -32,7 +34,7 @@ def register_commands(cli):
     @click.option('--year', type=int, help='Backup files from specific year (raw only)')
     @click.option('--imaging-session', help='Backup specific imaging session (raw only)')
     @click.pass_context
-    def backup(ctx, target, processing_session, all_sessions, incomplete,
+    def backup(ctx, target, processing_set, all_sets, incomplete,
                subfolder, file_type, force, not_backed_up, year, imaging_session):
         """Upload files to S3 cloud storage.
 
@@ -44,8 +46,8 @@ def register_commands(cli):
             Uses: python -m s3_backup.cli upload
 
         PROCESSED FILES:
-            Backup processing session outputs to S3.
-            Can filter by session, subfolder (final/intermediate), file type.
+            Backup processing set outputs to S3.
+            Can filter by set, subfolder (final/intermediate), file type.
 
         DATABASE:
             Backup database file to S3.
@@ -61,17 +63,17 @@ def register_commands(cli):
             # Backup specific imaging session
             python -m main backup raw --imaging-session 20240815_001
 
-            # Backup specific processing session
-            python -m main backup processed --processing-session 20250115_ABC123
+            # Backup specific processing set
+            python -m main backup processed --processing-set 20250115_ABC123
 
-            # Backup all processing sessions
-            python -m main backup processed --all-sessions
+            # Backup all processing sets
+            python -m main backup processed --all-sets
 
             # Backup only final outputs
-            python -m main backup processed --processing-session ID --subfolder final
+            python -m main backup processed --processing-set ID --subfolder final
 
             # Backup specific file types
-            python -m main backup processed --processing-session ID --file-type xisf --file-type jpg
+            python -m main backup processed --processing-set ID --file-type xisf --file-type jpg
 
             # Backup database
             python -m main backup database
@@ -84,7 +86,7 @@ def register_commands(cli):
                 _backup_raw_files(not_backed_up, year, imaging_session, verbose)
             elif target == 'processed':
                 _backup_processed_files(
-                    config_path, processing_session, all_sessions, incomplete,
+                    config_path, processing_set, all_sets, incomplete,
                     subfolder, file_type, force, verbose
                 )
             elif target == 'database':
@@ -117,25 +119,25 @@ def _backup_raw_files(not_backed_up, year, imaging_session, verbose):
     click.echo("\nFor more options, see: python -m s3_backup.cli upload --help")
 
 
-def _backup_processed_files(config_path, session_id, all_sessions, incomplete,
+def _backup_processed_files(config_path, session_id, all_sets, incomplete,
                             subfolder, file_type, force, verbose):
     """Backup processed files to S3.
 
     Args:
         config_path: Configuration file path
-        session_id: Specific processing session ID
-        all_sessions: Backup all sessions
+        session_id: Specific processing set ID
+        all_sets: Backup all sessions
         incomplete: Only backup incomplete sessions
         subfolder: Specific subfolders to backup
         file_type: Specific file types to backup
         force: Force backup even if unchanged
         verbose: Verbose output flag
     """
-    if not session_id and not all_sessions:
-        click.echo("Error: Specify --processing-session or --all-sessions")
+    if not session_id and not all_sets:
+        click.echo("Error: Specify --processing-set or --all-sets")
         click.echo("\nExamples:")
-        click.echo("  python -m main backup processed --processing-session 20250115_ABC123")
-        click.echo("  python -m main backup processed --all-sessions")
+        click.echo("  python -m main backup processed --processing-set 20250115_ABC123")
+        click.echo("  python -m main backup processed --all-sets")
         sys.exit(1)
 
     try:
@@ -158,7 +160,7 @@ def _backup_processed_files(config_path, session_id, all_sessions, incomplete,
                 backup_manager, db_service, session_id,
                 subfolder, file_type, force
             )
-        elif all_sessions:
+        elif all_sets:
             _backup_all_sessions(
                 backup_manager, incomplete, subfolder, file_type, force
             )
@@ -173,7 +175,7 @@ def _backup_processed_files(config_path, session_id, all_sessions, incomplete,
 
 def _backup_single_session(backup_manager, db_service, session_id,
                            subfolder, file_type, force):
-    """Backup a single processing session.
+    """Backup a single processing set.
 
     Args:
         backup_manager: Backup manager instance
@@ -190,12 +192,12 @@ def _backup_single_session(backup_manager, db_service, session_id,
     ).first()
 
     if not ps:
-        click.echo(f"✗ Processing session '{session_id}' not found")
+        click.echo(f"✗ Processing set '{session_id}' not found")
         db_session.close()
         sys.exit(1)
 
     click.echo(f"Backing up: {ps.name}")
-    click.echo(f"Session ID: {session_id}")
+    click.echo(f"Set ID: {session_id}")
     if subfolder:
         click.echo(f"Subfolders: {', '.join(subfolder)}")
     if file_type:
@@ -220,7 +222,7 @@ def _backup_single_session(backup_manager, db_service, session_id,
 
 
 def _backup_all_sessions(backup_manager, incomplete, subfolder, file_type, force):
-    """Backup all processing sessions.
+    """Backup all processing sets.
 
     Args:
         backup_manager: Backup manager instance
@@ -229,9 +231,9 @@ def _backup_all_sessions(backup_manager, incomplete, subfolder, file_type, force
         file_type: Specific file types
         force: Force backup
     """
-    click.echo("Backing up all processing sessions...")
+    click.echo("Backing up all processing sets...")
     if incomplete:
-        click.echo("(Only sessions with incomplete backups)")
+        click.echo("(Only sets with incomplete backups)")
     click.echo()
 
     # Note: This functionality would need to be implemented in ProcessingSessionFileBackup

@@ -2,7 +2,7 @@
 Processed file cataloging module.
 
 This module handles cataloging of processed astrophotography output files
-(JPG, XISF, XOSM, PXIPROJECT) from processing sessions.
+(JPG, XISF, XOSM, PXIPROJECT) from processing sets.
 """
 
 from .cataloger import ProcessedFileCataloger

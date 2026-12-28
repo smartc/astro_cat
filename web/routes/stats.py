@@ -285,7 +285,7 @@ async def get_stats(db_service = Depends(get_db_service), config = Depends(get_c
             func.count(FitsFile.id)
         ).group_by(FitsFile.telescope).limit(10).all()
         
-        # Processing session stats
+        # Processing set stats
         total_processing = session.query(ProcessingSession).count()
         in_progress_processing = session.query(ProcessingSession).filter(
             ProcessingSession.status == 'in_progress'
@@ -303,7 +303,7 @@ async def get_stats(db_service = Depends(get_db_service), config = Depends(get_c
             func.count(distinct(ImagingSession.telescope))
         ).scalar() or 0
         
-        # Staged files (in processing sessions)
+        # Staged files (in processing sets)
         staged_files = session.query(ProcessingSessionFile).count()
         
         # Database-based cleanup stats (for missing files)

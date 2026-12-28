@@ -45,7 +45,7 @@
     @apply text-blue-600 hover:text-blue-800 cursor-pointer underline font-mono text-xs;
 }
 
-/* Processing Session Cards */
+/* Processing Set Cards */
 .processing-session-card {
     @apply border border-gray-200 rounded-lg p-6 hover:bg-gray-50 transition-colors;
 }

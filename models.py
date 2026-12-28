@@ -226,7 +226,7 @@ class FinalSolution(Base):
 
 
 class ProcessLog(Base):
-    """Log of processing sessions."""
+    """Log of processing sets."""
     __tablename__ = 'process_log'
 
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -350,7 +350,7 @@ class ImagingSession(Base):
 
 class ProcessingSession(Base):
     """
-    User-created processing sessions for selected FITS files.
+    User-created processing sets for selected FITS files.
 
     Consolidated from models.py and processed_catalog/models.py.
     Contains all fields from both versions.
@@ -411,7 +411,7 @@ class ProcessingSession(Base):
 
 
 class ProcessingSessionFile(Base):
-    """Files included in a processing session."""
+    """Files included in a processing set."""
     __tablename__ = 'processing_session_files'
 
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -445,7 +445,7 @@ class ProcessingSessionFile(Base):
 
 class ProcessedFile(Base):
     """
-    Catalog of processed/output files from processing sessions.
+    Catalog of processed/output files from processing sets.
 
     Moved from processed_catalog.models.py to consolidate models.
     Tracks JPG, XISF, XOSM (with .data), and PXIPROJECT files
@@ -456,7 +456,7 @@ class ProcessedFile(Base):
     # Primary key
     id = Column(Integer, primary_key=True, autoincrement=True)
 
-    # Link to processing session
+    # Link to processing set
     processing_session_id = Column(String(50), ForeignKey('processing_sessions.id', ondelete='CASCADE'))
 
     # File identification
@@ -918,11 +918,11 @@ class DatabaseService:
 
     @staticmethod
     def _not_adopted():
-        """Filter for processing sessions that have not been adopted (NULL counts as not adopted)."""
+        """Filter for processing sets that have not been adopted (NULL counts as not adopted)."""
         return or_(ProcessingSession.adopted.is_(None), ProcessingSession.adopted == False)  # noqa: E712
 
     def _orphan_processing_sessions_query(self, session):
-        """Processing sessions with no staged files that have not been adopted."""
+        """Processing sets with no staged files that have not been adopted."""
         return session.query(ProcessingSession).filter(
             ~ProcessingSession.id.in_(
                 session.query(ProcessingSessionFile.processing_session_id).distinct()
@@ -957,7 +957,7 @@ class DatabaseService:
 
         Returns {'relinkable': [(psf, new_fits_file_id)], 'already_linked': [psf], 'unmatched': [psf]}.
         A link is relinkable only when exactly one fits_files row sits at its original
-        path and that row is not already linked to the same processing session.
+        path and that row is not already linked to the same processing set.
         """
         plan = {'relinkable': [], 'already_linked': [], 'unmatched': []}
         for psf in self._orphan_ps_files_query(session).all():
@@ -982,7 +982,7 @@ class DatabaseService:
     def get_orphaned_records(self) -> Dict[str, int]:
         """Get counts of orphaned records across all tables.
 
-        Adopted processing sessions are excluded. Orphaned processing-file links are
+        Adopted processing sets are excluded. Orphaned processing-file links are
         split into those that can be relinked to a re-cataloged file and those that can't.
         """
         session = self.db_manager.get_session()
@@ -1018,7 +1018,7 @@ class DatabaseService:
             session.close()
 
     def list_orphaned_processing_sessions(self) -> List[Dict]:
-        """List non-adopted processing sessions that have no staged files."""
+        """List non-adopted processing sets that have no staged files."""
         session = self.db_manager.get_session()
         try:
             rows = self._orphan_processing_sessions_query(session).order_by(
@@ -1037,7 +1037,7 @@ class DatabaseService:
             session.close()
 
     def set_processing_session_adopted(self, session_id: str, adopted: bool) -> bool:
-        """Mark a processing session as adopted (or not). Returns False if not found."""
+        """Mark a processing set as adopted (or not). Returns False if not found."""
         session = self.db_manager.get_session()
         try:
             ps = session.get(ProcessingSession, session_id)
@@ -1097,7 +1097,7 @@ class DatabaseService:
             session.close()
 
     def cleanup_orphaned_processing_sessions(self) -> int:
-        """Remove non-adopted processing sessions with no staged files."""
+        """Remove non-adopted processing sets with no staged files."""
         session = self.db_manager.get_session()
 
         try:

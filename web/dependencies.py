@@ -30,7 +30,7 @@ def get_db_service():
 
 
 def get_processing_manager():
-    """Dependency to get processing session manager."""
+    """Dependency to get processing set manager."""
     app_module = sys.modules['web.app']
     return app_module.processing_manager
 

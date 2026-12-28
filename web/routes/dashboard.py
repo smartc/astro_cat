@@ -101,7 +101,7 @@ async def health_check(request: Request):
 
 @router.get("/editor", response_class=HTMLResponse)
 async def markdown_editor():
-    """Markdown editor for processing sessions."""
+    """Markdown editor for processing sets."""
     return render_page("editor.html")
 
 

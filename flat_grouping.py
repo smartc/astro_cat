@@ -1,4 +1,4 @@
-"""Group a processing session's lights with the flats that calibrate them.
+"""Group a processing set's lights with the flats that calibrate them.
 
 Lights and flats are staged as raw/FLATSET_<date>/{lights,flats}. PixInsight's
 WBPP reads KEYWORD_value from the file path, so adding FLATSET as a "Pre"

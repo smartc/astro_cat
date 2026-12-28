@@ -49,6 +49,11 @@ const DashSwitch = {
     `,
 };
 
+const dashLights = (lights, seconds) => {
+    const hours = seconds / 3600;
+    return `${dashCount(lights, 'light')}, ${hours && hours < 0.1 ? Math.max(1, Math.round(seconds / 60)) + ' min' : hours.toFixed(1) + ' h'}`;
+};
+
 // A thumbnail, or a few words when there is none
 const DashPicture = {
     props: ['src', 'alt', 'empty'],
@@ -263,7 +268,7 @@ const SkyMapTab = {
                     <span class="w-14 text-right text-gray-600">{{ filter.hours }} h</span>
                 </div>
 
-                <h3 class="text-sm font-semibold mt-4 mb-1">{{ selected.processing_sessions.length ? 'Processing sessions (' + selected.processing_sessions.length + ')' : 'No processing session yet' }}</h3>
+                <h3 class="text-sm font-semibold mt-4 mb-1">{{ selected.processing_sessions.length ? 'Processing sets (' + selected.processing_sessions.length + ')' : 'No processing set yet' }}</h3>
                 <button v-for="ps in selected.processing_sessions" :key="ps.id" type="button" class="dash-button small w-full mb-2 py-1 text-left"
                         style="justify-content: space-between; gap: 8px" @click="$root.viewProcessingSession(ps.id)">
                     <span class="min-w-0">{{ ps.name }}</span>

@@ -211,10 +211,10 @@ async def startup_event():
         db_service.initialize_equipment(cameras_dict, telescopes_dict, filter_mappings_dict)
         logger.info("✓ Equipment tables initialized")
         
-        # Initialize processing session manager (needs config AND db_service)
-        logger.info("Initializing processing session manager...")
+        # Initialize processing set manager (needs config AND db_service)
+        logger.info("Initializing processing set manager...")
         processing_manager = ProcessingSessionManager(config, db_service)
-        logger.info("✓ Processing session manager initialized")
+        logger.info("✓ Processing set manager initialized")
 
         # Load dashboard cache
         logger.info("Loading dashboard statistics cache...")

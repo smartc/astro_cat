@@ -28,7 +28,7 @@ router = APIRouter(prefix="/api")
 # Names capture programs give to test shots
 NOT_TARGETS = ('Snapshot', 'Adhoc Flat')
 
-# Lights that no processing session uses are called new data for this long
+# Lights that no processing set uses are called new data for this long
 NEW_DATA_DAYS = 30
 
 CATALOG_NAME = re.compile(r'^(M|NGC|IC|C|B)(\d)')
@@ -51,7 +51,7 @@ def light_frames():
 
 
 def is_used(db: Session):
-    """1 for files that are in a processing session, otherwise 0."""
+    """1 for files that are in a processing set, otherwise 0."""
     return case((FitsFile.id.in_(db.query(ProcessingSessionFile.fits_file_id)), 1), else_=0)
 
 
@@ -62,7 +62,7 @@ def is_new_data(night: Optional[str], used_lights: int) -> bool:
 
 
 def processing_sessions_by_target(db: Session, targets) -> Dict[str, List[ProcessingSession]]:
-    """Processing sessions of each target, newest first.
+    """Processing sets of each target, newest first.
 
     Sessions without files, such as adopted ones, are matched by their objects
     or else by the first word of their name.
@@ -198,7 +198,7 @@ def _main_target(db: Session, *conditions) -> Optional[str]:
 
 
 def solved_lights(db: Session, processing_session_id: str):
-    """[(lights, solution, frame)] for the targets and nights in a processing session, most lights first."""
+    """[(lights, solution, frame)] for the targets and nights in a processing set, most lights first."""
     counts = {(s, t): n for s, t, n in db.query(
         FitsFile.imaging_session_id, FitsFile.object, func.count(FitsFile.id),
     ).filter(*light_frames(), _in_processing_session(processing_session_id)).group_by(
@@ -256,7 +256,7 @@ def processing_session_thumbnail(request: Request, session_id: str, file: Option
     """
     ps = db.get(ProcessingSession, session_id)
     if not ps:
-        raise HTTPException(status_code=404, detail="Processing session not found")
+        raise HTTPException(status_code=404, detail="Processing set not found")
     final = chosen_final(ps.folder_path, file or ps.thumbnail_file)
     if file and (not final or final['file'] != file):
         raise HTTPException(status_code=404, detail="No such final image")

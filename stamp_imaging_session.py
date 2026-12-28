@@ -1,6 +1,6 @@
 """Stamp the Imaging Session ID into raw FITS file headers.
 
-Reads a Processing Session from the astro_cat database, finds all staged
+Reads a Processing Set from the astro_cat database, finds all staged
 source files that belong to it, and writes the IMGSESS (or a custom
 keyword) FITS header card so that downstream tools can identify which
 imaging session each frame came from.
@@ -377,17 +377,17 @@ def run(args: argparse.Namespace):
     db_path = _find_db(args.db)
     conn = _connect(db_path)
 
-    # Validate processing session
+    # Validate processing set
     session_row = _fetch_session(conn, args.processing_session_id)
     if session_row is None:
         print(
-            f"ERROR: Processing session '{args.processing_session_id}' not found in database.",
+            f"ERROR: Processing set '{args.processing_session_id}' not found in database.",
             file=sys.stderr,
         )
         sys.exit(1)
 
     session_name = session_row["name"] or args.processing_session_id
-    print(f"Processing session : {args.processing_session_id}")
+    print(f"Processing set : {args.processing_session_id}")
     print(f"  Name             : {session_name}")
     print(f"  Status           : {session_row['status']}")
     print(f"Database           : {db_path}")
@@ -584,7 +584,7 @@ def main():
     parser = argparse.ArgumentParser(
         description=(
             "Stamp the astro_cat Imaging Session ID into raw FITS file headers.\n\n"
-            "Reads all source files belonging to a Processing Session and writes\n"
+            "Reads all source files belonging to a Processing Set and writes\n"
             "the IMGSESS header keyword to each file on disk."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -602,7 +602,7 @@ def main():
     parser.add_argument(
         "processing_session_id",
         metavar="PROCESSING_SESSION_ID",
-        help="ID of the Processing Session whose files should be stamped.",
+        help="ID of the Processing Set whose files should be stamped.",
     )
 
     # Frame type flags

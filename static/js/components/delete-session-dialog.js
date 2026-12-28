@@ -1,5 +1,5 @@
 /**
- * Delete a processing session
+ * Delete a processing set
  * Shows what would be lost, and asks for the session's name before it deletes anything
  */
 
@@ -7,7 +7,7 @@ const DeleteSessionDialog = {
     template: `
         <div v-if="show" data-dialog class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 300;">
             <form class="bg-white rounded-lg w-full max-w-lg flex flex-col text-sm" style="max-height: 92vh;" role="dialog" aria-modal="true" aria-labelledby="delete-title" @submit.prevent="remove">
-                <h3 id="delete-title" class="text-lg font-bold px-5 py-4 border-b">Delete this processing session?</h3>
+                <h3 id="delete-title" class="text-lg font-bold px-5 py-4 border-b">Delete this processing set?</h3>
 
                 <div class="flex-1 overflow-y-auto px-5 py-4">
                     <p v-if="!preview" class="text-gray-600">Checking what is in it…</p>
@@ -33,7 +33,7 @@ const DeleteSessionDialog = {
                         </label>
 
                         <label class="block mt-4">
-                            Type the session's name to confirm
+                            Type the set's name to confirm
                             <input ref="name" v-model="typed" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1">
                         </label>
                         <p v-if="error" role="alert" class="mt-3 text-red-700">{{ error }}</p>
@@ -42,7 +42,7 @@ const DeleteSessionDialog = {
 
                 <div class="flex justify-end gap-2 px-5 py-3 border-t bg-gray-50 rounded-b-lg">
                     <button type="button" data-dialog-close class="dash-button" :disabled="deleting" @click="close">Cancel</button>
-                    <button type="submit" class="dash-button danger" :disabled="!confirmed || deleting">{{ deleting ? 'Deleting…' : removeFiles ? 'Delete session and files' : 'Delete session' }}</button>
+                    <button type="submit" class="dash-button danger" :disabled="!confirmed || deleting">{{ deleting ? 'Deleting…' : removeFiles ? 'Delete set and files' : 'Delete set' }}</button>
                 </div>
             </form>
         </div>
@@ -83,7 +83,7 @@ const DeleteSessionDialog = {
             } catch (error) {
                 if (request !== this.request) return;
                 this.close();
-                alert(`Failed to check the session: ${error.response?.data?.detail || error.message}`);
+                alert(`Failed to check the set: ${error.response?.data?.detail || error.message}`);
             }
         },
 
@@ -94,7 +94,7 @@ const DeleteSessionDialog = {
             try {
                 await ApiService.processingSessions.delete(this.preview.id, { removeFiles: this.removeFiles, removeNotes: this.removeNotes });
             } catch (error) {
-                this.error = `Failed to delete the session: ${error.response?.data?.detail || error.message}`;
+                this.error = `Failed to delete the set: ${error.response?.data?.detail || error.message}`;
                 return;
             } finally {
                 this.deleting = false;

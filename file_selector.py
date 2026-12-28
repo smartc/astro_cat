@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Helper script to find and select FITS files for processing sessions.
+Helper script to find and select FITS files for processing sets.
 This makes it easier to query the database and get file IDs for processing.
 """
 
@@ -55,7 +55,7 @@ def format_file_table(files: List[FitsFile], show_ids: bool = True) -> str:
 @click.option('--config', '-c', default='config.json', help='Configuration file path')
 @click.pass_context
 def cli(ctx, config):
-    """FITS File Selection Helper - Find files for processing sessions."""
+    """FITS File Selection Helper - Find files for processing sets."""
     ctx.ensure_object(dict)
     ctx.obj['config_path'] = config
 

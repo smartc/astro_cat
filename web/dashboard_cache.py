@@ -148,7 +148,7 @@ def calculate_and_cache_disk_space(db_session, config) -> dict:
                 except Exception as e:
                     logger.debug(f"Could not get size for {md_file}: {e}")
 
-        # Processing session notes
+        # Processing set notes
         processing_notes_dir = notes_dir / "Processing_Sessions"
         if processing_notes_dir.exists():
             for md_file in processing_notes_dir.rglob("*.md"):

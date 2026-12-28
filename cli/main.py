@@ -18,7 +18,7 @@ def cli(ctx, config, verbose):
     A comprehensive tool for managing FITS astronomical images with:
     - Automated file scanning and metadata extraction
     - Intelligent file organization by session and equipment
-    - Processing session management for image workflows
+    - Processing set management for image workflows
     - Cloud backup with S3 integration
     - Web interface for browsing and analysis
 
@@ -32,11 +32,11 @@ def cli(ctx, config, verbose):
         # Catalog scanned files to database
         python -m main catalog raw
 
-        # Create a processing session
-        python -m main processing-session create "M31 LRGB" --file-ids "1,2,3"
+        # Create a processing set
+        python -m main processing-set create "M31 LRGB" --file-ids "1,2,3"
 
         # Backup processed files
-        python -m main backup processed --processing-session <ID>
+        python -m main backup processed --processing-set <ID>
     """
     ctx.ensure_object(dict)
     ctx.obj['config_path'] = config

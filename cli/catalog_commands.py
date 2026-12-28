@@ -9,7 +9,9 @@ from cli.utils import (
     load_app_config,
     setup_logging,
     handle_error,
-    get_db_service
+    get_db_service,
+    processing_set_option,
+    all_sets_option
 )
 from file_monitor import FileMonitor
 from processing import OptimizedFitsProcessor
@@ -20,10 +22,10 @@ def register_commands(cli):
 
     @cli.command('catalog')
     @click.argument('target', type=click.Choice(['raw', 'processed']))
-    @click.option('--processing-session', '-s', help='Catalog files for specific processing session (processed only)')
-    @click.option('--all-sessions', is_flag=True, help='Catalog all processing sessions (processed only)')
+    @processing_set_option('Catalog files for specific processing set (processed only)')
+    @all_sets_option('Catalog all processing sets (processed only)')
     @click.pass_context
-    def catalog(ctx, target, processing_session, all_sessions):
+    def catalog(ctx, target, processing_set, all_sets):
         """Extract metadata and add files to database catalog.
 
         TARGET: Type of files to catalog (raw, processed)
@@ -42,10 +44,10 @@ def register_commands(cli):
             python main.py catalog raw
 
             # Catalog processed files for specific session
-            python main.py catalog processed --processing-session 20251010_022B0AE9
+            python main.py catalog processed --processing-set 20251010_022B0AE9
 
             # Catalog all processed files
-            python main.py catalog processed --all-sessions
+            python main.py catalog processed --all-sets
         """
         config_path = ctx.obj['config_path']
         verbose = ctx.obj['verbose']
@@ -61,13 +63,13 @@ def register_commands(cli):
                 # We maintain this for consistency but inform the user
                 click.echo("Note: For processed files, 'scan processed' already catalogs files.")
                 click.echo("Use 'scan processed' instead:")
-                if processing_session:
-                    click.echo(f"  python main.py scan processed --processing-session {processing_session}")
-                elif all_sessions:
-                    click.echo("  python main.py scan processed --all-sessions")
+                if processing_set:
+                    click.echo(f"  python main.py scan processed --processing-set {processing_set}")
+                elif all_sets:
+                    click.echo("  python main.py scan processed --all-sets")
                 else:
-                    click.echo("  python main.py scan processed --processing-session <ID>")
-                    click.echo("  python main.py scan processed --all-sessions")
+                    click.echo("  python main.py scan processed --processing-set <ID>")
+                    click.echo("  python main.py scan processed --all-sets")
 
         except Exception as e:
             handle_error(e, verbose)

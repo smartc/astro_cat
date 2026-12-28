@@ -220,23 +220,23 @@ window.ImagingSessionDetailModal = {
                             </div>
                         </div>
 
-                        <!-- Processing Sessions Card -->
+                        <!-- Processing Sets Card -->
                         <div class="bg-gradient-to-br from-green-50 to-teal-50 p-6 rounded-lg border border-green-200">
-                            <h4 class="text-lg font-semibold text-gray-800 mb-4">🎯 Used in Processing Sessions</h4>
+                            <h4 class="text-lg font-semibold text-gray-800 mb-4">🎯 Used in Processing Sets</h4>
                             
                             <!-- Loading State -->
                             <div v-if="processingSessionsLoading" class="text-center py-4">
                                 <div class="spinner inline-block"></div>
-                                <span class="ml-2 text-gray-600 text-sm">Loading processing sessions...</span>
+                                <span class="ml-2 text-gray-600 text-sm">Loading processing sets...</span>
                             </div>
                             
-                            <!-- Processing Sessions Table -->
+                            <!-- Processing Sets Table -->
                             <div v-else-if="processingSessions && processingSessions.length > 0">
                                 <div class="bg-white p-3 rounded border border-green-200 overflow-x-auto">
                                     <table class="w-full text-sm font-mono border-collapse">
                                         <thead>
                                             <tr class="border-b-2 border-green-300">
-                                                <th class="text-left py-2 px-3 font-semibold text-green-900">Processing Session</th>
+                                                <th class="text-left py-2 px-3 font-semibold text-green-900">Processing Set</th>
                                                 <th class="text-left py-2 px-3 font-semibold text-green-900">Status</th>
                                                 <th class="text-left py-2 px-3 font-semibold text-green-900">Objects</th>
                                                 <th class="text-right py-2 px-3 font-semibold text-green-900">Lights</th>
@@ -271,9 +271,9 @@ window.ImagingSessionDetailModal = {
                                 </div>
                             </div>
                             
-                            <!-- No Processing Sessions State -->
+                            <!-- No Processing Sets State -->
                             <div v-else class="text-gray-500 text-sm italic">
-                                Files from this imaging session are not used in any processing sessions yet.
+                                Files from this imaging session are not used in any processing sets yet.
                             </div>
                         </div>
 
@@ -414,7 +414,7 @@ window.ImagingSessionDetailModal = {
             selectedSessionId: null,
             allSessionIds: [],
             currentSessionIndex: -1,
-            // Processing sessions data
+            // Processing sets data
             processingSessions: null,
             processingSessionsLoading: false,
             // S3 Backup status
@@ -490,12 +490,12 @@ window.ImagingSessionDetailModal = {
                 this.sky = sky;
                 this.sessionDetails = details;
                 
-                // Load processing sessions that use files from this imaging session
+                // Load processing sets that use files from this imaging session
                 // Don't let this fail the whole modal if it errors
                 try {
                     await this.loadProcessingSessions(sessionId);
                 } catch (psError) {
-                    console.error('Error loading processing sessions (non-fatal):', psError);
+                    console.error('Error loading processing sets (non-fatal):', psError);
                     this.processingSessions = [];
                 }
                 
@@ -649,7 +649,7 @@ window.ImagingSessionDetailModal = {
             }
         },
         
-        // Load processing sessions
+        // Load processing sets
         async loadProcessingSessions(sessionId) {
             this.processingSessionsLoading = true;
             try {
@@ -660,7 +660,7 @@ window.ImagingSessionDetailModal = {
                     this.processingSessions = [];
                 }
             } catch (error) {
-                console.error('Error loading processing sessions:', error);
+                console.error('Error loading processing sets:', error);
                 this.processingSessions = [];
             } finally {
                 this.processingSessionsLoading = false;
@@ -722,12 +722,12 @@ window.ImagingSessionDetailModal = {
             }
         },
         
-        // View processing session
+        // View processing set
         async viewProcessingSession(sessionId) {
             const app = this.$root;
             
             try {
-                // Get all processing session IDs for navigation
+                // Get all processing set IDs for navigation
                 const response = await fetch('/api/processing-sessions/ids');
                 const data = await response.json();
                 const allSessionIds = data.session_ids || [];
@@ -743,8 +743,8 @@ window.ImagingSessionDetailModal = {
                 }, 100);
                 
             } catch (error) {
-                console.error('Error opening processing session modal:', error);
-                alert('Failed to open processing session details');
+                console.error('Error opening processing set modal:', error);
+                alert('Failed to open processing set details');
             }
         },
         

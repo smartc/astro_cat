@@ -137,17 +137,17 @@ const DashboardTab = {
                     </div>
                 </div>
 
-                <!-- Processing Sessions Card - Clickable -->
+                <!-- Processing Sets Card - Clickable -->
                 <div class="bg-white rounded-lg shadow-md p-6 cursor-pointer hover:shadow-lg transition" @click="goToProcessingSessions">
                     <div class="flex justify-between items-center mb-4">
-                        <h2 class="text-xl font-bold text-gray-800">Processing Sessions</h2>
+                        <h2 class="text-xl font-bold text-gray-800">Processing Sets</h2>
                         <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
                         </svg>
                     </div>
                     <div class="space-y-3">
                         <div class="border-l-4 border-blue-500 pl-4 h-20">
-                            <h3 class="text-sm font-semibold text-gray-600 mb-1">Total Sessions</h3>
+                            <h3 class="text-sm font-semibold text-gray-600 mb-1">Total Sets</h3>
                             <p class="text-2xl font-bold text-blue-600">{{ (stats.processing_sessions && stats.processing_sessions.total) || 0 }}</p>
                             <p class="text-xs text-gray-500 mt-1">&nbsp;</p>
                         </div>
@@ -157,7 +157,7 @@ const DashboardTab = {
                             <p class="text-xs text-gray-500 mt-1">&nbsp;</p>
                         </div>
                         <div class="border-l-4 border-green-500 pl-4 h-20">
-                            <h3 class="text-sm font-semibold text-gray-600 mb-1">Active Sessions</h3>
+                            <h3 class="text-sm font-semibold text-gray-600 mb-1">Active Sets</h3>
                             <p class="text-2xl font-bold text-green-600">{{ (stats.processing_sessions && stats.processing_sessions.active) || 0 }}</p>
                             <p class="text-xs text-gray-500 mt-1">Not started or in progress</p>
                         </div>
@@ -181,7 +181,7 @@ const DashboardTab = {
                         <div class="border-l-4 border-purple-500 pl-4 h-20">
                             <h3 class="text-sm font-semibold text-gray-600 mb-1">Staged</h3>
                             <p class="text-2xl font-bold text-purple-600">{{ (stats.staged_files || 0).toLocaleString() }}</p>
-                            <p class="text-xs text-gray-500 mt-1">In processing sessions</p>
+                            <p class="text-xs text-gray-500 mt-1">In processing sets</p>
                         </div>
                         <div class="border-l-4 border-red-500 pl-4 h-20">
                             <h3 class="text-sm font-semibold text-gray-600 mb-1">Needs Attention</h3>

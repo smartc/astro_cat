@@ -23,6 +23,7 @@ const ApiService = {
         getDetails: (sessionId) => axios.get(`/api/imaging-sessions/${sessionId}/details`),
         getSky: (sessionId) => axios.get(`/api/imaging-sessions/${encodeURIComponent(sessionId)}/sky`),
         getIds: (params) => axios.get('/api/imaging-sessions/ids', { params }),
+        getLights: (sessionIds) => axios.post('/api/imaging-sessions/lights', { session_ids: sessionIds }),
         getProcessingSessions: (sessionId) => axios.get(`/api/imaging-sessions/${sessionId}/processing-sessions`), // NEW
     },
 
@@ -59,6 +60,8 @@ const ApiService = {
             axios.put(`/api/processing-sessions/${encodeURIComponent(sessionId)}/flat-choices`, choices),
         groupFlats: (sessionId, dryRun = false) =>
             axios.post(`/api/processing-sessions/${sessionId}/group-flats?dry_run=${dryRun}`),
+        removeLights: (sessionId, groups, dryRun = false) =>
+            axios.post(`/api/processing-sessions/${encodeURIComponent(sessionId)}/remove-lights`, groups, { params: { dry_run: dryRun } }),
         removeObject: (sessionId, objectName) =>
             axios.delete(`/api/processing-sessions/${sessionId}/objects/${encodeURIComponent(objectName)}`),
     },

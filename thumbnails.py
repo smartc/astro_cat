@@ -1,7 +1,7 @@
 """
 Small pictures for sessions and targets.
 
-A processing session shows one of its own final images. Anything without one
+A processing set shows one of its own final images. Anything without one
 shows a stretched raw light frame. The pictures are made when first needed and
 kept in CACHE_DIR. The original files are only ever read.
 """
@@ -45,7 +45,7 @@ _slots = threading.Semaphore(1)
 # ----------------------------------------------------------------------------
 
 def final_images(folder_path: Optional[str]) -> List[Dict]:
-    """Final images of a processing session, newest first.
+    """Final images of a processing set, newest first.
 
     An image saved as both XISF and JPG is listed once, as the JPG.
     """

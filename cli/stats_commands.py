@@ -110,7 +110,7 @@ def register_commands(cli):
         - Total file count
         - Breakdown by file type
         - Breakdown by subfolder
-        - Breakdown by processing session
+        - Breakdown by processing set
 
         Examples:
             python -m main stats processed
@@ -172,7 +172,7 @@ def register_commands(cli):
                 click.echo(f"  {subfolder:.<40} {count:>6}")
 
             # By Session (top 10)
-            click.echo("\nBy Processing Session (top 10):")
+            click.echo("\nBy Processing Set (top 10):")
             for session, count in sorted(by_session.items(), key=lambda x: x[1], reverse=True)[:10]:
                 session_display = session[:35] if len(session) > 35 else session
                 click.echo(f"  {session_display:.<40} {count:>6}")
