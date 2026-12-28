@@ -4,10 +4,12 @@
 
 ### Before you update
 
+- Run `pip install -r requirements.txt`. Without the new package `sep`, new frames aren't measured.
 - Run `python migrations/add_rotator_angle.py <database> --apply` to read the camera angle of the files you already have. It takes a few minutes and only reads your FITS files. Without it, flats are matched by date only.
 
 ### Added
 
+- **New light frames are measured in the background** after an import: star size and roundness, signal and noise, and the sky. The footer shows the progress. The figures aren't shown on the pages yet.
 - **Add imaging sessions to a processing set** from their cards. Use **Add to set** on one card, or tick several, also across pages. Then choose which targets and filters to add, and a new or existing set.
 - The processing set window lists the hours of each framing, by filter, and the imaging sessions in it. Tick sessions to **remove their light frames from the set**. Calibration that nothing else in the set needs goes with them. Your original files are never touched.
 - **Find Calibration** lets you choose individual sets, and shows which flats each imaging session gets. The best sets are ticked, with a matching gain preferred for darks and bias. Those already in the processing set are marked, and the other darks and bias that fit are listed too. Imaging sessions with no flats within 90 days are pointed out, and you can choose other flats for any of them. A different gain or camera angle is flagged. Flats at the same camera angle are preferred when they are within 30 days, with the same gain and binning.

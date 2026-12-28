@@ -164,6 +164,10 @@ AstroCat keeps the positions in its database and doesn't change your files. To h
 
 The labels come from the Messier, NGC, IC, Sharpless, Barnard and LDN catalogs and the IAU star names. [catalogs/README.md](catalogs/README.md) has the sources and their terms.
 
+### Star measurements
+
+After an import, AstroCat measures the stars in each new light frame in the background, newest first: how large and how round they are, the signal of stars compared with the noise, and the brightness of the sky. The footer shows how far it is. It waits while files are uploaded, imported or moved, and only reads your files. The figures are kept in the catalog, and the web pages don't show them yet.
+
 ## Processing sets
 
 A processing set collects the files for one project in its own folder. Files are linked, not copied, so they take almost no extra space.

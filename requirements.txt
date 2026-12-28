@@ -58,6 +58,7 @@ pydeps==3.0.1
 pyerfa==2.0.1.5
 Pygments==2.20.0
 pylint==4.0.9
+sep==1.4.1
 pyOpenSSL==26.5.1
 pytest==9.0.3
 python-dateutil==2.9.0.post0

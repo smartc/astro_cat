@@ -22,6 +22,11 @@ current_operation = None
 executor = ThreadPoolExecutor(max_workers=2)
 
 
+def operation_running() -> bool:
+    """Whether files are being scanned, checked or moved."""
+    return any(task.get('status') in ('pending', 'running') for task in list(background_tasks_status.values()))
+
+
 def get_task_status(task_id: str) -> Dict:
     """Get the status of a background task."""
     return background_tasks_status.get(task_id, {

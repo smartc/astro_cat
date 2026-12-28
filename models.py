@@ -207,6 +207,38 @@ class SkySolution(Base):
     tried_at = Column(DateTime)
 
 
+class FrameQuality(Base):
+    """Star sizes, shapes and brightness in a light frame. star_quality.measure() explains the figures."""
+    __tablename__ = 'frame_quality'
+
+    fits_file_id = Column(Integer, ForeignKey('fits_files.id', ondelete='CASCADE'), primary_key=True)
+    version = Column(Integer, nullable=False)  # star_quality.VERSION at the time
+    stars = Column(Integer)
+    measured = Column(Integer)
+    fwhm = Column(Float)  # Pixels of the original frame
+    hfr = Column(Float)
+    eccentricity = Column(Float)
+    background = Column(Float)
+    noise = Column(Float)
+    gradient = Column(Float)
+    saturated = Column(Integer)
+    direction = Column(Float)
+    alignment = Column(Float)
+    parts = Column(Text)  # JSON
+    flux_10 = Column(Float)
+    snr_10 = Column(Float)
+    flux_25 = Column(Float)
+    snr_25 = Column(Float)
+    flux_50 = Column(Float)
+    snr_50 = Column(Float)
+    flux_100 = Column(Float)
+    snr_100 = Column(Float)
+    flux_200 = Column(Float)
+    snr_200 = Column(Float)
+    error = Column(String(300))  # Why it couldn't be measured
+    measured_at = Column(DateTime)
+
+
 class FinalSolution(Base):
     """Where a final image points, from an astrometry server. See sky_solver.py."""
     __tablename__ = 'final_solutions'
