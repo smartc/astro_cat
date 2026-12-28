@@ -33,6 +33,14 @@ const ApiService = {
         retry: () => axios.post('/api/solving/retry'),
     },
 
+    quality: {
+        ofImagingSession: (sessionId) => axios.get(`/api/quality/imaging-session/${encodeURIComponent(sessionId)}`),
+        ofProcessingSet: (setId) => axios.get(`/api/quality/processing-set/${encodeURIComponent(setId)}`),
+        getLimits: () => axios.get('/api/quality/limits'),
+        saveLimits: (limits) => axios.put('/api/quality/limits', limits),
+        previewLimits: (limits) => axios.post('/api/quality/limits/preview', limits),
+    },
+
     processingSessions: {
         getAll: (params) => axios.get('/api/processing-sessions', { params }),
         getById: (sessionId) => axios.get(`/api/processing-sessions/${sessionId}`),

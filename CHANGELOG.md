@@ -9,7 +9,8 @@
 
 ### Added
 
-- **New light frames are measured in the background** after an import: star size and roundness, signal and noise, and the sky. The footer shows the progress. The figures aren't shown on the pages yet.
+- **New light frames are measured in the background** after an import: star size and roundness, signal and noise, and the sky. The footer shows the progress.
+- **Quality** in the imaging session and processing set windows shows the star size, eccentricity and signal of each target's light frames: by filter, in a graph of every frame, and in a list of the frames that stand out. Frames are compared with your others of the same target, equipment, filter and exposure. Flags never remove anything. The limits are on the Configuration page, which shows how many frames they flag.
 - **Add imaging sessions to a processing set** from their cards. Use **Add to set** on one card, or tick several, also across pages. Then choose which targets and filters to add, and a new or existing set.
 - The processing set window lists the hours of each framing, by filter, and the imaging sessions in it. Tick sessions to **remove their light frames from the set**. Calibration that nothing else in the set needs goes with them. Your original files are never touched.
 - **Find Calibration** lets you choose individual sets, and shows which flats each imaging session gets. The best sets are ticked, with a matching gain preferred for darks and bias. Those already in the processing set are marked, and the other darks and bias that fit are listed too. Imaging sessions with no flats within 90 days are pointed out, and you can choose other flats for any of them. A different gain or camera angle is flagged. Flats at the same camera angle are preferred when they are within 30 days, with the same gain and binning.
@@ -28,6 +29,7 @@
 - Removing a target from a processing set now keeps calibration that never fitted the target, and also removes flats that only its lights used.
 - Flats taken at different camera angles in one night are now separate sets, with separate `FLATSET` folders for WBPP.
 - **Deleting a processing set** has moved from the session cards to the bottom of the set's window. It shows what would be lost and asks for the set's name. Its files and notes are now kept unless you tick them.
+- The buttons for a target in the imaging session window now say **New Set** and **Add to Existing Set**
 - **Calibration Scoring** shows one row for each group of lights, with problems first. Open a row for the details.
 - `Escape` closes the dialog on top, in every dialog on the main page.
 - A processing set without an AstroBin link shows an empty field for it.

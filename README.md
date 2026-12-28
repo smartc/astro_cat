@@ -166,7 +166,9 @@ The labels come from the Messier, NGC, IC, Sharpless, Barnard and LDN catalogs a
 
 ### Star measurements
 
-After an import, AstroCat measures the stars in each new light frame in the background, newest first: how large and how round they are, the signal of stars compared with the noise, and the brightness of the sky. The footer shows how far it is. It waits while files are uploaded, imported or moved, and only reads your files. The figures are kept in the catalog, and the web pages don't show them yet.
+After an import, AstroCat measures the stars in each new light frame in the background, newest first: how large and how round they are, the signal of stars compared with the noise, and the brightness of the sky. The footer shows how far it is. It waits while files are uploaded, imported or moved, and only reads your files. The figures are kept in the catalog.
+
+Open **Quality** under a target in the imaging session or processing set window to see them by filter, in a graph of every frame, and in a list of flagged frames. A frame is flagged when its stars are much larger than in the best quarter of your frames of the same target, equipment, filter and exposure, when they are stretched, or when their signal is weak. Flags only point out frames to look at. You can change the limits under **Frame Quality** on the Configuration page.
 
 ## Processing sets
 

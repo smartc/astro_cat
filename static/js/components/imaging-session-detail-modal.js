@@ -177,11 +177,11 @@ window.ImagingSessionDetailModal = {
                                     <div class="flex space-x-2">
                                         <button @click="addObjectToNewSession(obj)" 
                                                 class="px-3 py-1 bg-green-500 hover:bg-green-600 text-white text-sm rounded transition">
-                                            ➕ New Session
+                                            ➕ New Set
                                         </button>
                                         <button @click="addObjectToExistingSession(obj)" 
                                                 class="px-3 py-1 bg-blue-500 hover:bg-blue-600 text-white text-sm rounded transition">
-                                            📋 Add to Existing
+                                            📋 Add to Existing Set
                                         </button>
                                     </div>
                                 </div>
@@ -217,6 +217,7 @@ window.ImagingSessionDetailModal = {
                                         </tfoot>
                                     </table>
                                 </div>
+                                <frame-quality v-if="quality?.targets[obj.name]" class="mt-6" :quality="quality.targets[obj.name]" :limits="quality.limits"></frame-quality>
                             </div>
                         </div>
 
@@ -411,6 +412,7 @@ window.ImagingSessionDetailModal = {
             detailsError: null,
             sessionDetails: null,
             sky: {},  // target -> its solved frame
+            quality: null,  // of the light frames, by target
             selectedSessionId: null,
             allSessionIds: [],
             currentSessionIndex: -1,
@@ -439,7 +441,8 @@ window.ImagingSessionDetailModal = {
     components: {
         'starfield-background': StarfieldBackground,
         'dash-picture': DashPicture,
-        'sky-picture': SkyPicture
+        'sky-picture': SkyPicture,
+        'frame-quality': FrameQuality
     },
     
     computed: {
@@ -480,6 +483,10 @@ window.ImagingSessionDetailModal = {
                 
                 const details = await response.json();
                 let sky = {};
+                this.quality = null;
+                ApiService.quality.ofImagingSession(sessionId)
+                    .then(({ data }) => { if (this.selectedSessionId === sessionId) this.quality = data; })
+                    .catch(error => console.error('Error loading the quality of the frames (non-fatal):', error));
                 try {
                     sky = (await ApiService.imagingSessions.getSky(sessionId)).data;
                 } catch (skyError) {

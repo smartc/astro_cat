@@ -304,6 +304,7 @@ const ProcessingSessionDetailsModal = {
                                             </div>
                                         </div>
                                     </div>
+                                    <frame-quality v-if="quality?.targets[obj.name]" class="mt-6" :quality="quality.targets[obj.name]" :limits="quality.limits"></frame-quality>
                                 </div>
                             </div>
                         </div>
@@ -599,6 +600,7 @@ const ProcessingSessionDetailsModal = {
             picture: null,  // where the session's picture points
             framing: null,  // how the light frames are framed
             removing: false,
+            quality: null,  // of the light frames, by target
             pictureFailed: false,
             saving: null,  // writing the picture's position into its XISF file
             astrobinInput: null,  // null when showing a saved link
@@ -620,7 +622,8 @@ const ProcessingSessionDetailsModal = {
         'starfield-background': StarfieldBackground,
         'dash-picture': DashPicture,
         'sky-picture': SkyPicture,
-        'sky-framings': SkyFramings
+        'sky-framings': SkyFramings,
+        'frame-quality': FrameQuality
     },
 
     computed: {
@@ -689,6 +692,10 @@ const ProcessingSessionDetailsModal = {
                 this.currentSessionDetails = response.data;
                 this.astrobinInput = this.currentSessionDetails.astrobin_url ? null : '';
                 this.loadFinalImages(sessionId);
+                this.quality = null;
+                ApiService.quality.ofProcessingSet(sessionId)
+                    .then(({ data }) => { if (this.currentSessionDetails?.id === sessionId) this.quality = data; })
+                    .catch(error => console.error('Error loading the quality of the frames:', error));
                 
                 await this.loadWebDAVInfo(sessionId);
                 await this.checkBackupStatus();
