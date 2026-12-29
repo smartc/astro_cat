@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v1.12.0
+
+Changes since v1.11.0.
 
 ### Before you update
 
