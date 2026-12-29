@@ -8,13 +8,14 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import case, func
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import filter_catalog
 from models import Filter, FilterName, FitsFile
 from web.astrobin import read_id
 from web.dependencies import get_db_session
+from web.equipment_stats import stats
 
 router = APIRouter(prefix="/api/filters")
 
@@ -23,6 +24,7 @@ HeaderName = Field(min_length=1, max_length=60)
 
 class FilterValues(BaseModel):
     name: str = Field(min_length=1, max_length=50)
+    brand: Optional[str] = Field(None, max_length=50)  # None: it's part of the product
     product: str = Field('', max_length=120)
     details: Optional[str] = Field(None, max_length=1000)  # None leaves them as they are
     astrobin: str = Field('', max_length=300, description="AstroBin's number for the filter, or its page address")
@@ -41,21 +43,18 @@ def use_changes(db: Session) -> None:
 
 @router.get("")
 def get_filters(db: Session = Depends(get_db_session)) -> dict:
-    names, uses = defaultdict(list), defaultdict(lambda: {'lights': 0, 'cameras': set(), 'all': 0})
+    names, cameras, used = defaultdict(list), defaultdict(set), stats(db, FitsFile.filter_id)
     for n in db.query(FilterName).order_by(FilterName.key):
         names[n.filter_id].append(n.name)
-    for filter_id, camera, count, lights in db.query(
-            FitsFile.filter_id, FitsFile.camera, func.count(), func.sum(case((FitsFile.frame_type == 'LIGHT', 1), else_=0))
-    ).filter(FitsFile.filter_id.isnot(None)).group_by(FitsFile.filter_id, FitsFile.camera):
-        uses[filter_id]['all'] += count
-        if lights:
-            uses[filter_id]['lights'] += lights
-            uses[filter_id]['cameras'].add(camera or 'Unknown camera')
+    for filter_id, camera in db.query(FitsFile.filter_id, FitsFile.camera).filter(
+            FitsFile.filter_id.isnot(None), FitsFile.frame_type == 'LIGHT').distinct():
+        cameras[filter_id].add(camera or 'Unknown camera')
     return {
         'filters': [{
-            'id': f.id, 'name': f.name, 'product': f.product, 'details': f.details, 'label': filter_catalog.label(f),
+            'id': f.id, 'name': f.name, 'product': f.product, 'brand': f.brand or '',
+            'model': filter_catalog.model(f), 'details': f.details, 'label': filter_catalog.label(f),
             'astrobin_id': f.astrobin_id, 'names': names[f.id],
-            'files': uses[f.id]['all'], 'lights': uses[f.id]['lights'], 'cameras': sorted(uses[f.id]['cameras']),
+            'cameras': sorted(cameras[f.id]), 'stats': used[f.id],
         } for f in db.query(Filter).order_by(func.lower(Filter.name), Filter.product)],
         'unknown': filter_catalog.unknown_names(db),
     }
@@ -69,7 +68,15 @@ def _save(db: Session, f: Filter, values: FilterValues) -> dict:
         raise HTTPException(status_code=422, detail="A name in the header can have up to 60 characters")
     if values.details is not None:
         f.details = values.details.strip() or None
-    changed = filter_catalog.save(db, f, values.name.strip(), values.product.strip(), read_id(values.astrobin, 'filter'), names)
+    product = values.product.strip()
+    if values.brand is None:
+        f.brand = filter_catalog.brand_in(product)
+    else:
+        f.brand = values.brand.strip()
+        product = filter_catalog.full_product(f.brand, product)
+        if len(product) > 120:
+            raise HTTPException(status_code=422, detail="The manufacturer and model can have up to 120 characters together")
+    changed = filter_catalog.save(db, f, values.name.strip(), product, read_id(values.astrobin, 'filter'), names)
     db.commit()
     use_changes(db)
     return {'id': f.id, 'files_changed': changed}

@@ -350,6 +350,7 @@ class Filter(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String(50), nullable=False)  # shown everywhere
     product = Column(String(120))  # brand, model and size
+    brand = Column(String(50))  # what the product starts with. None if it isn't known, '' if there is none
     details = Column(Text)
     astrobin_id = Column(Integer)
 

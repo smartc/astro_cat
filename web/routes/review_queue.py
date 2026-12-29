@@ -165,7 +165,8 @@ def _fix_add_filter(session, params, file_ids, db_service):
     elif not name or len(name) > 50:
         raise HTTPException(status_code=422, detail="Enter the name to show")
     else:
-        chosen = Filter(name=name, product=(params.get("product") or "").strip()[:120] or None)
+        product = (params.get("product") or "").strip()[:120]
+        chosen = Filter(name=name, product=product or None, brand=filter_catalog.brand_in(product))
         session.add(chosen)
         session.flush()
     filter_catalog.give_name(session, raw_name, chosen)

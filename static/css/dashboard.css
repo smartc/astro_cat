@@ -224,17 +224,22 @@
 /* Filters, on the Equipment page */
 .equipment-table { width: 100%; border-collapse: collapse; }
 .equipment-table th { padding: 0; background: #f9fafb; text-align: left; white-space: nowrap; }
-.equipment-table th button { width: 100%; padding: 8px 16px; font-size: 14px; font-weight: 600; text-align: inherit; color: #374151; }
+.equipment-table th button { width: 100%; padding: 8px 10px; font-size: 14px; font-weight: 600; text-align: inherit; color: #374151; }
 .equipment-table th button:hover { background: #f3f4f6; }
 .equipment-table th span { color: #6b7280; }
 .equipment-table .number { text-align: right; font-variant-numeric: tabular-nums; }
-.equipment-table td { padding: 10px 16px; font-size: 14px; border-top: 1px solid #e5e7eb; overflow-wrap: anywhere; }
+.equipment-table td { padding: 10px; font-size: 14px; border-top: 1px solid #e5e7eb; overflow-wrap: anywhere; }
 .equipment-table td.equipment-name { width: 45%; padding: 0; }
-.equipment-name button { display: block; width: 100%; padding: 10px 16px; text-align: left; }
+.equipment-name button { display: block; width: 100%; padding: 10px; text-align: left; }
 .equipment-name button:hover { background: #f3f4f6; }
 .equipment-name strong { display: block; font-size: 16px; color: #1d4ed8; }
 .equipment-name button:hover strong { text-decoration: underline; }
 .equipment-name span { display: block; color: #4b5563; }
+.equipment-stats { padding: 12px 14px; border-radius: 8px; background: #f3f4f6; }
+.equipment-stats dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 12px; margin: 0; }
+.equipment-stats dt { font-size: 12px; color: #4b5563; }
+.equipment-stats dd { margin: 0; white-space: nowrap; font-size: 16px; font-weight: 600; }
+.equipment-stats dl + p { margin-top: 10px; }
 .astrobin-id { display: inline-flex; align-items: center; gap: 2px; }
 .astrobin-link { display: inline-flex; padding: 4px; border-radius: 4px; color: #2563eb; }
 .astrobin-link:hover { background: #dbeafe; }
@@ -248,6 +253,7 @@
     .equipment-table td.equipment-name { display: block; width: auto; text-align: left; }
     .equipment-table td.equipment-name::before { content: none; }
     .equipment-name button { padding: 6px 0; }
+    .equipment-stats dl { grid-template-columns: repeat(2, 1fr); }
 }
 .filter-unknown select { max-width: 100%; }
 

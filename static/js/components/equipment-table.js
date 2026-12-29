@@ -39,7 +39,7 @@ const EquipmentTable = {
                             <span v-for="line in r.about" :key="line">{{ line }}</span>
                         </button>
                     </td>
-                    <td v-for="c in columns" :key="c.key" :class="{ number: c.number }" :data-label="c.label">{{ shown(r[c.key]) }}</td>
+                    <td v-for="c in columns" :key="c.key" :class="{ number: c.number, 'whitespace-nowrap': c.key === 'size' }" :data-label="c.label">{{ shown(r[c.key]) }}</td>
                     <td data-label="AstroBin ID"><span v-if="r.astrobin_id" class="astrobin-id">{{ r.astrobin_id }}<astrobin-link :kind="kind" :id="r.astrobin_id" :name="r.name"></astrobin-link></span><template v-else>–</template></td>
                 </tr>
             </tbody>
@@ -52,7 +52,8 @@ const EquipmentTable = {
             const empty = v => v === null || v === undefined || v === '';
             return [...this.rows].sort((a, b) => {
                 const [x, y] = [a[this.by], b[this.by]];
-                if (empty(x) || empty(y)) return empty(x) - empty(y);
+                if (empty(x) !== empty(y)) return empty(x) - empty(y);
+                if (x === y) return a.name.localeCompare(b.name, undefined, { numeric: true });
                 const order = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
                 return this.down ? -order : order;
             });
@@ -63,6 +64,44 @@ const EquipmentTable = {
         sort(key) {
             this.down = this.by === key && !this.down;
             this.by = key;
+        },
+    },
+};
+
+/** The columns for what an item was used for, which are the same for all kinds */
+const EQUIPMENT_USE = {
+    columns: [
+        { key: 'lights', label: 'Light frames', number: true },
+        { key: 'hours', label: 'Hours', number: true },
+    ],
+    row: item => ({ lights: item.stats?.lights ?? 0, hours: item.stats?.hours ?? 0 }),
+};
+
+/** What an item was used for, in the form */
+const EquipmentStats = {
+    props: { stats: Object },
+    template: `
+        <section class="equipment-stats" aria-label="Use">
+            <dl v-if="stats.files">
+                <div v-for="[label, value] in figures" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+            </dl>
+            <p v-if="stats.top.length"><span class="text-gray-600">Most hours on: </span>{{ stats.top.map(t => t.name + ' (' + t.hours.toLocaleString() + ' h)').join(', ') }}</p>
+            <p v-if="calibration"><span class="text-gray-600">Calibration: </span>{{ calibration }}</p>
+            <p v-if="!stats.files" class="text-gray-600">No files in the catalog were taken with it.</p>
+        </section>
+    `,
+    computed: {
+        figures() {
+            const s = this.stats;
+            const figures = [['Light frames', s.lights.toLocaleString()]];
+            if (s.lights) figures.push(['Integration', s.hours.toLocaleString() + ' h'], ['Imaging sessions', s.sessions.toLocaleString()],
+                ['Targets', s.targets.toLocaleString()], ['First light frame', s.first || '–'], ['Last light frame', s.last || '–']);
+            return figures;
+        },
+        calibration() {
+            const s = this.stats;
+            return [[s.flat, s.flat === 1 ? 'flat' : 'flats'], [s.dark, s.dark === 1 ? 'dark' : 'darks'], [s.bias, 'bias']]
+                .filter(([count]) => count).map(([count, name]) => count.toLocaleString() + ' ' + name).join(', ');
         },
     },
 };
@@ -80,7 +119,7 @@ const EquipmentFormButtons = {
                 <button type="button" class="dash-button danger" :disabled="saving" @click="$emit('remove')">{{ saving ? 'Deleting…' : 'Delete' }}</button>
             </template>
             <template v-else>
-                <p v-if="saved && files" class="text-gray-600" style="flex: 1 1 180px;">Can't be deleted: {{ files.toLocaleString() }} {{ files === 1 ? 'file was' : 'files were' }} taken with it.</p>
+                <p v-if="saved && files" class="text-gray-600" style="flex: 1 1 140px;">Can't be deleted: {{ files.toLocaleString() }} {{ files === 1 ? 'file was' : 'files were' }} taken with it.</p>
                 <button v-else-if="saved" type="button" class="dash-button danger" style="margin-right: auto;" :disabled="saving" @click="ask">Delete…</button>
                 <button type="button" data-dialog-close class="dash-button" :disabled="saving" @click="$emit('cancel')">Cancel</button>
                 <button type="submit" class="dash-button primary" :disabled="saving">{{ saving ? 'Saving…' : 'Save' }}</button>

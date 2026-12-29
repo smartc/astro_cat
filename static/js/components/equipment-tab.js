@@ -4,7 +4,7 @@
  */
 
 const EquipmentTab = {
-    components: { AstrobinLink, EquipmentFormButtons, EquipmentTable, FiltersPanel },
+    components: { AstrobinLink, EquipmentFormButtons, EquipmentStats, EquipmentTable, FiltersPanel },
 
     data() {
         return {
@@ -77,12 +77,13 @@ const EquipmentTab = {
                 <form class="bg-white rounded-lg w-full max-w-lg flex flex-col text-sm" style="max-height: 92vh;" role="dialog" aria-modal="true" aria-labelledby="equipment-title" @submit.prevent="saveItem">
                     <h3 id="equipment-title" class="text-lg font-bold px-5 py-4 border-b">{{ editingItem ? 'Edit ' + (editingItem.camera || editingItem.scope) : 'Add a ' + kind }}</h3>
                     <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+                        <equipment-stats v-if="editingItem?.stats" :stats="editingItem.stats"></equipment-stats>
                         <template v-if="kind === 'camera'">
                             <label class="block font-medium">Name
                                     <input v-model="newItem.camera" type="text" required maxlength="50" :readonly="!!editingItem" :class="{ 'bg-gray-50': editingItem }" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
                                 </label>
                             <div class="grid grid-cols-2 gap-4">
-                                <label class="block font-medium">Brand
+                                <label class="block font-medium">Manufacturer
                                     <input v-model="newItem.brand" type="text" maxlength="50" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
                                 </label>
                                 <label class="block font-medium">Type
@@ -111,7 +112,7 @@ const EquipmentTab = {
                                     <input v-model="newItem.scope" type="text" required maxlength="50" :readonly="!!editingItem" :class="{ 'bg-gray-50': editingItem }" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
                                 </label>
                             <div class="grid grid-cols-2 gap-4">
-                                <label class="block font-medium">Brand
+                                <label class="block font-medium">Manufacturer
                                     <input v-model="newItem.make" type="text" maxlength="50" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
                                 </label>
                                 <label class="block font-medium">Type
@@ -138,7 +139,7 @@ const EquipmentTab = {
                         </div>
                         <p v-if="formError" role="alert" class="text-red-800">{{ formError }}</p>
                     </div>
-                    <equipment-form-buttons :name="editingItem?.camera || editingItem?.scope" :saved="!!editingItem" :files="editingItem?.files" :saving="saving" @cancel="closeEditModal" @remove="removeItem"></equipment-form-buttons>
+                    <equipment-form-buttons :name="editingItem?.camera || editingItem?.scope" :saved="!!editingItem" :files="editingItem?.stats?.files" :saving="saving" @cancel="closeEditModal" @remove="removeItem"></equipment-form-buttons>
                 </form>
             </div>
         </div>
@@ -231,21 +232,23 @@ const EquipmentTab = {
         typedId() { return AstroBin.number(this.kind, this.newItem.astrobin); },
 
         cameraColumns: () => [
-            { key: 'type', label: 'Type' },
+            { key: 'maker', label: 'Manufacturer' },
             { key: 'sensor', label: 'Sensor' },
-            { key: 'x', label: 'Width, pixels', number: true },
-            { key: 'y', label: 'Height, pixels', number: true },
+            { key: 'size', label: 'Pixels', number: true },
             { key: 'pixel', label: 'Pixel size, µm', number: true },
+            ...EQUIPMENT_USE.columns,
         ],
         telescopeColumns: () => [
+            { key: 'maker', label: 'Manufacturer' },
             { key: 'focal', label: 'Focal length, mm', number: true },
             { key: 'aperture', label: 'Aperture, mm', number: true },
+            ...EQUIPMENT_USE.columns,
         ],
         cameraRows() {
-            return this.cameras.map(c => ({ ...c, key: c.camera, name: c.camera, sensor: c.rgb ? 'Color' : 'Mono', about: [c.brand, c.comments].filter(Boolean), item: c }));
+            return this.cameras.map(c => ({ ...c, ...EQUIPMENT_USE.row(c), key: c.camera, name: c.camera, size: `${c.x} × ${c.y}`, sensor: `${c.type} ${c.rgb ? 'color' : 'mono'}`.trim(), maker: c.brand, about: [c.comments].filter(Boolean), item: c }));
         },
         telescopeRows() {
-            return this.telescopes.map(t => ({ ...t, key: t.scope, name: t.scope, about: [[t.make, t.subtype || t.type].filter(Boolean).join(', '), t.comments].filter(Boolean), item: t }));
+            return this.telescopes.map(t => ({ ...t, ...EQUIPMENT_USE.row(t), key: t.scope, name: t.scope, maker: t.make, about: [t.subtype || t.type, t.comments].filter(Boolean), item: t }));
         },
     },
     

@@ -20,6 +20,9 @@ logger = logging.getLogger(__name__)
 
 NO_FILTER = ('', 'none', 'unknown')
 
+BRANDS = ('Altair', 'Antlia', 'Askar', 'Astrodon', 'Astronomik', 'Baader', 'Chroma', 'Hutech', 'IDAS', 'Leviathan Optical',
+          'Optolong', 'Orion', 'Player One', 'QHY', 'SVBony', 'ToupTek', 'Triad', 'ZWO')
+
 
 def key(name: Optional[str]) -> str:
     return (name or '').strip().lower()
@@ -82,9 +85,26 @@ def old_lists(db, config_equipment=None) -> List[dict]:
     return list(filters.values())
 
 
+def brand_in(product: Optional[str]) -> Optional[str]:
+    """The manufacturer that a product's name starts with, if it's one of the usual ones."""
+    return next((b for b in BRANDS if key(product or '').startswith(key(b) + ' ')), None)
+
+
+def model(f: Filter) -> str:
+    """The product without its manufacturer."""
+    product = f.product or ''
+    return product[len(f.brand):].strip() if f.brand and key(product + ' ').startswith(key(f.brand) + ' ') else product
+
+
+def full_product(brand: str, model_name: str) -> str:
+    if not brand or key(model_name + ' ').startswith(key(brand) + ' '):
+        return model_name
+    return f'{brand} {model_name}'.strip()
+
+
 def create(db, entries: List[dict]) -> None:
     for entry in entries:
-        f = Filter(name=entry['name'], product=entry.get('product') or None, astrobin_id=entry.get('astrobin_id'))
+        f = Filter(name=entry['name'], product=entry.get('product') or None, brand=brand_in(entry.get('product')), astrobin_id=entry.get('astrobin_id'))
         db.add(f)
         db.flush()
         for name in entry['names']:
@@ -92,10 +112,13 @@ def create(db, entries: List[dict]) -> None:
 
 
 def seed(db, config_equipment=None) -> None:
-    """Fill an empty list of filters from the old ones."""
+    """Fill an empty list of filters from the old ones, and add missing manufacturers."""
     if db.query(Filter.id).first() is None:
         create(db, old_lists(db, config_equipment))
-        db.commit()
+    # Filters from before manufacturers were kept
+    for f in db.query(Filter).filter(Filter.brand.is_(None), Filter.product.isnot(None)):
+        f.brand = brand_in(f.product)
+    db.commit()
 
 
 def find(db, name: Optional[str]) -> Optional[Filter]:
