@@ -55,12 +55,12 @@ Set these in the `paths` section of `config.json`. `~` and environment variables
 
 ### Equipment
 
-Cameras and telescopes are matched using two JSON files. Edit them directly or use the **Equipment** page.
+Cameras, telescopes and filters are kept in the catalog. Add and change them on the **Equipment** page. Changes apply to the next import.
 
-| File | Main fields |
-|------|-------------|
-| `cameras.json` | `camera` (name), `x` and `y` (pixels), `bin`, `pixel` (µm), `rgb`, `instrument_match` (text to look for in the `INSTRUME` header) |
-| `telescopes.json` | `scope` (name), `focal` and `aperture` (mm) |
+- **Cameras** are recognized by their width and height in pixels, and by the text in the `INSTRUME` header if that has one of the names you entered.
+- **Telescopes** are recognized by their focal length, which has to be the same as `FOCALLEN` in the header. Add a telescope with a reducer as a telescope of its own.
+
+The first start fills the catalog from `cameras.json` and `telescopes.json`. After that the two files are not used.
 
 Filters are kept in the catalog, on the **Filters** page under Equipment. AstroCat knows a filter by the name your capture program writes in the header, so give each filter a name of its own there, such as `L_touptek` and `L_antlia`. Both can be shown as `L`. A new catalog starts with the names in `filters.json`. Files with an unknown name wait in the review queue until you choose the filter.
 

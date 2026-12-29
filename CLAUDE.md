@@ -108,7 +108,8 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `final_images.py` | The final images of a processing set (`final_images` table): keeps their histories, writes them into the set's notes between two markers, and makes AstroBin's acquisition CSV on demand. Raise `VERSION` when the wording or tracing changes |
 | `flat_grouping.py` | Groups a session's lights with their flats in `raw/FLATSET_<date>` |
 | `validation.py` | Scores files for metadata completeness |
-| `equipment_manager.py` | Loads camera/telescope/filter definitions from JSON files |
+| `equipment_catalog.py` | The cameras and telescopes in the database. `load_config()` and `web.app` use its lists for matching; call `use_equipment()` after a change in the web app |
+| `equipment_manager.py` | The form that matching uses for cameras and telescopes, and reading the old JSON files |
 | `auth.py` | Users, password hashing and login sessions; `web/login_gate.py` requires a login for every request except its `PUBLIC_PATHS` |
 | `s3_backup/` | S3 backups. All AWS clients come from `aws.py`, which picks the access key; `bucket_setup.py` creates and checks buckets |
 | `processing_session_manager.py` | Manages processing workflows end-to-end |
@@ -132,10 +133,10 @@ Each file corresponds to a logical API group mounted in `web/app.py`. All routes
 - `paths` — quarantine_dir, image_dir, database_path, processing_dir, notes_dir
 - `database` — connection string, table name overrides
 - `file_monitoring` — extensions, scan interval, auto_process flag
-- `equipment` — paths to cameras.json, telescopes.json, filters.json (only read to fill an empty list of filters)
+- `equipment` — paths to cameras.json, telescopes.json and filters.json, which are only read to fill a catalog that has no equipment yet
 - `logging` — level, file, rotation
 
-Cameras and telescopes are defined in separate JSON files (`cameras.json`, `telescopes.json`). Filters are in the database.
+Cameras, telescopes and filters are in the database. The setting `equipment.in_database` says that cameras and telescopes were taken over from the JSON files.
 
 ## Important Naming Conventions (Phase 4)
 

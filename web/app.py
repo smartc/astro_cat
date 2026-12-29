@@ -205,8 +205,8 @@ async def startup_event():
         logger.info("✓ Database service initialized")
 
         # Initialize equipment tables in database
-        from cli.utils import convert_equipment_for_db, load_filters
-        db_service.initialize_equipment(*convert_equipment_for_db(cameras, telescopes))
+        from cli.utils import load_equipment, load_filters
+        cameras, telescopes = load_equipment(db_service, cameras, telescopes)
         filter_mappings = load_filters(db_service, config.equipment)
         logger.info("✓ Equipment tables initialized")
         

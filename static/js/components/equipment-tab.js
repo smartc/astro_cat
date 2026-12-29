@@ -173,6 +173,10 @@ const EquipmentTab = {
                                     <select v-model="newItem.rgb" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal"><option :value="false">Mono</option><option :value="true">Color</option></select>
                                 </label>
                             </div>
+                            <label class="block font-medium">Names in the INSTRUME header, one on each line
+                                <textarea v-model="newItem.instrument_match" rows="2" maxlength="1000" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal"></textarea>
+                                <span class="block mt-1 font-normal text-gray-600">Part of the name is enough. This tells the camera from others with the same number of pixels.</span>
+                            </label>
                         </template>
                         <template v-else>
                             <label class="block font-medium">Name
@@ -186,7 +190,7 @@ const EquipmentTab = {
                                     <input v-model="newItem.type" type="text" maxlength="20" placeholder="Refractor, Reflector or Lens" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
                                 </label>
                                 <label class="block font-medium">Focal length, mm
-                                    <input v-model.number="newItem.focal" type="number" min="0" step="1" required class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                    <input v-model.number="newItem.focal" type="number" min="0" step="any" required class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
                                 </label>
                                 <label class="block font-medium">Aperture, mm
                                     <input v-model.number="newItem.aperture" type="number" min="0" step="any" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
@@ -204,7 +208,6 @@ const EquipmentTab = {
                             <span class="block mt-1 font-normal text-gray-600">The number, or the address of the page on AstroBin.</span>
                         </label>
                         <p v-if="typedId" style="margin-top: 4px;"><a :href="astrobinPage(typedId)" target="_blank" rel="noopener" class="text-blue-600 hover:underline">Open {{ typedId }} on AstroBin</a></p>
-                        <p class="text-gray-600 border-t pt-4">Imports use <code>{{ kind }}s.json</code>, which also replaces what you change here at the next restart. Only the AstroBin ID is kept.</p>
                         <p v-if="formError" role="alert" class="text-red-800">{{ formError }}</p>
                     </div>
                     <div class="flex justify-end gap-2 px-5 py-3 border-t bg-gray-50 rounded-b-lg">
@@ -234,14 +237,14 @@ const EquipmentTab = {
         },
         
         addNewCamera() {
-            this.newItem = { camera: '', brand: '', type: 'CMOS', x: 0, y: 0, pixel: 0, bin: 1, rgb: false, comments: '', astrobin: '' };
+            this.newItem = { camera: '', brand: '', type: 'CMOS', x: '', y: '', pixel: '', bin: 1, rgb: false, comments: '', instrument_match: '', astrobin: '' };
             this.editingItem = null;
             this.formError = '';
             this.showEditModal = true;
         },
         
         addNewTelescope() {
-            this.newItem = { scope: '', make: '', type: '', focal: 0, aperture: 0, subtype: '', comments: '', astrobin: '' };
+            this.newItem = { scope: '', make: '', type: '', focal: '', aperture: '', subtype: '', comments: '', astrobin: '' };
             this.editingItem = null;
             this.formError = '';
             this.showEditModal = true;
@@ -266,6 +269,7 @@ const EquipmentTab = {
             this.formError = '';
             try {
                 const endpoint = `/api/equipment/${this.activeEquipmentType}`;
+                for (const key of ['pixel', 'aperture']) if (this.newItem[key] === '') this.newItem[key] = null;
                 if (this.editingItem) {
                     await axios.put(endpoint, this.newItem);
                 } else {
@@ -289,7 +293,7 @@ const EquipmentTab = {
                 await this.loadEquipment();
             } catch (error) {
                 console.error('Error deleting camera:', error);
-                this.$root.errorMessage = 'Failed to delete camera';
+                this.$root.errorMessage = error.response?.data?.detail || 'Failed to delete camera';
             }
         },
         
@@ -300,7 +304,7 @@ const EquipmentTab = {
                 await this.loadEquipment();
             } catch (error) {
                 console.error('Error deleting telescope:', error);
-                this.$root.errorMessage = 'Failed to delete telescope';
+                this.$root.errorMessage = error.response?.data?.detail || 'Failed to delete telescope';
             }
         },
         
