@@ -7,9 +7,9 @@ const FilesTab = {
         <div class="space-y-6">
             <!-- Controls -->
             <div class="bg-white rounded-lg shadow p-4">
-                <div class="flex justify-between items-center mb-4">
+                <div class="flex flex-wrap gap-3 justify-between items-center mb-4">
                     <h2 class="text-xl font-bold">File Browser</h2>
-                    <div class="flex space-x-4 items-center">
+                    <div class="flex flex-wrap gap-3 items-center">
                         <div class="flex items-center space-x-2 text-sm text-gray-600">
                             <span>Sort:</span>
                             <select v-model="fileSorting.sort_by" @change="$root.loadFiles" class="border border-gray-300 rounded px-2 py-1">
@@ -27,7 +27,7 @@ const FilesTab = {
                                 <option value="asc">↑</option>
                             </select>
                         </div>
-                        <button @click="$root.resetAllFilters" class="btn btn-red">Reset Filters</button>
+                        <button @click="$root.resetAllFilters" class="btn btn-gray">Reset Filters</button>
                         <button @click="$root.loadFiles" class="btn btn-blue">Apply Filters</button>
                     </div>
                 </div>

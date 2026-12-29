@@ -371,9 +371,9 @@ window.ImagingSessionDetailModal = {
 
                 <!-- Modal Footer with Navigation -->
                 <div class="bg-gray-50 p-4 border-t border-gray-200">
-                    <div class="flex justify-between items-center">
+                    <div class="flex flex-wrap gap-2 justify-between items-center">
                         <!-- Navigation Buttons -->
-                        <div class="flex space-x-2">
+                        <div class="flex flex-wrap gap-2">
                             <button data-dialog-prev @click="navigateToPrevSession"
                                     :disabled="!hasPreviousSession"
                                     :class="hasPreviousSession ? 'btn btn-blue' : 'btn btn-gray cursor-not-allowed'"
@@ -389,7 +389,7 @@ window.ImagingSessionDetailModal = {
                         </div>
 
                         <!-- Action Buttons -->
-                        <div class="flex space-x-3">
+                        <div class="flex flex-wrap gap-2">
                             <button @click="toggleDeleteConfirm"
                                     v-if="!showDeleteConfirm && sessionDetails"
                                     class="btn btn-red text-sm">

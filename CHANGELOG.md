@@ -12,6 +12,11 @@
 - The tables have a column for the manufacturer, and filters have a field of their own for it. The first start fills it in from the filters' names for the usual brands.
 - Cameras, telescopes and filters show their light frames and hours in the table. The form also shows the imaging sessions, targets, dates, the targets with the most hours, and the calibration frames.
 
+### Fixed
+
+- Buttons in the older dialogs and on the Files, Operations and Configuration pages looked like plain text. They now match the rest of the site, and so do the page buttons under the lists.
+- On a phone, the Files page and its dialogs ran off the right side, and the buttons at the bottom of the session and set windows were squeezed.
+
 ## v1.12.0
 
 Changes since v1.11.0.
