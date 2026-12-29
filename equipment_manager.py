@@ -121,7 +121,7 @@ class EquipmentManager:
             return cameras
             
         try:
-            with open(camera_file, 'r') as f:
+            with open(camera_file, 'r', encoding='utf-8') as f:
                 cameras_data = json.load(f)
                 
             for i, cam_data in enumerate(cameras_data):

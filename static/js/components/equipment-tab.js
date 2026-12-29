@@ -81,7 +81,7 @@ const EquipmentTab = {
                             </thead>
                             <tbody>
                                 <tr v-for="camera in sortedCameras" :key="camera.camera" class="border-t hover:bg-gray-50">
-                                    <td class="px-4 py-2 text-left">{{ camera.camera }}</td>
+                                    <td class="px-4 py-2 text-left" style="min-width: 220px; max-width: min(600px, 65vw);"><span class="font-medium">{{ camera.camera }}</span><span class="block text-sm text-gray-600">{{ camera.brand }}<template v-if="camera.brand && camera.comments">. </template>{{ camera.comments }}</span></td>
                                     <td class="px-4 py-2 text-left">{{ camera.type }}</td>
                                     <td class="px-4 py-2 text-right">{{ camera.x }}</td>
                                     <td class="px-4 py-2 text-right">{{ camera.y }}</td>

@@ -3,6 +3,7 @@ Equipment management API routes - Using Database.
 """
 
 import logging
+import sys
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Depends
@@ -43,6 +44,46 @@ class TelescopeModel(BaseModel):
     astrobin: Optional[str] = None  # AstroBin's number or page address; None leaves it as it is
 
 
+def _cameras(cameras) -> list:
+    """The cameras as the page shows them. The database doesn't have all details, so the rest is from cameras.json."""
+    from_file = {c.camera: c for c in sys.modules['web.app'].cameras}
+    result = []
+    for cam in cameras:
+        known = from_file.get(cam.name)
+        result.append({
+            "camera": cam.name,
+            "brand": known.brand if known else '',
+            "type": (known.type if known else None) or '',
+            "x": cam.x_pixels,
+            "y": cam.y_pixels,
+            "pixel": cam.pixel_size,
+            "bin": known.bin if known else 1,
+            "rgb": bool(cam.rgb),
+            "comments": cam.notes or '',
+            "astrobin_id": cam.astrobin_id
+        })
+    return result
+
+
+def _telescopes(telescopes) -> list:
+    """The telescopes as the page shows them, with the rest of the details from telescopes.json."""
+    from_file = {t.scope: t for t in sys.modules['web.app'].telescopes}
+    result = []
+    for tel in telescopes:
+        known = from_file.get(tel.name)
+        result.append({
+            "scope": tel.name,
+            "make": (known.make if known else None) or '',
+            "type": tel.telescope_type or (known.type if known else None) or '',
+            "focal": int(tel.focal_length),
+            "aperture": int(tel.aperture) if tel.aperture else 0,
+            "subtype": (known.subtype if known else None) or '',
+            "comments": tel.notes or '',
+            "astrobin_id": tel.astrobin_id
+        })
+    return result
+
+
 # ============================================================================
 # GET ALL EQUIPMENT
 # ============================================================================
@@ -55,35 +96,9 @@ async def get_all_equipment(db: Session = Depends(get_db_session)):
         telescopes = db.query(Telescope).filter_by(active=True).all()
         
         # Convert to dict format expected by frontend
-        cameras_data = [
-            {
-                "camera": cam.name,
-                "brand": getattr(cam, 'notes', '') or '',
-                "type": "CMOS",  # Default type
-                "x": cam.x_pixels,
-                "y": cam.y_pixels,
-                "pixel": cam.pixel_size,
-                "bin": 1,
-                "rgb": False,
-                "comments": cam.notes or '',
-                "astrobin_id": cam.astrobin_id
-            }
-            for cam in cameras
-        ]
+        cameras_data = _cameras(cameras)
         
-        telescopes_data = [
-            {
-                "scope": tel.name,
-                "make": '',
-                "type": tel.telescope_type or '',
-                "focal": int(tel.focal_length),
-                "aperture": int(tel.aperture) if tel.aperture else 0,
-                "subtype": '',
-                "comments": tel.notes or '',
-                "astrobin_id": tel.astrobin_id
-            }
-            for tel in telescopes
-        ]
+        telescopes_data = _telescopes(telescopes)
         
         return {
             "cameras": cameras_data,
@@ -102,21 +117,7 @@ async def get_all_equipment(db: Session = Depends(get_db_session)):
 async def get_cameras(db: Session = Depends(get_db_session)):
     """Get all cameras from database."""
     cameras = db.query(Camera).filter_by(active=True).all()
-    return [
-        {
-            "camera": cam.name,
-            "brand": '',
-            "type": "CMOS",
-            "x": cam.x_pixels,
-            "y": cam.y_pixels,
-            "pixel": cam.pixel_size,
-            "bin": 1,
-            "rgb": False,
-            "comments": cam.notes or '',
-            "astrobin_id": cam.astrobin_id
-        }
-        for cam in cameras
-    ]
+    return _cameras(cameras)
 
 
 @router.post("/cameras")
@@ -184,19 +185,7 @@ async def delete_camera(camera_name: str, db: Session = Depends(get_db_session))
 async def get_telescopes(db: Session = Depends(get_db_session)):
     """Get all telescopes from database."""
     telescopes = db.query(Telescope).filter_by(active=True).all()
-    return [
-        {
-            "scope": tel.name,
-            "make": '',
-            "type": tel.telescope_type or '',
-            "focal": int(tel.focal_length),
-            "aperture": int(tel.aperture) if tel.aperture else 0,
-            "subtype": '',
-            "comments": tel.notes or '',
-            "astrobin_id": tel.astrobin_id
-        }
-        for tel in telescopes
-    ]
+    return _telescopes(telescopes)
 
 
 @router.post("/telescopes")
