@@ -275,6 +275,7 @@ const ProcessingSessionDetailsModal = {
                                                 <th scope="col" class="filter">Filter</th>
                                                 <th scope="col" class="exposure">Exposure</th>
                                                 <th scope="col">Frames</th>
+                                                <th v-if="table.measured" scope="col" title="Frames past a limit for star size, eccentricity or signal. See Quality below.">Flagged</th>
                                                 <th v-if="table.image" scope="col">Used</th>
                                                 <th scope="col">Total time</th>
                                                 <th v-if="table.image" scope="col">Used time</th>
@@ -282,11 +283,12 @@ const ProcessingSessionDetailsModal = {
                                         </thead>
                                         <tbody v-for="filter in table.filters" :key="filter.name">
                                             <!-- On a phone the name has a line of its own -->
-                                            <tr class="filter-line"><th scope="rowgroup" :colspan="table.image ? 5 : 3">{{ filter.name }}</th></tr>
+                                            <tr class="filter-line"><th scope="rowgroup" :colspan="3 + (table.image ? 2 : 0) + (table.measured ? 1 : 0)">{{ filter.name }}</th></tr>
                                             <tr v-for="(row, i) in filter.rows" :key="row.exposure">
                                                 <th v-if="!i" scope="rowgroup" class="filter" :rowspan="filter.rows.length">{{ filter.name }}</th>
                                                 <td class="exposure">{{ row.exposure }}s</td>
                                                 <td>{{ row.count.toLocaleString() }}</td>
+                                                <td v-if="table.measured">{{ row.flagged?.toLocaleString() ?? '–' }}</td>
                                                 <td v-if="table.image">{{ row.used.toLocaleString() }}</td>
                                                 <td>{{ formatExposureTime(row.count * row.exposure) }}</td>
                                                 <td v-if="table.image">{{ formatExposureTime(row.used * row.exposure) }}</td>
@@ -297,6 +299,7 @@ const ProcessingSessionDetailsModal = {
                                                 <th scope="row" class="total">Total</th>
                                                 <td class="filter"></td>
                                                 <td>{{ obj.total_files.toLocaleString() }}</td>
+                                                <td v-if="table.measured">{{ table.flagged.toLocaleString() }}</td>
                                                 <td v-if="table.image">{{ table.used.toLocaleString() }}</td>
                                                 <td>{{ getTotalObjectTime(obj) }}</td>
                                                 <td v-if="table.image">{{ formatExposureTime(table.usedSeconds) }}</td>
@@ -1049,13 +1052,20 @@ const ProcessingSessionDetailsModal = {
             const used = (filter, exposure) => (image?.groups || [])
                 .filter(g => g.filter.toLowerCase() === filter.toLowerCase() && g.exposure === exposure)
                 .reduce((sum, g) => sum + (g.used || g.frames), 0);
+            const quality = this.quality?.targets[obj.name];
+            const measured = new Map((quality?.frames_list || []).filter(f => f.state !== 'waiting').map(f => [f.id, f.flags.length > 0]));
+            // Nothing, rather than 0, if none of the frames are measured yet
+            const flagged = (ids) => ids.some(id => measured.has(id)) ? ids.filter(id => measured.get(id)).length : null;
             const filters = obj.filters.map(f => ({
                 name: f.filter,
-                rows: f.exposure_breakdown.map(e => ({ exposure: e.exposure, count: e.count, used: used(f.filter, e.exposure) })),
+                rows: f.exposure_breakdown.map(e => ({
+                    exposure: e.exposure, count: e.count, used: used(f.filter, e.exposure), flagged: flagged(e.file_ids),
+                })),
             }));
             const rows = filters.flatMap(f => f.rows);
             return {
-                filters, image: image?.name,
+                filters, image: image?.name, measured: measured.size > 0,
+                flagged: rows.reduce((sum, r) => sum + (r.flagged || 0), 0),
                 used: rows.reduce((sum, r) => sum + r.used, 0),
                 usedSeconds: rows.reduce((sum, r) => sum + r.used * r.exposure, 0),
             };
