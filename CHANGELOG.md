@@ -10,9 +10,10 @@
 
 ### Added
 
+- **Cameras and telescopes are kept in the catalog.** What you change, add or delete on the Equipment page now applies to the next import and stays. The first start takes over what is in `cameras.json` and `telescopes.json`. After that the two files are no longer used, and a later version will leave them out. A camera or telescope that files were taken with can't be deleted.
 - **Final Images** in the processing set window lists each final image. **Copy acquisition CSV** copies the details to paste into AstroBin's import, with the nights, filters, exposures, calibration, sky brightness, star size and temperature. It counts only the frames that PixInsight stacked when the project or the image lists them, and otherwise suggests exposures for you to check.
 - **Processing history**: AstroCat reads what was done to each final image from the PixInsight project in the set's `intermediate` folder, or from the XISF file. It puts the steps in the set's notes, with an entry for each image, and writes a short description to copy to AstroBin. Your own text in the notes stays. For a file without a history, such as a JPG, choose the image in the project once.
-- The Equipment page shows each camera's make, type and details from `cameras.json`. Before, every camera was shown as a CMOS, and its notes as its brand. The pixel size of the EOS RP is corrected to 5.76 µm.
+- The Equipment page shows each camera's make, type and details Before, every camera was shown as a CMOS, and its notes as its brand. The pixel size of the EOS RP is corrected to 5.76 µm.
 - Tidier forms for cameras, telescopes and filters on the Equipment page, which also lists the details of each telescope. Filters can have details too, such as the passband.
 - Telescopes, lenses and cameras can have their **AstroBin ID**, with a link to the page there. Enter it on the Equipment page.
 - **A new Filters page**, under Equipment. Each filter has a plain name, such as L, its brand and model, its AstroBin ID with a link to its page there, and the names it has in FITS headers. Pages, notes and new folders use the plain name. When a processing set mixes two filters with the same name, it says which is which.

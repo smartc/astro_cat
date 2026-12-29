@@ -288,9 +288,13 @@ class Camera(Base):
     binning_support = Column(String(20), default="1,2,3,4")
     notes = Column(Text)
     active = Column(Boolean, default=True)
-    # True = one-shot colour, False = mono. Synced from cameras.json; drives filter scoring.
+    # True = one-shot colour, False = mono. Drives filter scoring.
     rgb = Column(Boolean)
     astrobin_id = Column(Integer)
+    brand = Column(String(50))
+    camera_type = Column(String(20))  # CMOS, CCD or DSLR
+    # Text in the INSTRUME header that tells this camera from others with the same sensor, one on each line
+    instrument_match = Column(Text)
 
 
 class CameraFingerprint(Base):
@@ -335,6 +339,8 @@ class Telescope(Base):
     notes = Column(Text)
     active = Column(Boolean, default=True)
     astrobin_id = Column(Integer)
+    make = Column(String(50))
+    subtype = Column(String(50))
 
 
 class Filter(Base):
@@ -818,40 +824,6 @@ class DatabaseService:
         session = self.db_manager.get_session()
         try:
             return dict(session.query(FilterName.name, Filter.name).join(Filter, Filter.id == FilterName.filter_id).all())
-        finally:
-            session.close()
-
-    def initialize_equipment(self, cameras: List[dict], telescopes: List[dict]):
-        """Initialize equipment tables from config."""
-        session = self.db_manager.get_session()
-        try:
-            for cam_data in cameras:
-                existing = session.query(Camera).filter_by(name=cam_data['name']).first()
-                if not existing:
-                    camera = Camera(**cam_data)
-                    session.add(camera)
-                else:
-                    # cameras.json is the source of truth: keep existing rows in step
-                    # (e.g. a corrected rgb flag) instead of only inserting new ones.
-                    for key, value in cam_data.items():
-                        if key != 'name' and getattr(existing, key) != value:
-                            setattr(existing, key, value)
-
-            for tel_data in telescopes:
-                existing = session.query(Telescope).filter_by(name=tel_data['name']).first()
-                if not existing:
-                    telescope = Telescope(**tel_data)
-                    session.add(telescope)
-                else:
-                    # telescopes.json is the source of truth too, for what it has
-                    for key, value in tel_data.items():
-                        if key != 'name' and value is not None and getattr(existing, key) != value:
-                            setattr(existing, key, value)
-
-            session.commit()
-        except Exception as e:
-            session.rollback()
-            raise e
         finally:
             session.close()
 

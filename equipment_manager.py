@@ -54,7 +54,7 @@ class Camera(BaseModel):
 class Telescope(BaseModel):
     """Telescope specification with optional fields for unknown equipment."""
     scope: str   # Telescope name - required
-    focal: int   # Focal length - required (from FITS FOCALLEN)
+    focal: float  # Focal length - required (from FITS FOCALLEN)
     aperture: Optional[float] = None  # Aperture in mm - optional
     make: Optional[str] = None     # Manufacturer - optional, may be unknown
     type: Optional[str] = None     # Type (refractor/reflector/lens) - optional, may be unknown
@@ -101,10 +101,12 @@ class EquipmentManager:
         self.filter_mappings: Dict[str, str] = {}
         self.astrobin_filters: Dict[str, Dict] = {}
     
-    def load_equipment(self):
-        """Load equipment data from JSON files with validation."""
-        self.cameras = self._load_cameras()
-        self.telescopes = self._load_telescopes()
+    def load_equipment(self, stored=None):
+        """
+        Load the equipment. `stored` has the cameras and telescopes of the database (equipment_catalog.py).
+        Without it they are read from the JSON files, which the database is filled from.
+        """
+        self.cameras, self.telescopes = stored or (self._load_cameras(), self._load_telescopes())
         self.filter_mappings = self._load_filter_mappings()
         self.astrobin_filters = self._load_astrobin_filters()
 

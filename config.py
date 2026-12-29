@@ -87,7 +87,7 @@ def create_directories_if_needed(config: Config) -> None:
 
 
 def load_config(config_path: str = "config.json"):
-    """Load configuration from JSON file and equipment data."""
+    """Load the configuration from its JSON file, and the equipment."""
     config_file = Path(config_path)
     
     if not config_file.exists():
@@ -110,7 +110,9 @@ def load_config(config_path: str = "config.json"):
     
     # Load equipment data using EquipmentManager
     equipment_manager = EquipmentManager(config.equipment)
-    cameras, telescopes, filter_mappings = equipment_manager.load_equipment()
+    import equipment_catalog  # it needs this module's imports
+    cameras, telescopes, filter_mappings = equipment_manager.load_equipment(
+        equipment_catalog.stored(config.database.connection_string))
     
     return config, cameras, telescopes, filter_mappings
 
