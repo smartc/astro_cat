@@ -350,7 +350,7 @@ Database backups stay in S3 Standard so they can be restored without waiting.
 
 ### Processed Files
 
-Each backup of processed files starts by checking the session folders for new, edited, moved and deleted files. You can also run this with **Validate Backups** on the S3 page or `python main.py scan processed --all-sessions`.
+Each backup of processed files starts by checking the set folders for new, edited, moved and deleted files. You can also run this with **Validate Backups** on the S3 page or `python main.py scan processed --all-sets`.
 
 - **Edited** files and projects replace their copy in S3.
 - **Moved or renamed** files keep their copy and aren't uploaded again.
@@ -386,7 +386,7 @@ The **Backup Health** card on the S3 page runs these quick checks each time the 
 - the S3 bucket is reachable
 - no backups are recorded in another bucket
 - the bucket has the lifecycle rules that move backups to cheaper storage and remove interrupted uploads (needs the `s3:GetLifecycleConfiguration` permission). **Add rules** adds them
-- raw, intermediate and final files are backed up. It looks in the processing session folders, so new files show up before they are cataloged. Raw sessions you ignored in the validation results don't count. Use **Don't warn** if you don't back up intermediate files
+- raw, intermediate and final files are backed up. It looks in the processing set folders, so new files show up before they are cataloged. Raw sessions you ignored in the validation results don't count. Use **Don't warn** if you don't back up intermediate files
 - the temporary folder has room for the largest session
 - no temporary files are left from interrupted backups
 - `pigz` is installed, for faster compression
@@ -503,7 +503,7 @@ The prices below are for us-east-1 and vary by region.
 | Storage Class | Cost/GB/Month | Retrieval Time | Use Case |
 |--------------|---------------|----------------|----------|
 | STANDARD | $0.023 | Instant | Initial upload |
-| GLACIER_FLEXIBLE | $0.0036 | 3-5 hours | Processing sessions |
+| GLACIER_FLEXIBLE | $0.0036 | 3-5 hours | Processing sets |
 | DEEP_ARCHIVE | $0.00099 | 12 hours | Raw data long-term |
 
 ## Web Interface
@@ -581,8 +581,8 @@ python -m s3_backup.cli upload
 Processed files (`intermediate` and `final`) are backed up from the main CLI:
 
 ```bash
-python main.py backup processed --all-sessions
-python main.py verify processed --processing-session <id>
+python main.py backup processed --all-sets
+python main.py verify processed --processing-set <id>
 ```
 
 ## Troubleshooting
@@ -680,7 +680,7 @@ python -m s3_backup.cli restore remove 20210317_4B647307
 ## Future Enhancements
 
 - [ ] Web interface for backup management
-- [ ] Processing session backups
+- [ ] Processing set backups
 - [ ] Final output selective backups
 - [ ] Backup verification scheduling
 - [ ] Email notifications

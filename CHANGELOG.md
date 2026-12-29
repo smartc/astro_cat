@@ -1,5 +1,59 @@
 # Changelog
 
+## v1.12.0
+
+Changes since v1.11.0.
+
+### Before you update
+
+- Run `pip install -r requirements.txt`. Without the new package `sep`, new frames aren't measured.
+- Run `python migrations/add_rotator_angle.py <database> --apply` to read the camera angle of the files you already have. It takes a few minutes and only reads your FITS files. Without it, flats are matched by date only.
+- Optional: `python migrations/set_up_filters.py <database> <filters.json>` shows how a list of your filters would tidy the filter names in the catalog, and `--apply` saves it. Without it, the new list of filters starts with the names you have now.
+
+### Added
+
+- **Final Images** in the processing set window lists each final image. **Copy acquisition CSV** copies the details to paste into AstroBin's import, with the nights, filters, exposures, calibration, sky brightness, star size and temperature. It counts only the frames that PixInsight stacked when the project or the image lists them, and otherwise suggests exposures for you to check.
+- **Processing history**: AstroCat reads what was done to each final image from the PixInsight project in the set's `intermediate` folder, or from the XISF file. It puts the steps in the set's notes, with an entry for each image, and writes a short description to copy to AstroBin. Your own text in the notes stays. For a file without a history, such as a JPG, choose the image in the project once.
+- The Equipment page shows each camera's make, type and details from `cameras.json`. Before, every camera was shown as a CMOS, and its notes as its brand. The pixel size of the EOS RP is corrected to 5.76 µm.
+- Tidier forms for cameras, telescopes and filters on the Equipment page, which also lists the details of each telescope. Filters can have details too, such as the passband.
+- Telescopes, lenses and cameras can have their **AstroBin ID**, with a link to the page there. Enter it on the Equipment page.
+- **A new Filters page**, under Equipment. Each filter has a plain name, such as L, its brand and model, its AstroBin ID with a link to its page there, and the names it has in FITS headers. Pages, notes and new folders use the plain name. When a processing set mixes two filters with the same name, it says which is which.
+- **New light frames are measured in the background** after an import: star size and roundness, signal and noise, and the sky. The footer shows the progress.
+- **Quality** in the imaging session and processing set windows shows the star size, eccentricity and signal of each target's light frames: by filter, in a graph of every frame, and in a list of the frames that stand out. Frames are compared with your others of the same target, equipment, filter and exposure. Flags never remove anything. The limits are on the Configuration page, which shows how many frames they flag.
+- **Add imaging sessions to a processing set** from their cards. Use **Add to set** on one card, or tick several, also across pages. Then choose which targets and filters to add, and a new or existing set.
+- The processing set window lists the hours of each framing, by filter, and the imaging sessions in it. Tick sessions to **remove their light frames from the set**. Calibration that nothing else in the set needs goes with them. Your original files are never touched.
+- **Find Calibration** lets you choose individual sets, and shows which flats each imaging session gets. The best sets are ticked, with a matching gain preferred for darks and bias. Those already in the processing set are marked, and the other darks and bias that fit are listed too. Imaging sessions with no flats within 90 days are pointed out, and you can choose other flats for any of them. A different gain or camera angle is flagged. Flats at the same camera angle are preferred when they are within 30 days, with the same gain and binning.
+- Targets show how many of their hours are used in processing sets. **Unused** marks those with no processing set, and **New data** those with a session from the last 30 days that isn't used yet. You can filter by both, and imaging sessions show **New data** too.
+- The processing set window shows a large picture. Its objects are labeled too: the final image's position comes from PixInsight's solution, or else from the astrometry server. The card image moved to the set's summary, with a link to change it.
+- If the light frames of a processing set are framed in more than one way, a map shows how they overlap. Point at a frame on the map or in the list to mark it in both.
+- **Save position in the XISF file** writes a final image's position into its header, in the form PixInsight uses. This is only done when you press the button.
+- Click a solved image's center or rotation in the session windows to copy it, to frame the target the same way again in N.I.N.A. or another program
+- **Plate solving**, which is optional. Enter the address of an astrometry server on the Configuration page, and AstroCat finds out exactly where your frames point. It solves one frame of each target in each imaging session, in the background. The imaging session window then labels the objects in the picture and lists them, with the directions of north and east, the field size, the scale and the rotation. Session cards name the main objects in the frame.
+- The imaging session window shows a picture and a table of filters for each target, and whether its lights are used.
+- A partial backup in the processing set window is now a button that finishes it.
+
+### Changed
+
+- Flats are matched on the filter itself, so flats from one L filter are never offered for lights from another. Spelling and capital letters no longer keep them apart.
+- A file with an unknown filter name waits in the review queue until you choose which filter it is. The list of filters is now kept in the catalog, and a change applies to the next import. `filters.json` and `astrobin_filters.json` only fill the list the first time. The page for matching AstroBin filters is gone.
+- **Processing sessions are now called processing sets**, so they aren't confused with imaging sessions. On the command line use `processing-set`, `list processing-sets`, `--processing-set` and `--all-sets`. The old names still work, with a note, and will be removed in a later version. IDs, folders and web addresses stay the same.
+- Removing a target from a processing set now keeps calibration that never fitted the target, and also removes flats that only its lights used.
+- Flats taken at different camera angles in one night are now separate sets, with separate `FLATSET` folders for WBPP.
+- **Deleting a processing set** has moved from the session cards to the bottom of the set's window. It shows what would be lost and asks for the set's name. Its files and notes are now kept unless you tick them.
+- The buttons for a target in the imaging session window now say **New Set** and **Add to Existing Set**
+- **Calibration Scoring** shows one row for each group of lights, with problems first. Open a row for the details.
+- `Escape` closes the dialog on top, in every dialog on the main page.
+- A processing set without an AstroBin link shows an empty field for it.
+
+### Fixed
+
+- Filters couldn't be edited or deleted on the Equipment page, and deleted ones came back after a restart.
+- A scan could now and then freeze, which held up imports until the server was restarted. The names of files that can't be read are now in the log.
+- The commands `processing-set add-files` and `processing-set notes` no longer end with an error
+- The Find Calibration dialog opened underneath the page header.
+- Find Calibration couldn't add files to a session that wasn't on the current page of the list.
+- `python main.py processing-session delete` always failed.
+
 ## v1.11.0
 
 Changes since v1.10.0.

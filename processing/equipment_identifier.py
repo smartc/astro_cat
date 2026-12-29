@@ -211,8 +211,8 @@ def normalize_filter(filter_name: str, filter_mappings: Dict[str, str]) -> str:
         if filter_name.lower() == raw.lower():
             return standard
     
-    # No mapping found, return uppercase version
-    return filter_name.upper()
+    # An unknown name is kept as it is, until someone says which filter it means
+    return "NONE" if filter_name.lower() in ("", "none") else filter_name
 
 
 def calculate_field_of_view_simple(camera_name: str, telescope_name: str, 

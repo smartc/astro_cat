@@ -1,16 +1,16 @@
 /**
  * Calibration Scoring Modal Component
  *
- * Runs the calibration scoring analysis for a processing session and displays:
- *   - Per-light-group match quality (darks / flats / bias)
- *   - Colour-coded status table
- *   - Markdown report (rendered as plain text; downloadable)
+ * Runs the calibration scoring analysis for a processing set and displays:
+ *   - One row per group of lights, with the match for darks, flats and bias;
+ *     open a row for the details. Groups with problems come first
+ *   - Markdown report (downloadable)
  *   - JSON download for FITS header script
  */
 
 const CalibrationScoringModal = {
     template: `
-        <div v-if="show" class="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center p-4" style="z-index: 300;">
+        <div v-if="show" data-dialog class="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center p-4" style="z-index: 300;">
             <div class="bg-white rounded-lg w-full max-w-6xl flex flex-col" style="max-height: 92vh;">
 
                 <!-- Header -->
@@ -30,10 +30,10 @@ const CalibrationScoringModal = {
                                 </button>
                                 <button @click="downloadMarkdown"
                                         class="px-3 py-1.5 bg-white bg-opacity-20 hover:bg-opacity-30 text-white text-sm rounded border border-white border-opacity-40 transition">
-                                    ⬇ Report (MD)
+                                    ⬇ Report
                                 </button>
                             </template>
-                            <button @click="close" class="text-white hover:text-gray-200 ml-2">
+                            <button data-dialog-close aria-label="Close" @click="close" class="text-white hover:text-gray-200 ml-2">
                                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                                 </svg>
@@ -62,121 +62,59 @@ const CalibrationScoringModal = {
                     <!-- Results -->
                     <div v-else-if="matchData">
 
-                        <!-- Diagnosis banner -->
-                        <div v-if="warnings.length || errors.length" class="mb-6 space-y-2">
-                            <div v-for="msg in errors" :key="msg"
-                                 class="flex items-start space-x-2 bg-red-50 border border-red-200 rounded p-3 text-sm text-red-700">
-                                <span class="flex-shrink-0">❌</span><span>{{ msg }}</span>
-                            </div>
-                            <div v-for="msg in warnings" :key="msg"
-                                 class="flex items-start space-x-2 bg-yellow-50 border border-yellow-200 rounded p-3 text-sm text-yellow-800">
-                                <span class="flex-shrink-0">⚠️</span><span>{{ msg }}</span>
-                            </div>
-                        </div>
-                        <div v-if="oks.length && !warnings.length && !errors.length"
-                             class="mb-6 bg-green-50 border border-green-200 rounded p-3 text-sm text-green-700">
-                            ✅ All calibration matches look good.
+                        <!-- Nothing to score -->
+                        <div v-if="!groups.length || !hasCalibration" class="text-center py-10">
+                            <p class="text-lg font-semibold text-gray-800">{{ groups.length ? 'This set has no calibration frames yet' : 'This set has no lights to score' }}</p>
+                            <p v-if="groups.length" class="text-gray-600 mt-2 mb-4">
+                                Its {{ lightCount }} lights are in {{ groups.length }} {{ groups.length === 1 ? 'group' : 'groups' }} of the same camera, filter and exposure. Add darks, flats and bias, then score them here.
+                            </p>
+                            <button v-if="groups.length" type="button" class="dash-button primary" @click="findCalibration">Find Calibration</button>
                         </div>
 
-                        <!-- Per-group cards -->
-                        <div v-for="(lg, idx) in matchData.light_group_matches" :key="idx" class="mb-6 border border-gray-200 rounded-lg overflow-hidden shadow-sm">
+                        <template v-else>
+                            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                                <div>
+                                    <p class="text-lg font-semibold text-gray-900">{{ goodCount === groups.length ? 'All lights are fully matched' : goodCount + ' of ' + groups.length + ' groups of lights are fully matched' }}</p>
+                                    <p v-if="problems" class="text-sm text-gray-600">{{ problems }}</p>
+                                </div>
+                                <button v-if="anyMissing" type="button" class="dash-button small" @click="findCalibration">Find Calibration</button>
+                            </div>
 
-                            <!-- Group header -->
-                            <div class="bg-gradient-to-r from-indigo-50 to-blue-50 px-5 py-3 border-b border-gray-200">
-                                <div class="flex justify-between items-center flex-wrap gap-2">
-                                    <div>
-                                        <span class="font-bold text-indigo-900 text-base">
-                                            {{ lg.light_key.filter || 'No Filter' }} · {{ lg.light_key.exposure }}s · {{ lg.light_count }} frames
-                                        </span>
-                                        <span class="ml-3 text-xs text-gray-500">
-                                            {{ lg.light_key.camera }} | gain={{ lg.light_key.gain }} offset={{ lg.light_key.offset }}
-                                            binning={{ lg.light_key.binning_x }}×{{ lg.light_key.binning_y }}
-                                        </span>
+                            <div v-for="group in groups" :key="group.index" class="border border-gray-200 rounded-lg mb-2 overflow-hidden">
+                                <button type="button" class="w-full flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 text-left hover:bg-gray-50"
+                                        :aria-expanded="!!open[group.index]" @click="open[group.index] = !open[group.index]">
+                                    <span>
+                                        <strong>{{ group.light_key.filter || 'No filter' }} · {{ group.light_key.exposure }} s</strong>
+                                        <span class="block text-sm text-gray-600">{{ group.light_count }} lights · {{ group.light_key.camera }}</span>
+                                    </span>
+                                    <span class="flex flex-wrap items-center gap-2">
+                                        <span v-for="c in group.checks" :key="c.type" class="dash-pill" :class="c.status.class">{{ c.label }}: {{ c.status.label }}</span>
+                                        <span aria-hidden="true" class="text-gray-500">{{ open[group.index] ? '▾' : '▸' }}</span>
+                                    </span>
+                                </button>
+                                <div v-if="open[group.index]" class="px-4 py-3 bg-gray-50 border-t border-gray-200 text-sm">
+                                    <p class="text-gray-600 mb-3">
+                                        Gain {{ group.light_key.gain ?? 'not recorded' }}, offset {{ group.light_key.offset ?? 'not recorded' }}, binning {{ group.light_key.binning_x }}×{{ group.light_key.binning_y }}.
+                                        Taken {{ (group.obs_dates || []).map(d => dashDate(d)).join('; ') }}.
+                                    </p>
+                                    <div v-for="c in group.checks" :key="c.type" class="mb-2">
+                                        <strong>{{ c.label }}</strong>
+                                        <template v-if="c.best">: {{ c.best.count }} frames from {{ (c.best.obs_dates || []).slice(0, 2).map(d => dashDate(d)).join('; ') || 'an unknown date' }}, score {{ c.best.score.toFixed(0) }}</template>
+                                        <template v-else>: none in this set</template>
+                                        <ul v-if="c.issues.length" class="list-disc list-inside text-gray-700">
+                                            <li v-for="issue in c.issues" :key="issue">{{ issue }}</li>
+                                        </ul>
                                     </div>
-                                    <div class="text-xs text-gray-400">{{ (lg.obs_dates || []).join(', ') }}</div>
                                 </div>
                             </div>
-
-                            <!-- Match table -->
-                            <div class="p-4">
-                                <table class="w-full text-sm border-collapse">
-                                    <thead>
-                                        <tr class="border-b-2 border-gray-200">
-                                            <th class="text-left py-2 px-3 font-semibold text-gray-700 w-16">Type</th>
-                                            <th class="text-left py-2 px-3 font-semibold text-gray-700">Status</th>
-                                            <th class="text-right py-2 px-3 font-semibold text-gray-700 w-20">Score</th>
-                                            <th class="text-right py-2 px-3 font-semibold text-gray-700 w-16">Frames</th>
-                                            <th class="text-left py-2 px-3 font-semibold text-gray-700">Dates</th>
-                                            <th class="text-left py-2 px-3 font-semibold text-gray-700">Issues</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <tr v-for="ct in ['dark','flat','bias']" :key="ct"
-                                            :class="rowClass(lg['best_'+ct])"
-                                            class="border-b border-gray-100">
-                                            <td class="py-2 px-3 font-mono font-bold uppercase text-xs">{{ ct }}</td>
-                                            <td class="py-2 px-3">
-                                                <span :class="statusBadgeClass(lg['best_'+ct])" class="px-2 py-0.5 rounded-full text-xs font-semibold">
-                                                    {{ statusLabel(lg['best_'+ct]) }}
-                                                </span>
-                                            </td>
-                                            <td class="py-2 px-3 text-right font-mono text-xs">
-                                                <span v-if="lg['best_'+ct]">{{ lg['best_'+ct].score.toFixed(0) }}</span>
-                                                <span v-else class="text-gray-400">—</span>
-                                            </td>
-                                            <td class="py-2 px-3 text-right font-mono text-xs">
-                                                <span v-if="lg['best_'+ct]">{{ lg['best_'+ct].count }}</span>
-                                                <span v-else class="text-gray-400">—</span>
-                                            </td>
-                                            <td class="py-2 px-3 text-xs text-gray-600">
-                                                <span v-if="lg['best_'+ct]">{{ (lg['best_'+ct].obs_dates||[]).slice(0,2).join(', ') }}</span>
-                                                <span v-else class="text-gray-400">—</span>
-                                            </td>
-                                            <td class="py-2 px-3 text-xs">
-                                                <span v-if="!lg['best_'+ct]" class="text-red-600">No candidates</span>
-                                                <span v-else>
-                                                    <span v-for="f in issueFlags(lg['best_'+ct].flags)" :key="f"
-                                                          :class="f.startsWith('MISMATCH') ? 'text-yellow-700' : 'text-gray-500'"
-                                                          class="block">{{ f }}</span>
-                                                    <span v-if="issueFlags(lg['best_'+ct].flags).length === 0" class="text-green-600">Perfect match</span>
-                                                </span>
-                                            </td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-
-                                <!-- Recommendations -->
-                                <div v-if="recommendations(lg).length" class="mt-3 pt-3 border-t border-gray-100">
-                                    <p class="text-xs font-semibold text-gray-600 mb-1">Recommendations:</p>
-                                    <ul class="text-xs text-gray-700 space-y-1 list-disc list-inside">
-                                        <li v-for="r in recommendations(lg)" :key="r">{{ r }}</li>
-                                    </ul>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Markdown report (collapsible) -->
-                        <div class="mt-4 border border-gray-200 rounded-lg overflow-hidden">
-                            <div @click="showRawReport = !showRawReport"
-                                 class="flex justify-between items-center px-4 py-3 bg-gray-50 cursor-pointer hover:bg-gray-100 transition">
-                                <span class="font-semibold text-gray-700 text-sm">📄 Full Markdown Report</span>
-                                <svg :class="{'rotate-180': showRawReport}"
-                                     class="w-5 h-5 text-gray-500 transition-transform"
-                                     fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
-                                </svg>
-                            </div>
-                            <div v-show="showRawReport" class="p-4 bg-gray-900 overflow-x-auto">
-                                <pre class="text-green-300 text-xs whitespace-pre-wrap font-mono">{{ markdownText }}</pre>
-                            </div>
-                        </div>
+                        </template>
 
                     </div>
                 </div>
 
                 <!-- Footer -->
-                <div class="flex-shrink-0 px-6 py-3 bg-gray-50 border-t border-gray-200 rounded-b-lg flex justify-between items-center">
-                    <span v-if="savedNote" class="text-xs text-green-600">{{ savedNote }}</span>
+                <div class="flex-shrink-0 px-6 py-3 bg-gray-50 border-t border-gray-200 rounded-b-lg flex justify-between items-center gap-3">
+                    <span v-if="savedNote" class="text-xs text-green-600 break-all">{{ savedNote }}</span>
                     <span v-else class="text-xs text-gray-400">
                         Files saved to Session_Notes when scoring completes.
                     </span>
@@ -198,7 +136,7 @@ const CalibrationScoringModal = {
             markdownText:   '',
             jsonFilename:   '',
             mdFilename:     '',
-            showRawReport:  false,
+            open:           {},
             savedNote:      '',
         };
     },
@@ -208,21 +146,44 @@ const CalibrationScoringModal = {
     },
 
     computed: {
-        diagnosis() {
-            return this.matchData?.diagnosis || [];
+        groups() {
+            const names = { dark: 'Darks', flat: 'Flats', bias: 'Bias' };
+            return (this.matchData?.light_group_matches || []).map((group, index) => ({
+                ...group,
+                index,
+                checks: Object.entries(names).map(([type, label]) => {
+                    const best = group['best_' + type];
+                    return { type, label, best, status: this.status(best), issues: this.issues(best) };
+                }),
+            })).sort((a, b) => this.severity(b) - this.severity(a) || a.index - b.index);
         },
-        errors() {
-            return this.diagnosis.filter(d => d.startsWith('ERROR'));
+        hasCalibration() {
+            return this.groups.some(g => g.checks.some(c => c.best));
         },
-        warnings() {
-            return this.diagnosis.filter(d => d.startsWith('WARNING'));
+        anyMissing() {
+            return this.groups.some(g => g.checks.some(c => !c.best));
         },
-        oks() {
-            return this.diagnosis.filter(d => d.startsWith('OK'));
+        lightCount() {
+            return this.groups.reduce((sum, g) => sum + g.light_count, 0);
+        },
+        goodCount() {
+            return this.groups.filter(g => this.severity(g) === 0).length;
+        },
+        // Such as "Darks: 2 missing. Flats: 1 mismatch, 3 not sure."
+        problems() {
+            return ['dark', 'flat', 'bias'].map(type => {
+                const checks = this.groups.map(g => g.checks.find(c => c.type === type));
+                const counts = {};
+                checks.filter(c => c.status.severity).forEach(c => { counts[c.status.label] = (counts[c.status.label] || 0) + 1; });
+                const parts = Object.entries(counts).map(([label, count]) => `${count} ${label.toLowerCase()}`);
+                return parts.length ? `${checks[0].label}: ${parts.join(', ')}.` : '';
+            }).filter(Boolean).join(' ');
         },
     },
 
     methods: {
+        dashDate,
+
         async runScoring(sessionId, sessionName) {
             this.show        = true;
             this.loading     = true;
@@ -232,6 +193,7 @@ const CalibrationScoringModal = {
             this.sessionId   = sessionId;
             this.sessionName = sessionName || sessionId;
             this.savedNote   = '';
+            this.open        = {};
 
             try {
                 const response = await fetch(`/api/processing-sessions/${sessionId}/calibration-scoring`);
@@ -258,49 +220,32 @@ const CalibrationScoringModal = {
 
         // ---- status helpers ----
 
-        statusLabel(best) {
-            if (!best) return 'No data';
-            const flags = best.flags || [];
-            if (flags.some(f => f.startsWith('DISQUALIFIED'))) return 'Disqualified';
-            if (flags.some(f => f.startsWith('MISMATCH')))     return 'Mismatch';
-            if (flags.some(f => f.includes('UNKNOWN')))        return 'Unknown fields';
-            return 'Perfect';
+        status(best) {
+            const flags = best?.flags || [];
+            if (!best) return { label: 'Missing', severity: 4, class: 'bg-red-100 text-red-800' };
+            if (flags.some(f => f.startsWith('DISQUALIFIED'))) return { label: 'Unusable', severity: 3, class: 'bg-red-100 text-red-800' };
+            if (flags.some(f => f.startsWith('MISMATCH'))) return { label: 'Mismatch', severity: 2, class: 'bg-yellow-100 text-yellow-800' };
+            // A setting that neither side recorded says nothing about the match
+            if (flags.some(f => f.startsWith('UNKNOWN[one]'))) return { label: 'Not sure', severity: 1, class: 'bg-blue-100 text-blue-800' };
+            return { label: 'Good', severity: 0, class: 'bg-green-100 text-green-800' };
         },
 
-        statusBadgeClass(best) {
-            const label = this.statusLabel(best);
-            if (label === 'Perfect')        return 'bg-green-100 text-green-800';
-            if (label === 'Unknown fields') return 'bg-blue-100 text-blue-700';
-            if (label === 'Mismatch')       return 'bg-yellow-100 text-yellow-800';
-            return 'bg-red-100 text-red-700';
+        severity(group) {
+            return Math.max(...group.checks.map(c => c.status.severity));
         },
 
-        rowClass(best) {
-            const label = this.statusLabel(best);
-            if (label === 'Perfect')        return 'bg-green-50';
-            if (label === 'Unknown fields') return 'bg-blue-50';
-            if (label === 'Mismatch')       return 'bg-yellow-50';
-            return 'bg-red-50';
+        // The flags from match_calibrations.py, in words
+        issues(best) {
+            return (best?.flags || []).filter(f => /^(DISQUALIFIED|MISMATCH|UNKNOWN)/.test(f)).map(flag => {
+                const field = flag.replace(/^[^:]*: /, '').split(' ')[0].replace(/_/g, ' ');
+                const values = flag.match(/need (.+), have (.+)\)$/);
+                return values ? `The lights need ${field} ${values[1]}, these have ${values[2]}` : `The ${field} is not recorded ${flag.startsWith('UNKNOWN[one]') ? 'on one side' : 'for either'}, so it can't be compared`;
+            });
         },
 
-        issueFlags(flags) {
-            return (flags || []).filter(f => f.startsWith('MISMATCH') || f.includes('UNKNOWN'));
-        },
-
-        recommendations(lg) {
-            const recs = [];
-            for (const ct of ['dark', 'flat', 'bias']) {
-                const best = lg['best_' + ct];
-                if (!best) {
-                    recs.push(`No ${ct} frames in this session — add ${ct} calibration frames.`);
-                    continue;
-                }
-                const mismatches = (best.flags || []).filter(f => f.startsWith('MISMATCH'));
-                mismatches.forEach(f => {
-                    recs.push(`${ct.toUpperCase()}: ${f.replace('MISMATCH: ', '')} — acquire new ${ct} frames matching the light frame settings.`);
-                });
-            }
-            return recs;
+        findCalibration() {
+            this.close();
+            this.$root.findCalibrationFiles(this.sessionId, this.sessionName);
         },
 
         // ---- downloads ----

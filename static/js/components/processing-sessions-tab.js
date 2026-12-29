@@ -1,5 +1,5 @@
 /**
- * Processing Sessions Tab Component
+ * Processing Sets Tab Component
  */
 
 const ProcessingSessionsTab = {
@@ -9,10 +9,10 @@ const ProcessingSessionsTab = {
 
     template: `
         <div class="space-y-6">
-            <!-- Processing Session Controls -->
+            <!-- Processing Set Controls -->
             <div class="bg-white rounded-lg shadow p-4">
                 <div class="flex flex-wrap items-center gap-3">
-                    <h2 class="text-xl font-bold mr-auto">Processing Sessions</h2>
+                    <h2 class="text-xl font-bold mr-auto">Processing Sets</h2>
                     <label class="flex items-center gap-2 text-sm text-gray-600">Target
                         <select v-model="$root.processingSessionTargetFilter" @change="$root.applyProcessingSessionFilters" class="dash-button">
                             <option value="">All targets</option>
@@ -21,17 +21,17 @@ const ProcessingSessionsTab = {
                     </label>
                     <dash-switch v-model="$root.processingSessionStatusFilter" @update:model-value="$root.applyProcessingSessionFilters" :options="statuses" label="Status"></dash-switch>
                     <button type="button" @click="$root.$refs.sessionSearchModal.open()" class="dash-button">Find Imaging Sessions</button>
-                    <button type="button" @click="$root.showCreateProcessingSessionModal()" class="dash-button primary">Create Session</button>
+                    <button type="button" @click="$root.showCreateProcessingSessionModal()" class="dash-button primary">Create Set</button>
                 </div>
             </div>
 
-            <!-- Processing Sessions List -->
+            <!-- Processing Sets List -->
             <div class="bg-white rounded-lg shadow">
                 <div class="p-6">
                     <div v-if="processingSessions.length === 0" class="text-center py-8 text-gray-500">
                         <div class="text-6xl mb-4">📁</div>
-                        <p class="text-lg">No processing sessions found</p>
-                        <p class="text-sm">Create your first processing session to get started</p>
+                        <p class="text-lg">No processing sets found</p>
+                        <p class="text-sm">Create your first processing set to get started</p>
                     </div>
                     <div v-else class="space-y-4">
                         <div v-for="session in processingSessions" :key="session.id" @click="$root.viewProcessingSession(session.id)"
@@ -63,12 +63,11 @@ const ProcessingSessionsTab = {
 
                             <div class="session-buttons">
                                 <button type="button" @click="openEditor(session.id, session.name, $event)" class="dash-button small">Edit Notes</button>
-                                <button type="button" @click.stop="$root.findCalibrationFiles(session.id)" class="dash-button small">Find Calibration</button>
+                                <button type="button" @click.stop="$root.findCalibrationFiles(session.id, session.name)" class="dash-button small">Find Calibration</button>
                                 <button type="button" @click="runCalibrationScoring(session.id, session.name, $event)" class="dash-button small">Cal. Scoring</button>
                                 <select class="dash-button small" aria-label="Update status" :value="session.status" @click.stop @change="updateStatus(session, $event.target.value)">
                                     <option v-for="[value, label] in statuses.slice(1)" :key="value" :value="value">{{ label }}</option>
                                 </select>
-                                <button type="button" @click.stop="$root.deleteProcessingSession(session.id)" class="dash-button small danger">Delete</button>
                             </div>
                         </div>
                     </div>

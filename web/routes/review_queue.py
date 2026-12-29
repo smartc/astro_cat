@@ -11,11 +11,14 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy import func
 
-from models import FitsFile
+import filter_catalog
+from models import Filter, FitsFile
 from review_service import get_review_state
 from validation import FitsValidator, quarantine_filter, record_from_fits_file
 from web.dependencies import get_config, get_db_service
+from web.routes.filters import use_changes
 
 logger = logging.getLogger(__name__)
 
@@ -82,13 +85,10 @@ def _reload_equipment(config):
 
     app_module = sys.modules["web.app"]
     em = EquipmentManager(config.equipment)
-    app_module.cameras, app_module.telescopes, app_module.filter_mappings = (
-        em.load_equipment()
+    app_module.cameras, app_module.telescopes, _ = em.load_equipment()
+    app_module.db_service.initialize_equipment(
+        *convert_equipment_for_db(app_module.cameras, app_module.telescopes)
     )
-    cameras_dict, telescopes_dict, fm_dict = convert_equipment_for_db(
-        app_module.cameras, app_module.telescopes, app_module.filter_mappings
-    )
-    app_module.db_service.initialize_equipment(cameras_dict, telescopes_dict, fm_dict)
 
 
 def _write_json_atomic(path: Path, data):
@@ -127,7 +127,10 @@ async def get_review_queue(
             # Same number the dashboard shows as "Needs Review"
             "total_files": state["needs_review"],
             "breakdown": state["breakdown"],
-            "known_filters": sorted(filter_mappings.keys()),
+            "known_filters": [
+                {"id": f.id, "label": filter_catalog.label(f)}
+                for f in session.query(Filter).order_by(func.lower(Filter.name), Filter.product)
+            ],
             "known_cameras": [c.camera for c in cameras],
             "known_telescopes": [t.scope for t in telescopes],
             "groups": groups,
@@ -164,7 +167,7 @@ async def apply_fix(
         if handler is None:
             raise HTTPException(status_code=422, detail=f"Unknown fix_id: '{body.fix_id}'")
 
-        if body.fix_id in ("add_filter_to_list", "add_camera_to_list",
+        if body.fix_id in ("add_camera_to_list",
                            "add_telescope_to_list", "mark_as_bad"):
             return handler(session, body.params, body.file_ids, db_service, config)
         else:
@@ -175,33 +178,32 @@ async def apply_fix(
 
 # ── fix implementations ───────────────────────────────────────────────────────
 
-def _fix_add_filter(session, params, file_ids, db_service, config):
+def _fix_add_filter(session, params, file_ids, db_service):
+    """Say which filter a name in the FITS headers means: one of the list, or a new one."""
     raw_name = (params.get("raw_name") or "").strip()
-    proper_name = (params.get("proper_name") or "").strip()
-    if not raw_name:
+    name = (params.get("proper_name") or "").strip()
+    if not raw_name or len(raw_name) > 60:
         raise HTTPException(status_code=422, detail="raw_name is required")
 
-    filters_path = Path(config.equipment.filters_file)
-    with open(filters_path) as fh:
-        filters = json.load(fh)
+    if params.get("filter_id"):
+        chosen = session.get(Filter, params["filter_id"])
+        if not chosen:
+            raise HTTPException(status_code=422, detail="Choose one of the filters")
+    elif not name or len(name) > 50:
+        raise HTTPException(status_code=422, detail="Enter the name to show")
+    else:
+        chosen = Filter(name=name, product=(params.get("product") or "").strip()[:120] or None)
+        session.add(chosen)
+        session.flush()
+    filter_catalog.give_name(session, raw_name, chosen)
+    session.commit()
+    use_changes(session)
 
-    if any(e["raw_name"].upper() == raw_name.upper() for e in filters):
-        raise HTTPException(
-            status_code=409, detail=f"Filter '{raw_name}' is already in the filter list"
-        )
-
-    filters.append({"raw_name": raw_name, "proper_name": proper_name or raw_name})
-    _write_json_atomic(filters_path, filters)
-    _reload_equipment(config)
-
-    all_with_filter = session.query(FitsFile).filter(FitsFile.filter == raw_name).all()
-    all_ids = [f.id for f in all_with_filter]
-    new_scores = _revalidate_files(session, all_ids, db_service)
-
+    new_scores = _revalidate_files(session, file_ids, db_service)
     return {
         "fixed_count": len(file_ids),
-        "revalidated_count": len(all_ids),
-        "new_scores": {str(fid): new_scores.get(str(fid)) for fid in file_ids},
+        "revalidated_count": len(file_ids),
+        "new_scores": new_scores,
         "warnings": [],
     }
 
@@ -338,12 +340,12 @@ def _fix_rename_value(session, params, file_ids, db_service):
 
     app_module = sys.modules["web.app"]
 
+    values = {field: new_value}
     if field == "filter":
-        valid = set(app_module.filter_mappings.keys()) | set(app_module.filter_mappings.values())
-        if new_value not in valid:
-            raise HTTPException(
-                status_code=422, detail=f"'{new_value}' is not a known filter name"
-            )
+        chosen = session.get(Filter, int(new_value)) if str(new_value).isdigit() else None
+        if not chosen:
+            raise HTTPException(status_code=422, detail="Choose one of the filters")
+        values = {"filter": chosen.name, "filter_id": chosen.id}
     elif field == "camera":
         known = {c.camera for c in app_module.cameras}
         if new_value not in known:
@@ -358,7 +360,7 @@ def _fix_rename_value(session, params, file_ids, db_service):
             )
 
     session.query(FitsFile).filter(FitsFile.id.in_(file_ids)).update(
-        {field: new_value}, synchronize_session="fetch"
+        values, synchronize_session="fetch"
     )
     session.commit()
 

@@ -67,6 +67,16 @@ pylint <file>
 ruff check .
 ```
 
+## Branches and Releases
+
+- `main` holds releases only. Every merge to it gets a version tag (`vX.Y.Z`), which is where the app reads its version from.
+- `develop` is where work collects. Commit small changes to it directly, without a pull request.
+- Use a feature branch, made from `develop` and merged back into it, only for big or risky work.
+- To release, open one pull request from `develop` to `main`, with the version named in `CHANGELOG.md`. Ask the user before opening it. Merge with a merge commit, not a squash, then tag `main` and bring `develop` up to date with it.
+- Urgent fixes branch from `main`, are released on their own, and are then merged back into `develop`.
+- List changes under "Unreleased" in `CHANGELOG.md` as they are made.
+- The live folder stays on `main`, except while the user is trying out `develop`. Copy the database first if a change affects it.
+
 ## Architecture
 
 ### Layer Overview
@@ -86,7 +96,16 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `file_organizer.py` | Moves files from quarantine → library with standardized naming |
 | `file_selector.py` | Selects calibration frames for a processing session |
 | `thumbnails.py` | Pictures for sessions and targets, cached in `thumbnail_cache/`; only reads the originals |
+| `sky_solver.py` | Optional. Sends one frame per target and session to an astrometry server in the background, and keeps the answers in `sky_solutions`. Final images without a PixInsight solution are sent too (`final_solutions`). Settings are in `solver.json`, not `config.json`, because they may hold a key |
+| `star_quality.py` | Measures the stars and sky of a light frame. Raise `VERSION` when its figures would change, and all frames are measured again |
+| `quality_worker.py` | Runs `star_quality.py` as a low-priority program for new light frames, after an import. The figures are in `frame_quality` |
+| `frame_quality.py` | Compares light frames by those figures and flags the ones past the limits, which are `quality.*` in the system settings. Flags are only shown |
+| `sky_catalog.py` | Which objects of `catalogs/deep_sky.csv` are in a solved frame, and where |
+| `xisf.py` | Reads the header of PixInsight's XISF files, and the solution of images solved there. `save_solution` adds a solution, only when the user asks |
 | `file_monitor.py` | Interval-based quarantine scanning for auto-intake; waits while `.upload_token.*` files are present |
+| `filter_catalog.py` | The filters. The name in the FITS header decides which filter a frame has: `fits_files.filter_raw` is that name, `filter_id` the filter (`filters`, `filter_names`), and `filter` its plain name to show, which filters can share. Compare filters with `same_filter()` or `identity()`, not by name |
+| `processing_history.py` | Reads PixInsight projects and XISF histories, follows an image back to its masters, and puts the steps in words. Only reads |
+| `final_images.py` | The final images of a processing set (`final_images` table): keeps their histories, writes them into the set's notes between two markers, and makes AstroBin's acquisition CSV on demand. Raise `VERSION` when the wording or tracing changes |
 | `flat_grouping.py` | Groups a session's lights with their flats in `raw/FLATSET_<date>` |
 | `validation.py` | Scores files for metadata completeness |
 | `equipment_manager.py` | Loads camera/telescope/filter definitions from JSON files |
@@ -100,7 +119,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 
 - **`fits_files`** — one row per FITS file; 100+ columns including all FITS header values, `imaging_session_id` FK, `frame_type`. The session ID is also written to the `IMGSESS` FITS header on migration, not to a DB column
 - **`imaging_sessions`** — grouped capture sessions; primary key is a string ID (not integer)
-- **`processing_sessions`** — processing workflows; linked to imaging sessions
+- **`processing_sessions`** — processing sets (workflows); linked to imaging sessions
 - **`processing_session_files`** — M2M join between processing sessions and source files
 
 ### Web Routes (`web/routes/`)
@@ -113,10 +132,10 @@ Each file corresponds to a logical API group mounted in `web/app.py`. All routes
 - `paths` — quarantine_dir, image_dir, database_path, processing_dir, notes_dir
 - `database` — connection string, table name overrides
 - `file_monitoring` — extensions, scan interval, auto_process flag
-- `equipment` — paths to cameras.json, telescopes.json, filters.json
+- `equipment` — paths to cameras.json, telescopes.json, filters.json (only read to fill an empty list of filters)
 - `logging` — level, file, rotation
 
-Equipment definitions are stored in separate JSON files (`cameras.json`, `telescopes.json`, `filters.json`).
+Cameras and telescopes are defined in separate JSON files (`cameras.json`, `telescopes.json`). Filters are in the database.
 
 ## Important Naming Conventions (Phase 4)
 
@@ -131,6 +150,8 @@ The codebase went through four migration phases. Phase 4 (complete) removed all 
 | `file.width_pixels` was `file.x` | `file.width_pixels` |
 | `file.height_pixels` was `file.y` | `file.height_pixels` |
 | FITS keyword `IMG_SESS` | `IMGSESS` |
+
+What the code and database call a processing session is a **processing set** in everything the user sees: the web pages, messages, the README and the CLI. Class, table, column and API names keep `processing_session`. The old CLI names still work through `add_old_name` and the option helpers in `cli/utils.py`.
 
 Do not introduce `Session` aliases or old column names anywhere in new code.
 

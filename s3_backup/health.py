@@ -191,7 +191,7 @@ def _check_processed(db_service, database_path: str, subfolder: str) -> dict:
         cataloger.engine.dispose()
 
     label = subfolder.capitalize()
-    category = f"Processing Sessions - {label}"
+    category = f"Processing Sets - {label}"
     extra = {"warning": not (warn and warn.value == "false")} if subfolder == "intermediate" else {}
     details = [f"{found[state]} {state}" for state in ("never backed up", "changed") if found[state]]
     if details:

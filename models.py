@@ -134,6 +134,13 @@ class FitsFile(Base):
     focuser_position = Column(Integer)
     focuser_temp = Column(Float)
 
+    # Camera rotation on the telescope, in degrees
+    rotator_angle = Column(Float)
+
+    # The filter column has the name to show
+    filter_raw = Column(String(60))  # as written in the header
+    filter_id = Column(Integer, ForeignKey('filters.id'))
+
     # Software and observer
     software_creator = Column(String(100))
     software_modifier = Column(String(100))
@@ -187,8 +194,75 @@ class FitsFile(Base):
     )
 
 
+class SkySolution(Base):
+    """Where a light frame points, from an astrometry server. See sky_solver.py."""
+    __tablename__ = 'sky_solutions'
+
+    fits_file_id = Column(Integer, ForeignKey('fits_files.id', ondelete='CASCADE'), primary_key=True)
+    solved = Column(Boolean, nullable=False)
+    ra = Column(Float)  # Middle of the frame, degrees
+    dec = Column(Float)
+    scale = Column(Float)  # Arcseconds per pixel of the original file
+    orientation = Column(Float)
+    parity = Column(Float)
+    width = Column(Integer)  # Pixels
+    height = Column(Integer)
+    message = Column(String(300))  # Why it couldn't be solved
+    tried_at = Column(DateTime)
+
+
+class FrameQuality(Base):
+    """Star sizes, shapes and brightness in a light frame. star_quality.measure() explains the figures."""
+    __tablename__ = 'frame_quality'
+
+    fits_file_id = Column(Integer, ForeignKey('fits_files.id', ondelete='CASCADE'), primary_key=True)
+    version = Column(Integer, nullable=False)  # star_quality.VERSION at the time
+    stars = Column(Integer)
+    measured = Column(Integer)
+    fwhm = Column(Float)  # Pixels of the original frame
+    hfr = Column(Float)
+    eccentricity = Column(Float)
+    background = Column(Float)
+    noise = Column(Float)
+    gradient = Column(Float)
+    saturated = Column(Integer)
+    direction = Column(Float)
+    alignment = Column(Float)
+    parts = Column(Text)  # JSON
+    flux_10 = Column(Float)
+    snr_10 = Column(Float)
+    flux_25 = Column(Float)
+    snr_25 = Column(Float)
+    flux_50 = Column(Float)
+    snr_50 = Column(Float)
+    flux_100 = Column(Float)
+    snr_100 = Column(Float)
+    flux_200 = Column(Float)
+    snr_200 = Column(Float)
+    error = Column(String(300))  # Why it couldn't be measured
+    measured_at = Column(DateTime)
+
+
+class FinalSolution(Base):
+    """Where a final image points, from an astrometry server. See sky_solver.py."""
+    __tablename__ = 'final_solutions'
+
+    path = Column(String(1000), primary_key=True)
+    modified = Column(String(30), nullable=False)  # Of the file that was tried, in nanoseconds
+    solved = Column(Boolean, nullable=False)
+    ra = Column(Float)  # Middle of the image, degrees
+    dec = Column(Float)
+    scale = Column(Float)  # Arcseconds per pixel of the original file
+    orientation = Column(Float)
+    parity = Column(Float)
+    width = Column(Integer)  # Pixels
+    height = Column(Integer)
+    message = Column(String(300))  # Why it couldn't be solved
+    tried_at = Column(DateTime)
+
+
 class ProcessLog(Base):
-    """Log of processing sessions."""
+    """Log of processing sets."""
     __tablename__ = 'process_log'
 
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -216,6 +290,7 @@ class Camera(Base):
     active = Column(Boolean, default=True)
     # True = one-shot colour, False = mono. Synced from cameras.json; drives filter scoring.
     rgb = Column(Boolean)
+    astrobin_id = Column(Integer)
 
 
 class CameraFingerprint(Base):
@@ -259,19 +334,27 @@ class Telescope(Base):
     telescope_type = Column(String(20))
     notes = Column(Text)
     active = Column(Boolean, default=True)
+    astrobin_id = Column(Integer)
 
 
-class FilterMapping(Base):
-    """Mapping table for filter name normalization."""
-    __tablename__ = 'filter_mappings'
+class Filter(Base):
+    """A filter that can be put in front of a camera. Several can have the same name, such as L."""
+    __tablename__ = 'filters'
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    raw_name = Column(String(50), unique=True, nullable=False)
-    standard_name = Column(String(20), nullable=False)
-    filter_type = Column(String(20))
-    bandpass = Column(String(20))
+    name = Column(String(50), nullable=False)  # shown everywhere
+    product = Column(String(120))  # brand, model and size
+    details = Column(Text)
     astrobin_id = Column(Integer)
-    notes = Column(Text)
+
+
+class FilterName(Base):
+    """A name that a filter has in FITS headers. See filter_catalog.py."""
+    __tablename__ = 'filter_names'
+
+    key = Column(String(60), primary_key=True)  # in lower case
+    name = Column(String(60), nullable=False)
+    filter_id = Column(Integer, ForeignKey('filters.id'), nullable=False, index=True)
 
 
 class ImagingSession(Base):
@@ -310,9 +393,34 @@ class ImagingSession(Base):
     )
 
 
+class FinalImage(Base):
+    """What is known about a final image of a processing set. See final_images.py."""
+    __tablename__ = 'final_images'
+
+    processing_session_id = Column(String(50), ForeignKey('processing_sessions.id', ondelete='CASCADE'), primary_key=True)
+    name = Column(String(255), primary_key=True)  # the file's, without its type
+    view = Column(String(300))  # project image that the user chose, if the file has no history
+
+    # From its processing history
+    signature = Column(String(64))  # of the files it was read from
+    project = Column(String(255))
+    finished_at = Column(String(30))  # the last step, in UTC
+    input = Column(String(500))
+    steps = Column(Text)  # JSON array of lines
+    step_count = Column(Integer)
+    incomplete = Column(Boolean)
+    description = Column(Text)
+    masters = Column(Text)  # JSON array
+    frames = Column(Text)  # JSON array of the stacked frames' names
+
+    # For AstroBin
+    exposures = Column(Text)  # JSON array of the groups that the user chose
+    bortle = Column(Integer)
+
+
 class ProcessingSession(Base):
     """
-    User-created processing sessions for selected FITS files.
+    User-created processing sets for selected FITS files.
 
     Consolidated from models.py and processed_catalog/models.py.
     Contains all fields from both versions.
@@ -373,7 +481,7 @@ class ProcessingSession(Base):
 
 
 class ProcessingSessionFile(Base):
-    """Files included in a processing session."""
+    """Files included in a processing set."""
     __tablename__ = 'processing_session_files'
 
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -389,6 +497,10 @@ class ProcessingSessionFile(Base):
     staged_filename = Column(String(255), nullable=False)
     subfolder = Column(String(50), nullable=False)
 
+    # For lights: the flat set picked in Find Calibration, as flat_grouping.set_id().
+    # Empty when the best match is used
+    flat_set = Column(String(100))
+
     # Metadata
     created_at = Column(DateTime, default=datetime.utcnow)
     file_size = Column(Integer)
@@ -403,7 +515,7 @@ class ProcessingSessionFile(Base):
 
 class ProcessedFile(Base):
     """
-    Catalog of processed/output files from processing sessions.
+    Catalog of processed/output files from processing sets.
 
     Moved from processed_catalog.models.py to consolidate models.
     Tracks JPG, XISF, XOSM (with .data), and PXIPROJECT files
@@ -414,7 +526,7 @@ class ProcessedFile(Base):
     # Primary key
     id = Column(Integer, primary_key=True, autoincrement=True)
 
-    # Link to processing session
+    # Link to processing set
     processing_session_id = Column(String(50), ForeignKey('processing_sessions.id', ondelete='CASCADE'))
 
     # File identification
@@ -634,6 +746,9 @@ class DatabaseService:
                 return True, True
 
             fits_file = FitsFile(**fits_data)
+            known = session.get(FilterName, (fits_file.filter_raw or '').strip().lower())
+            if known:
+                fits_file.filter_id = known.filter_id
             session.add(fits_file)
             session.commit()
             return True, False
@@ -699,16 +814,14 @@ class DatabaseService:
             session.close()
 
     def get_filter_mappings(self) -> Dict[str, str]:
-        """Get filter name mappings."""
+        """The name to show for each filter name in FITS headers."""
         session = self.db_manager.get_session()
         try:
-            mappings = session.query(FilterMapping).all()
-            return {m.raw_name: m.standard_name for m in mappings}
+            return dict(session.query(FilterName.name, Filter.name).join(Filter, Filter.id == FilterName.filter_id).all())
         finally:
             session.close()
 
-    def initialize_equipment(self, cameras: List[dict], telescopes: List[dict],
-                           filter_mappings: Dict[str, str]):
+    def initialize_equipment(self, cameras: List[dict], telescopes: List[dict]):
         """Initialize equipment tables from config."""
         session = self.db_manager.get_session()
         try:
@@ -729,15 +842,11 @@ class DatabaseService:
                 if not existing:
                     telescope = Telescope(**tel_data)
                     session.add(telescope)
-
-            for raw_name, standard_name in filter_mappings.items():
-                existing = session.query(FilterMapping).filter_by(raw_name=raw_name).first()
-                if not existing:
-                    mapping = FilterMapping(
-                        raw_name=raw_name,
-                        standard_name=standard_name
-                    )
-                    session.add(mapping)
+                else:
+                    # telescopes.json is the source of truth too, for what it has
+                    for key, value in tel_data.items():
+                        if key != 'name' and value is not None and getattr(existing, key) != value:
+                            setattr(existing, key, value)
 
             session.commit()
         except Exception as e:
@@ -876,11 +985,11 @@ class DatabaseService:
 
     @staticmethod
     def _not_adopted():
-        """Filter for processing sessions that have not been adopted (NULL counts as not adopted)."""
+        """Filter for processing sets that have not been adopted (NULL counts as not adopted)."""
         return or_(ProcessingSession.adopted.is_(None), ProcessingSession.adopted == False)  # noqa: E712
 
     def _orphan_processing_sessions_query(self, session):
-        """Processing sessions with no staged files that have not been adopted."""
+        """Processing sets with no staged files that have not been adopted."""
         return session.query(ProcessingSession).filter(
             ~ProcessingSession.id.in_(
                 session.query(ProcessingSessionFile.processing_session_id).distinct()
@@ -915,7 +1024,7 @@ class DatabaseService:
 
         Returns {'relinkable': [(psf, new_fits_file_id)], 'already_linked': [psf], 'unmatched': [psf]}.
         A link is relinkable only when exactly one fits_files row sits at its original
-        path and that row is not already linked to the same processing session.
+        path and that row is not already linked to the same processing set.
         """
         plan = {'relinkable': [], 'already_linked': [], 'unmatched': []}
         for psf in self._orphan_ps_files_query(session).all():
@@ -940,7 +1049,7 @@ class DatabaseService:
     def get_orphaned_records(self) -> Dict[str, int]:
         """Get counts of orphaned records across all tables.
 
-        Adopted processing sessions are excluded. Orphaned processing-file links are
+        Adopted processing sets are excluded. Orphaned processing-file links are
         split into those that can be relinked to a re-cataloged file and those that can't.
         """
         session = self.db_manager.get_session()
@@ -976,7 +1085,7 @@ class DatabaseService:
             session.close()
 
     def list_orphaned_processing_sessions(self) -> List[Dict]:
-        """List non-adopted processing sessions that have no staged files."""
+        """List non-adopted processing sets that have no staged files."""
         session = self.db_manager.get_session()
         try:
             rows = self._orphan_processing_sessions_query(session).order_by(
@@ -995,7 +1104,7 @@ class DatabaseService:
             session.close()
 
     def set_processing_session_adopted(self, session_id: str, adopted: bool) -> bool:
-        """Mark a processing session as adopted (or not). Returns False if not found."""
+        """Mark a processing set as adopted (or not). Returns False if not found."""
         session = self.db_manager.get_session()
         try:
             ps = session.get(ProcessingSession, session_id)
@@ -1055,7 +1164,7 @@ class DatabaseService:
             session.close()
 
     def cleanup_orphaned_processing_sessions(self) -> int:
-        """Remove non-adopted processing sessions with no staged files."""
+        """Remove non-adopted processing sets with no staged files."""
         session = self.db_manager.get_session()
 
         try:

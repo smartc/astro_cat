@@ -1,9 +1,10 @@
 """
-Processing session routes.
+Processing set routes.
 """
 
 import json
 import logging
+import os
 import re
 import sys
 from datetime import datetime
@@ -14,8 +15,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, func
 from typing import List
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+import filter_catalog
 from models import ProcessingSession, ProcessingSessionFile, ProcessedFile, FitsFile
 from thumbnails import chosen_final, final_images
 from web.dependencies import get_db_session, get_processing_manager, get_config
@@ -88,7 +90,7 @@ async def get_processing_sessions(
     db: Session = Depends(get_db_session),
     processing_manager = Depends(get_processing_manager)
 ):
-    """Get processing sessions with pagination and filtering."""
+    """Get processing sets with pagination and filtering."""
     try:
         # Get sessions using ProcessingSessionManager which returns ProcessingSessionInfo objects
         all_sessions = _list_sessions(processing_manager, db, status, target)
@@ -135,7 +137,7 @@ async def get_processing_sessions(
             }
         }
     except Exception as e:
-        logger.error(f"Error fetching processing sessions: {e}")
+        logger.error(f"Error fetching processing sets: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -147,7 +149,7 @@ async def get_processing_session_ids(
     processing_manager = Depends(get_processing_manager)
 ):
     """
-    Get all processing session IDs matching the filters.
+    Get all processing set IDs matching the filters.
     Used for navigation in the session detail modal.
     Returns sessions in descending creation date order.
     """
@@ -164,7 +166,7 @@ async def get_processing_session_ids(
         }
         
     except Exception as e:
-        logger.error(f"Error fetching processing session IDs: {e}")
+        logger.error(f"Error fetching processing set IDs: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -174,7 +176,7 @@ async def get_processing_session(
     session: Session = Depends(get_db_session),
     processing_manager = Depends(get_processing_manager)
 ):
-    """Get details for a specific processing session with object-level summaries."""
+    """Get details for a specific processing set with object-level summaries."""
     try:
         from models import ProcessingSessionFile
         
@@ -183,7 +185,7 @@ async def get_processing_session(
         ).first()
         
         if not ps:
-            raise HTTPException(status_code=404, detail="Processing session not found")
+            raise HTTPException(status_code=404, detail="Processing set not found")
         
         # Get file counts by frame type
         file_counts = session.query(
@@ -205,6 +207,7 @@ async def get_processing_session(
         light_frame_summary = session.query(
             func.coalesce(FitsFile.object, 'UNKNOWN').label('object_name'),
             func.coalesce(FitsFile.filter, 'No Filter').label('filter_name'),
+            FitsFile.filter_id,
             FitsFile.exposure,
             func.count(FitsFile.id).label('file_count'),
             func.sum(FitsFile.exposure).label('total_exposure'),
@@ -216,15 +219,17 @@ async def get_processing_session(
         ).group_by(
             func.coalesce(FitsFile.object, 'UNKNOWN'),
             func.coalesce(FitsFile.filter, 'No Filter'),
+            FitsFile.filter_id,
             FitsFile.exposure
         ).all()
+        filter_labels = filter_catalog.labels(session, {row.filter_id for row in light_frame_summary})
 
         # Build hierarchical structure from aggregated data
         objects_data = {}
 
         for row in light_frame_summary:
             obj_name = row.object_name
-            filter_name = row.filter_name
+            filter_name = filter_labels.get(row.filter_id, row.filter_name)
             exp_time = row.exposure
             file_count = row.file_count
             total_exp = row.total_exposure
@@ -246,7 +251,7 @@ async def get_processing_session(
                 }
 
             objects_data[obj_name]['filter_data'][filter_name]['total_exposure'] += total_exp
-            objects_data[obj_name]['filter_data'][filter_name]['exposures'][exp_time] = file_ids
+            objects_data[obj_name]['filter_data'][filter_name]['exposures'].setdefault(exp_time, []).extend(file_ids)
         
         # Convert to frontend format
         objects_list = []
@@ -310,7 +315,7 @@ async def get_processing_session(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error fetching processing session: {e}", exc_info=True)
+        logger.error(f"Error fetching processing set: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("")
@@ -320,10 +325,10 @@ async def create_processing_session(
     notes: Optional[str] = Body(None),
     processing_manager = Depends(get_processing_manager)
 ):
-    """Create a new processing session.
+    """Create a new processing set.
     
     Args:
-        name: Name of the processing session
+        name: Name of the processing set
         file_ids: Optional list of file IDs to include. Can be empty to create an empty session.
         notes: Optional notes for the session
     """
@@ -333,24 +338,24 @@ async def create_processing_session(
             raise HTTPException(status_code=500, detail="Processing manager not initialized")
         
         file_count = len(file_ids) if file_ids else 0
-        logger.info(f"Creating processing session: name={name}, file_ids count={file_count}")
+        logger.info(f"Creating processing set: name={name}, file_ids count={file_count}")
         
         session_info = processing_manager.create_processing_session(name, file_ids, notes)
         
-        logger.info(f"Created processing session: {session_info.id}")
+        logger.info(f"Created processing set: {session_info.id}")
         
         return {
-            "message": "Processing session created successfully",
+            "message": "Processing set created successfully",
             "session_id": session_info.id,
             "name": session_info.name,
             "folder_path": session_info.folder_path,
             "total_files": session_info.total_files
         }
     except ValueError as e:
-        logger.warning(f"Validation error creating processing session: {e}")
+        logger.warning(f"Validation error creating processing set: {e}")
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error(f"Error creating processing session: {e}", exc_info=True)
+        logger.error(f"Error creating processing set: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -359,7 +364,7 @@ def get_final_images(session_id: str, db: Session = Depends(get_db_session)):
     """The session's final images, newest first, and which one is its picture."""
     ps = db.get(ProcessingSession, session_id)
     if not ps:
-        raise HTTPException(status_code=404, detail="Processing session not found")
+        raise HTTPException(status_code=404, detail="Processing set not found")
     shown = chosen_final(ps.folder_path, ps.thumbnail_file)
     return {
         "images": [{"file": i['file'], "modified": datetime.fromtimestamp(i['modified']).isoformat()}
@@ -376,9 +381,9 @@ def set_thumbnail(session_id: str, file: Optional[str] = Body(None, embed=True),
     """Choose the session's picture. Without a file, it goes back to the newest."""
     ps = db.get(ProcessingSession, session_id)
     if not ps:
-        raise HTTPException(status_code=404, detail="Processing session not found")
+        raise HTTPException(status_code=404, detail="Processing set not found")
     if file and file not in [i['file'] for i in final_images(ps.folder_path)]:
-        raise HTTPException(status_code=400, detail="That isn't one of this session's final images")
+        raise HTTPException(status_code=400, detail="That isn't one of this set's final images")
     ps.thumbnail_file = file or None
     db.commit()
     return {"chosen": ps.thumbnail_file}
@@ -389,7 +394,7 @@ def set_astrobin_url(session_id: str, url: str = Body("", embed=True), db: Sessi
     """Set the session's AstroBin address. An empty one removes it."""
     ps = db.get(ProcessingSession, session_id)
     if not ps:
-        raise HTTPException(status_code=404, detail="Processing session not found")
+        raise HTTPException(status_code=404, detail="Processing set not found")
     url = url.strip()
     if url and '://' not in url:
         url = f'https://{url}'
@@ -407,7 +412,7 @@ async def update_processing_session_status(
     notes: Optional[str] = Body(None),
     processing_manager = Depends(get_processing_manager)
 ):
-    """Update processing session status."""
+    """Update processing set status."""
     try:
         valid_statuses = ['not_started', 'in_progress', 'complete']
         if status not in valid_statuses:
@@ -418,11 +423,11 @@ async def update_processing_session_status(
         
         success = processing_manager.update_session_status(session_id, status, notes)
         if not success:
-            raise HTTPException(status_code=404, detail="Processing session not found")
+            raise HTTPException(status_code=404, detail="Processing set not found")
         
-        return {"message": f"Processing session {session_id} updated successfully"}
+        return {"message": f"Processing set {session_id} updated successfully"}
     except Exception as e:
-        logger.error(f"Error updating processing session {session_id}: {e}")
+        logger.error(f"Error updating processing set {session_id}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -432,33 +437,78 @@ async def set_processing_session_adopted(
     adopted: bool = Body(True, embed=True),
     session: Session = Depends(get_db_session)
 ):
-    """Mark a processing session as adopted (intentionally file-less) or un-adopt it.
+    """Mark a processing set as adopted (intentionally file-less) or un-adopt it.
 
     Adopted sessions are never counted or cleaned up as orphans.
     """
     ps = session.get(ProcessingSession, session_id)
     if not ps:
-        raise HTTPException(status_code=404, detail="Processing session not found")
+        raise HTTPException(status_code=404, detail="Processing set not found")
     ps.adopted = bool(adopted)
     session.commit()
     return {"id": session_id, "adopted": ps.adopted}
 
 
-@router.delete("/{session_id}")
-async def delete_processing_session(
+@router.get("/{session_id}/delete-preview")
+def preview_delete(
     session_id: str,
-    remove_files: bool = Query(True, description="Remove staged files"),
+    db: Session = Depends(get_db_session),
     processing_manager = Depends(get_processing_manager)
 ):
-    """Delete a processing session."""
+    """What deleting the session's folder and notes would remove."""
+    ps = db.get(ProcessingSession, session_id)
+    if not ps:
+        raise HTTPException(status_code=404, detail="Processing set not found")
+
+    # Links to the original FITS files are counted apart from files that would be lost
+    links = 0
+    files = {kind: {"count": 0, "size": 0} for kind in ('final', 'intermediate', 'other')}
+    folder = Path(ps.folder_path) if ps.folder_path else None
+    exists = bool(folder and folder.is_dir())
+    if exists:
+        for parent, folders, names in os.walk(folder):
+            links += sum(os.path.islink(os.path.join(parent, name)) for name in folders)
+            top = Path(parent).relative_to(folder).parts[:1]
+            kind = files[top[0] if top and top[0] in files else 'other']
+            for name in names:
+                path = os.path.join(parent, name)
+                if os.path.islink(path):
+                    links += 1
+                    continue
+                kind["count"] += 1
+                try:
+                    kind["size"] += os.path.getsize(path)
+                except OSError:
+                    pass
+
+    return {
+        "id": ps.id,
+        "name": ps.name,
+        "folder": str(folder) if exists else None,
+        "files": files,
+        "links": links,
+        "has_notes": processing_manager.notes_path(session_id).exists(),
+    }
+
+
+@router.delete("/{session_id}")
+def delete_processing_session(
+    session_id: str,
+    remove_files: bool = Query(False, description="Also delete the session's folder, including final images"),
+    remove_notes: bool = Query(False, description="Also delete the session's notes"),
+    processing_manager = Depends(get_processing_manager)
+):
+    """Delete a processing set."""
     try:
-        success = processing_manager.delete_processing_session(session_id, remove_files)
+        success = processing_manager.delete_processing_session(session_id, remove_files, remove_notes)
         if not success:
-            raise HTTPException(status_code=404, detail="Processing session not found")
+            raise HTTPException(status_code=404, detail="Processing set not found")
         
-        return {"message": f"Processing session {session_id} deleted successfully"}
+        return {"message": f"Processing set {session_id} deleted successfully"}
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Error deleting processing session {session_id}: {e}")
+        logger.error(f"Error deleting processing set {session_id}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -468,27 +518,47 @@ async def add_files_to_processing_session(
     file_ids: List[int] = Body(...),
     processing_manager = Depends(get_processing_manager)
 ):
-    """Add files to an existing processing session."""
+    """Add files to an existing processing set."""
     try:
         if processing_manager is None:
             logger.error("Processing manager is None")
             raise HTTPException(status_code=500, detail="Processing manager not initialized")
         
-        logger.info(f"Adding {len(file_ids)} files to processing session {session_id}")
+        logger.info(f"Adding {len(file_ids)} files to processing set {session_id}")
         
         success = processing_manager.add_files_to_session(session_id, file_ids)
         if not success:
-            raise HTTPException(status_code=404, detail="Processing session not found")
+            raise HTTPException(status_code=404, detail="Processing set not found")
         
-        return {"message": f"Added {len(file_ids)} files to processing session {session_id}"}
+        return {"message": f"Added {len(file_ids)} files to processing set {session_id}"}
     except ValueError as e:
         logger.warning(f"Validation error adding files to session {session_id}: {e}")
         raise HTTPException(status_code=400, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error adding files to processing session {session_id}: {e}", exc_info=True)
+        logger.error(f"Error adding files to processing set {session_id}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+class FlatChoice(BaseModel):
+    light_ids: List[int]
+    set: Optional[str] = Field(None, pattern=r'^[^|]*\|[^|]*\|(\d+(\.\d+)?)?$')  # None: use the best match
+
+
+@router.put("/{session_id}/flat-choices")
+def set_flat_choices(
+    session_id: str,
+    choices: List[FlatChoice],
+    processing_manager = Depends(get_processing_manager)
+):
+    """Remember the flat sets picked for some lights in Find Calibration."""
+    try:
+        processing_manager.set_flat_choices(session_id, [c.model_dump() for c in choices])
+    except Exception as e:
+        logger.error(f"Error saving flat choices for {session_id}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+    return {"message": "Flat choices saved"}
 
 
 @router.post("/{session_id}/group-flats")
@@ -504,7 +574,7 @@ async def group_flats(
         logger.error(f"Error grouping flats for {session_id}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
     if result is None:
-        raise HTTPException(status_code=404, detail="Processing session not found")
+        raise HTTPException(status_code=404, detail="Processing set not found")
     return result
 
 
@@ -513,17 +583,19 @@ async def get_calibration_matches(
     session_id: str,
     processing_manager = Depends(get_processing_manager)
 ):
-    """Find matching calibration files for a processing session."""
+    """Find matching calibration files for a processing set."""
     try:
         matches = processing_manager.find_matching_calibration(session_id)
         
         # Convert matches to JSON-serializable format
         result = {
-            'already_has': matches.get('already_has', {'darks': False, 'flats': False, 'bias': False})
+            'already_has': matches.get('already_has', {'darks': False, 'flats': False, 'bias': False}),
+            'flat_lights': matches['flat_lights'],
+            'flat_sets': matches['flat_sets'],
         }
         
-        # Only process the calibration frame types, not 'already_has'
-        for frame_type in ['darks', 'flats', 'bias']:
+        # Flats are matched to each imaging session's lights instead
+        for frame_type in ['darks', 'bias']:
             result[frame_type] = []
             match_list = matches.get(frame_type, [])
             for match in match_list:
@@ -536,12 +608,12 @@ async def get_calibration_matches(
                     "frame_type": match.frame_type,
                     "file_count": match.file_count,
                     "exposure_times": match.exposure_times,
+                    "gains": match.gains,
+                    "light_gains": match.light_gains,
+                    "suggested": match.suggested,
                     "file_ids": [f.id for f in match.files]
                 }
                 
-                # Add new temporal matching fields
-                if match.matched_light_dates:
-                    match_dict["matched_light_dates"] = match.matched_light_dates
                 if match.days_from_lights is not None:
                     match_dict["days_from_lights"] = match.days_from_lights
                 
@@ -559,11 +631,11 @@ async def get_processing_session_info(
     processing_manager = Depends(get_processing_manager),
     config = Depends(get_config)
 ):
-    """Get session_info.md file for processing session."""
+    """Get session_info.md file for processing set."""
     try:
         session_info = processing_manager.get_processing_session(session_id)
         if not session_info:
-            raise HTTPException(status_code=404, detail="Session not found")
+            raise HTTPException(status_code=404, detail="Processing set not found")
         
         # Read from centralized Session_Notes folder
         # Extract year from session_id (format: YYYYMMDD_...)
@@ -593,7 +665,7 @@ async def get_processing_session_info(
                 logger.warning(f"Found markdown at old location for {session_id}, consider migrating")
                 return {"content": old_location.read_text(encoding='utf-8')}
             
-            raise HTTPException(status_code=404, detail="Session info file not found")
+            raise HTTPException(status_code=404, detail="Processing set notes not found")
             
     except HTTPException:
         raise
@@ -609,11 +681,11 @@ async def save_processing_session_info(
     processing_manager = Depends(get_processing_manager),
     config = Depends(get_config)
 ):
-    """Save session_info.md file for processing session."""
+    """Save session_info.md file for processing set."""
     try:
         session_info = processing_manager.get_processing_session(session_id)
         if not session_info:
-            raise HTTPException(status_code=404, detail="Session not found")
+            raise HTTPException(status_code=404, detail="Processing set not found")
         
         # Save to centralized Session_Notes folder
         # Extract year from session_id (format: YYYYMMDD_...)
@@ -655,7 +727,7 @@ async def preselect_files_for_session(
     session: Session = Depends(get_db_session)
 ):
     """
-    Endpoint to pre-select files for adding to a processing session.
+    Endpoint to pre-select files for adding to a processing set.
     Returns session details with pre-selected file information.
     """
     try:
@@ -686,7 +758,7 @@ def _build_calibration_markdown(match_data: dict) -> str:
     lines = []
     lines.append(f"# Calibration Scoring Report: {session.get('name', session.get('id', ''))}")
     lines.append(f"\n**Generated:** {match_data.get('matched_at', datetime.utcnow().isoformat()+'Z')}")
-    lines.append(f"**Session ID:** `{session.get('id', '')}`\n")
+    lines.append(f"**Set ID:** `{session.get('id', '')}`\n")
 
     lines.append("## Summary\n")
     lines.append(f"| Frame Type | Count | Unique Groups/Sets |")
@@ -807,7 +879,7 @@ async def get_calibration_scoring(
     config = Depends(get_config),
 ):
     """
-    Run full calibration scoring analysis for a processing session.
+    Run full calibration scoring analysis for a processing set.
 
     Returns match data JSON + markdown report, and saves both to the
     Session_Notes folder for later retrieval.
@@ -860,164 +932,54 @@ async def get_calibration_scoring(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.delete("/{session_id}/objects/{object_name}")
-async def remove_object_from_session(
+def _remove_lights(processing_manager, session_id: str, wanted, dry_run: bool = False) -> dict:
+    try:
+        result = processing_manager.remove_lights(session_id, wanted, dry_run)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        logger.error(f"Error removing lights from processing set {session_id}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+    if result is None:
+        raise HTTPException(status_code=404, detail="Processing set not found")
+    return result
+
+
+class LightGroup(BaseModel):
+    """One target's light frames from one imaging session."""
+    session_id: Optional[str] = None
+    object: Optional[str] = None
+
+
+@router.post("/{session_id}/remove-lights")
+def remove_lights(
     session_id: str,
-    object_name: str,
-    session: Session = Depends(get_db_session),
+    groups: List[LightGroup],
+    dry_run: bool = Query(False, description="Only say what would be removed"),
     processing_manager = Depends(get_processing_manager)
 ):
-    """
-    Remove an object from a processing session.
-    Also removes calibration files that no longer match any remaining light frames.
-    """
-    try:
-        from models import ProcessingSessionFile
-        from pathlib import Path
-        
-        # Get the processing session
-        ps = session.query(ProcessingSession).filter(
-            ProcessingSession.id == session_id
-        ).first()
-        
-        if not ps:
-            raise HTTPException(status_code=404, detail="Processing session not found")
-        
-        # Get IDs of all LIGHT files for this object
-        light_file_ids = session.query(FitsFile.id).join(ProcessingSessionFile).filter(
-            ProcessingSessionFile.processing_session_id == session_id,
-            FitsFile.frame_type == 'LIGHT',
-            FitsFile.object == object_name
-        ).all()
+    """Take light frames out of a processing set, with the calibration that only they needed."""
+    chosen = {(g.session_id, g.object) for g in groups}
+    return _remove_lights(processing_manager, session_id,
+                          lambda f: (f.imaging_session_id, f.object) in chosen, dry_run)
 
-        if not light_file_ids:
-            raise HTTPException(status_code=404, detail=f"No light frames found for object '{object_name}'")
 
-        light_file_ids = [f[0] for f in light_file_ids]  # Extract IDs from tuples
-        
-        # Get remaining LIGHT files (after removal) - only load needed columns
-        from sqlalchemy.orm import load_only
+@router.delete("/{session_id}/objects/{object_name}")
+def remove_object_from_session(
+    session_id: str,
+    object_name: str,
+    processing_manager = Depends(get_processing_manager)
+):
+    """Take all light frames of a target out of a processing set, with the calibration that only they needed."""
+    result = _remove_lights(processing_manager, session_id, lambda f: f.object == object_name)
+    return {
+        "message": f"Removed object '{object_name}' from the set",
+        "removed_light_frames": result['lights'],
+        "removed_calibration_frames": sum(result['calibration'].values()),
+        "remaining_objects": result['objects_left'],
+        "session_empty": not result['objects_left'],
+    }
 
-        remaining_lights = session.query(FitsFile).options(
-            load_only(FitsFile.camera, FitsFile.exposure, FitsFile.telescope, FitsFile.filter, FitsFile.object)
-        ).join(ProcessingSessionFile).filter(
-            ProcessingSessionFile.processing_session_id == session_id,
-            FitsFile.frame_type == 'LIGHT',
-            FitsFile.object != object_name
-        ).all()
-        
-        # Determine what calibration is still needed based on remaining lights
-        if remaining_lights:
-            # Build sets of what's still needed
-            needed_cameras = set()
-            needed_camera_exposures = set()
-            needed_camera_telescope_filters = set()
-            
-            for f in remaining_lights:
-                if f.camera and f.camera != 'UNKNOWN':
-                    needed_cameras.add(f.camera)
-                    if f.exposure:
-                        needed_camera_exposures.add((f.camera, f.exposure))
-                    if f.telescope and f.telescope != 'UNKNOWN' and f.filter and f.filter not in ['UNKNOWN', 'NONE']:
-                        needed_camera_telescope_filters.add((f.camera, f.telescope, f.filter))
-            
-            # Get current calibration files - only load needed columns for orphan detection
-            current_darks = session.query(FitsFile).options(
-                load_only(FitsFile.id, FitsFile.camera, FitsFile.exposure)
-            ).join(ProcessingSessionFile).filter(
-                ProcessingSessionFile.processing_session_id == session_id,
-                FitsFile.frame_type == 'DARK'
-            ).all()
-
-            current_flats = session.query(FitsFile).options(
-                load_only(FitsFile.id, FitsFile.camera, FitsFile.telescope, FitsFile.filter)
-            ).join(ProcessingSessionFile).filter(
-                ProcessingSessionFile.processing_session_id == session_id,
-                FitsFile.frame_type == 'FLAT'
-            ).all()
-
-            current_bias = session.query(FitsFile).options(
-                load_only(FitsFile.id, FitsFile.camera)
-            ).join(ProcessingSessionFile).filter(
-                ProcessingSessionFile.processing_session_id == session_id,
-                FitsFile.frame_type == 'BIAS'
-            ).all()
-            
-            # Identify orphaned calibration files
-            orphaned_cal_ids = []
-            
-            # Check darks
-            for dark in current_darks:
-                if dark.camera and dark.exposure is not None:
-                    if (dark.camera, dark.exposure) not in needed_camera_exposures:
-                        orphaned_cal_ids.append(dark.id)
-            
-            # Check flats
-            for flat in current_flats:
-                if flat.camera and flat.telescope and flat.filter:
-                    if (flat.camera, flat.telescope, flat.filter) not in needed_camera_telescope_filters:
-                        orphaned_cal_ids.append(flat.id)
-            
-            # Check bias
-            for bias in current_bias:
-                if bias.camera:
-                    if bias.camera not in needed_cameras:
-                        orphaned_cal_ids.append(bias.id)
-            
-            files_to_remove_ids = light_file_ids + orphaned_cal_ids
-        else:
-            # No remaining lights, remove all files - just get IDs
-            all_file_ids = session.query(FitsFile.id).join(ProcessingSessionFile).filter(
-                ProcessingSessionFile.processing_session_id == session_id
-            ).all()
-            files_to_remove_ids = [f[0] for f in all_file_ids]
-        
-        grouped = processing_manager.is_flat_grouped(session, ps)
-
-        # Remove the staged links (never a real file)
-        staged = session.query(ProcessingSessionFile.staged_path).filter(
-            ProcessingSessionFile.processing_session_id == session_id,
-            ProcessingSessionFile.fits_file_id.in_(files_to_remove_ids)
-        ).all()
-        for (staged_path,) in staged:
-            link_path = Path(staged_path)
-            if link_path.is_symlink():
-                link_path.unlink()
-        
-        # Remove from database
-        session.query(ProcessingSessionFile).filter(
-            ProcessingSessionFile.processing_session_id == session_id,
-            ProcessingSessionFile.fits_file_id.in_(files_to_remove_ids)
-        ).delete(synchronize_session=False)
-        
-        session.commit()
-        
-        if grouped:
-            processing_manager._regroup_after_change(session_id)
-        
-        # Check if any objects remain
-        remaining_objects = session.query(FitsFile.object).join(ProcessingSessionFile).filter(
-            ProcessingSessionFile.processing_session_id == session_id,
-            FitsFile.frame_type == 'LIGHT',
-            FitsFile.object.isnot(None)
-        ).distinct().all()
-        
-        remaining_object_names = [obj[0] for obj in remaining_objects if obj[0] and obj[0] != 'CALIBRATION']
-        
-        return {
-            "message": f"Removed object '{object_name}' from session",
-            "removed_light_frames": len(light_file_ids),
-            "removed_calibration_frames": len(files_to_remove_ids) - len(light_file_ids),
-            "remaining_objects": remaining_object_names,
-            "session_empty": len(remaining_object_names) == 0
-        }
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error removing object from session: {e}", exc_info=True)
-        session.rollback()
-        raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/{session_id}/files")
 async def get_processing_session_files(
@@ -1025,7 +987,7 @@ async def get_processing_session_files(
     session: Session = Depends(get_db_session)
 ):
     """
-    Get all files in a processing session with their metadata.
+    Get all files in a processing set with their metadata.
     
     Returns:
         List of files with id, session_id, frame_type, camera, telescope, obs_date, etc.
@@ -1076,5 +1038,5 @@ async def get_processing_session_files(
         return files_data
         
     except Exception as e:
-        logger.error(f"Error fetching files for processing session {session_id}: {e}")
+        logger.error(f"Error fetching files for processing set {session_id}: {e}")
         raise HTTPException(status_code=500, detail=str(e))

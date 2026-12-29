@@ -1,0 +1,248 @@
+[
+  {
+    "name": "L",
+    "product": "Antlia Luminance 1.25\"",
+    "astrobin_id": 4428,
+    "names": [
+      "L",
+      "Lum"
+    ]
+  },
+  {
+    "name": "L",
+    "product": "ZWO Luminance 1.25\"",
+    "astrobin_id": 1958,
+    "names": [],
+    "earlier": {
+      "names": [
+        "L",
+        "Lum"
+      ],
+      "before": "2022-09-27"
+    }
+  },
+  {
+    "name": "L",
+    "product": "ToupTek Luminance 36 mm unmounted",
+    "astrobin_id": null,
+    "names": [
+      "L_touptek",
+      "L (ToupTek)"
+    ]
+  },
+  {
+    "name": "R",
+    "product": "Antlia Red 1.25\"",
+    "astrobin_id": 4434,
+    "names": [
+      "R",
+      "Red"
+    ]
+  },
+  {
+    "name": "R",
+    "product": "ZWO Red 1.25\"",
+    "astrobin_id": 1956,
+    "names": [],
+    "earlier": {
+      "names": [
+        "R",
+        "Red"
+      ],
+      "before": "2022-09-27"
+    }
+  },
+  {
+    "name": "R",
+    "product": "ToupTek Red 36 mm unmounted",
+    "astrobin_id": null,
+    "names": [
+      "R_touptek",
+      "R (ToupTek)"
+    ]
+  },
+  {
+    "name": "G",
+    "product": "Antlia Green 1.25\"",
+    "astrobin_id": 4423,
+    "names": [
+      "G",
+      "Green"
+    ]
+  },
+  {
+    "name": "G",
+    "product": "ZWO Green 1.25\"",
+    "astrobin_id": 1954,
+    "names": [],
+    "earlier": {
+      "names": [
+        "G",
+        "Green"
+      ],
+      "before": "2022-09-27"
+    }
+  },
+  {
+    "name": "G",
+    "product": "ToupTek Green 36 mm unmounted",
+    "astrobin_id": null,
+    "names": [
+      "G_touptek",
+      "G (ToupTek)"
+    ]
+  },
+  {
+    "name": "B",
+    "product": "Antlia Blue 1.25\"",
+    "astrobin_id": 4403,
+    "names": [
+      "B",
+      "Blue"
+    ]
+  },
+  {
+    "name": "B",
+    "product": "ZWO Blue 1.25\"",
+    "astrobin_id": 1957,
+    "names": [],
+    "earlier": {
+      "names": [
+        "B",
+        "Blue"
+      ],
+      "before": "2022-09-27"
+    }
+  },
+  {
+    "name": "B",
+    "product": "ToupTek Blue 36 mm unmounted",
+    "astrobin_id": null,
+    "names": [
+      "B_touptek",
+      "B (ToupTek)"
+    ]
+  },
+  {
+    "name": "Ha-3nm",
+    "product": "Antlia 3nm Narrowband H-alpha 1.25\"",
+    "astrobin_id": 4386,
+    "names": [
+      "Ha-3nm"
+    ]
+  },
+  {
+    "name": "Oiii-3nm",
+    "product": "Antlia 3nm Narrowband Oxygen III 1.25\"",
+    "astrobin_id": 4390,
+    "names": [
+      "Oiii-3nm"
+    ]
+  },
+  {
+    "name": "Sii-3nm",
+    "product": "Antlia 3nm Narrowband Sulfur II 1.25\"",
+    "astrobin_id": 4394,
+    "names": [
+      "Sii-3nm"
+    ]
+  },
+  {
+    "name": "Ha-4nm",
+    "product": "ToupTek H-alpha 4nm 36 mm unmounted",
+    "astrobin_id": null,
+    "names": [
+      "Ha-4nm",
+      "HA_4NM"
+    ]
+  },
+  {
+    "name": "Oiii-4nm",
+    "product": "ToupTek Oxygen III 4nm 36 mm unmounted",
+    "astrobin_id": null,
+    "names": [
+      "Oiii-4nm",
+      "OIII_4NM"
+    ]
+  },
+  {
+    "name": "Sii-4nm",
+    "product": "ToupTek Sulfur II 4nm 36 mm unmounted",
+    "astrobin_id": null,
+    "names": [
+      "Sii-4nm",
+      "SII_4NM"
+    ]
+  },
+  {
+    "name": "Ha-7nm",
+    "product": "ZWO H-alpha 7nm 1.25\"",
+    "astrobin_id": 1955,
+    "names": [
+      "Ha-7nm",
+      "Ha-7"
+    ]
+  },
+  {
+    "name": "Oiii-7nm",
+    "product": "ZWO O-III 7nm 1.25\"",
+    "astrobin_id": 2707,
+    "names": [
+      "Oiii-7nm",
+      "OIII-7m",
+      "OIII"
+    ]
+  },
+  {
+    "name": "Sii-7nm",
+    "product": "ZWO S-II 7nm 1.25\"",
+    "astrobin_id": 2260,
+    "names": [
+      "Sii-7nm",
+      "SII"
+    ]
+  },
+  {
+    "name": "Ha-35nm",
+    "product": "Baader H-alpha 35nm",
+    "astrobin_id": 5012,
+    "names": [
+      "Ha-35nm",
+      "Ha-35"
+    ]
+  },
+  {
+    "name": "L-Pro",
+    "product": "Optolong L-Pro 2\"",
+    "astrobin_id": 2148,
+    "names": [
+      "L-Pro"
+    ]
+  },
+  {
+    "name": "L-Xtreme",
+    "product": "Optolong L-Xtreme 2\"",
+    "astrobin_id": null,
+    "names": [
+      "L-Xtreme"
+    ]
+  },
+  {
+    "name": "Spectral-Pro",
+    "product": "Leviathan Optical Spectral Pro 2\"",
+    "astrobin_id": 38050,
+    "names": [
+      "Spectral-Pro"
+    ]
+  },
+  {
+    "name": "None",
+    "product": "No filter",
+    "astrobin_id": null,
+    "names": [
+      "None",
+      "_none_",
+      "No filter"
+    ]
+  }
+]

@@ -87,7 +87,7 @@
         const sessionName = decodeURIComponent(urlParams.get('session_name') || 'Unknown Session');
         
         const isImagingSession = window.location.pathname.includes('imaging-editor');
-        const sessionType = isImagingSession ? 'Imaging Session' : 'Processing Session';
+        const sessionType = isImagingSession ? 'Imaging Session' : 'Processing Set';
         const apiBase = isImagingSession ? '/api/imaging-sessions' : '/api/processing-sessions';
         
         document.title = `${sessionName} - ${sessionType} Notes`;
@@ -122,7 +122,7 @@
                 } else {
                     const defaultContent = isImagingSession ? 
                         `# Imaging Session: ${sessionName}\n\n## Session Notes\nAdd your imaging session notes here...\n\n## Weather Information\n\n## Equipment Performance\n\n## Processing Plans\n` :
-                        `# Processing Session: ${sessionName}\n\n## Processing Notes\nAdd your processing notes here...\n\n## Processing Checklist\n- [ ] Calibration frames applied\n- [ ] Stacking completed\n- [ ] Background extraction\n- [ ] Noise reduction\n- [ ] Final processing\n\n## Results\n`;
+                        `# Processing Set: ${sessionName}\n\n## Processing Notes\nAdd your processing notes here...\n\n## Processing Checklist\n- [ ] Calibration frames applied\n- [ ] Stacking completed\n- [ ] Background extraction\n- [ ] Noise reduction\n- [ ] Final processing\n\n## Results\n`;
                     
                     editor.setMarkdown(defaultContent);
                     hasUnsavedChanges = false;

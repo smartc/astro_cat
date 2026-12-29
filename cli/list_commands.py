@@ -9,10 +9,12 @@ from cli.utils import (
     setup_logging,
     handle_error,
     get_db_service,
-    format_table_row
+    format_table_row,
+    processing_set_option,
+    add_old_name
 )
 # Import all models from main models.py
-from models import FitsFile, ImagingSession, ProcessingSession, ProcessingSessionFile, Camera, Telescope, FilterMapping, ProcessedFile
+from models import FitsFile, ImagingSession, ProcessingSession, ProcessingSessionFile, Camera, Telescope, ProcessedFile
 
 
 def register_commands(cli):
@@ -117,7 +119,7 @@ def register_commands(cli):
             handle_error(e, verbose)
 
     @list_group.command('processed')
-    @click.option('--processing-session', '-s', help='Filter by processing session ID')
+    @processing_set_option('Filter by processing set ID')
     @click.option('--file-type', '-t',
                   type=click.Choice(['jpg', 'jpeg', 'xisf', 'xosm', 'pxiproject', 'all']),
                   default='all', help='Filter by file type')
@@ -125,15 +127,15 @@ def register_commands(cli):
                   default='all', help='Filter by subfolder')
     @click.option('--limit', '-l', type=int, default=50, help='Limit results')
     @click.pass_context
-    def list_processed(ctx, processing_session, file_type, subfolder, limit):
+    def list_processed(ctx, processing_set, file_type, subfolder, limit):
         """List processed output files.
 
         Examples:
             # List all processed files
             python -m main list processed
 
-            # List files for specific session
-            python -m main list processed --processing-session 20250115_ABC123
+            # List files for a specific processing set
+            python -m main list processed --processing-set 20250115_ABC123
 
             # List only final JPG files
             python -m main list processed --file-type jpg --subfolder final
@@ -151,8 +153,8 @@ def register_commands(cli):
             # Build query
             query = db_session.query(ProcessedFile)
 
-            if processing_session:
-                query = query.filter(ProcessedFile.processing_session_id == processing_session)
+            if processing_set:
+                query = query.filter(ProcessedFile.processing_session_id == processing_set)
 
             if file_type != 'all':
                 if file_type == 'jpeg':
@@ -178,7 +180,7 @@ def register_commands(cli):
             # Display results
             click.echo(f"\nFound {len(files)} files:\n")
             click.echo(format_table_row(
-                ['ID', 'Session', 'Type', 'Subfolder', 'Filename'],
+                ['ID', 'Set', 'Type', 'Subfolder', 'Filename'],
                 [6, 20, 10, 12, 40]
             ))
             click.echo("-" * 100)
@@ -267,20 +269,20 @@ def register_commands(cli):
         except Exception as e:
             handle_error(e, verbose)
 
-    @list_group.command('processing-sessions')
+    @list_group.command('processing-sets')
     @click.option('--status', type=click.Choice(['not_started', 'in_progress', 'complete']),
                   help='Filter by status')
     @click.option('--limit', '-l', type=int, default=50, help='Limit results')
     @click.pass_context
-    def list_processing_sessions(ctx, status, limit):
-        """List user-created processing sessions.
+    def list_processing_sets(ctx, status, limit):
+        """List user-created processing sets.
 
         Examples:
-            # List all processing sessions
-            python -m main list processing-sessions
+            # List all processing sets
+            python -m main list processing-sets
 
             # Filter by status
-            python -m main list processing-sessions --status in_progress
+            python -m main list processing-sets --status in_progress
         """
         config_path = ctx.obj['config_path']
         verbose = ctx.obj['verbose']
@@ -305,10 +307,10 @@ def register_commands(cli):
             db_session.close()
 
             if not sessions:
-                click.echo("No processing sessions found")
+                click.echo("No processing sets found")
                 return
 
-            click.echo(f"\nFound {len(sessions)} processing sessions:\n")
+            click.echo(f"\nFound {len(sessions)} processing sets:\n")
             click.echo(format_table_row(
                 ['ID', 'Name', 'Status', 'Files', 'Created'],
                 [25, 30, 15, 8, 20]
@@ -316,7 +318,7 @@ def register_commands(cli):
             click.echo("-" * 110)
 
             for s in sessions:
-                # Count files in this processing session
+                # Count files in this processing set
                 db_session = db_service.db_manager.get_session()
                 file_count = db_session.query(ProcessingSessionFile).filter(
                     ProcessingSessionFile.processing_session_id == s.id
@@ -336,6 +338,8 @@ def register_commands(cli):
 
         except Exception as e:
             handle_error(e, verbose)
+
+    add_old_name(list_group, list_processing_sets, 'processing-sessions')
 
     @list_group.command('cameras')
     @click.pass_context

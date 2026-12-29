@@ -23,6 +23,8 @@ createApp({
         'account-tab': AccountTab,
         'imaging-session-detail-modal': ImagingSessionDetailModal,
         'calibration-modal': CalibrationModalComponent,
+        'delete-session-dialog': DeleteSessionDialog,
+        'add-to-set-dialog': AddToSetDialog,
         'processing-session-details-modal': ProcessingSessionDetailsModal,
         'calibration-scoring-modal': CalibrationScoringModal,
         'processing-session-modals': ProcessingSessionModals,
@@ -235,8 +237,8 @@ createApp({
             }
         },
         
-        findCalibrationFiles(sessionId) {
-            this.$refs.calibrationModal.findCalibrationFiles(sessionId);
+        findCalibrationFiles(sessionId, sessionName) {
+            this.$refs.calibrationModal.findCalibrationFiles(sessionId, sessionName);
         },
         
         viewProcessingSession(sessionId) {

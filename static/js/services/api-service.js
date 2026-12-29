@@ -21,8 +21,38 @@ const ApiService = {
     imagingSessions: {
         getAll: (params) => axios.get('/api/imaging-sessions', { params }),
         getDetails: (sessionId) => axios.get(`/api/imaging-sessions/${sessionId}/details`),
+        getSky: (sessionId) => axios.get(`/api/imaging-sessions/${encodeURIComponent(sessionId)}/sky`),
         getIds: (params) => axios.get('/api/imaging-sessions/ids', { params }),
+        getLights: (sessionIds) => axios.post('/api/imaging-sessions/lights', { session_ids: sessionIds }),
         getProcessingSessions: (sessionId) => axios.get(`/api/imaging-sessions/${sessionId}/processing-sessions`), // NEW
+    },
+
+    solving: {
+        get: () => axios.get('/api/solving'),
+        save: (settings) => axios.put('/api/solving', settings),
+        retry: () => axios.post('/api/solving/retry'),
+    },
+
+    filters: {
+        getAll: () => axios.get('/api/filters'),
+        add: (values) => axios.post('/api/filters', values),
+        save: (id, values) => axios.put(`/api/filters/${id}`, values),
+        addName: (id, name) => axios.post(`/api/filters/${id}/names`, { name }),
+        remove: (id) => axios.delete(`/api/filters/${id}`),
+    },
+
+    finalImages: {
+        getAll: (setId) => axios.get(`/api/final-images/${encodeURIComponent(setId)}`),
+        acquisition: (setId, name) => axios.get(`/api/final-images/${encodeURIComponent(setId)}/${encodeURIComponent(name)}/acquisition.csv`, { responseType: 'text' }),
+        save: (setId, name, values) => axios.put(`/api/final-images/${encodeURIComponent(setId)}/${encodeURIComponent(name)}`, values),
+    },
+
+    quality: {
+        ofImagingSession: (sessionId) => axios.get(`/api/quality/imaging-session/${encodeURIComponent(sessionId)}`),
+        ofProcessingSet: (setId) => axios.get(`/api/quality/processing-set/${encodeURIComponent(setId)}`),
+        getLimits: () => axios.get('/api/quality/limits'),
+        saveLimits: (limits) => axios.put('/api/quality/limits', limits),
+        previewLimits: (limits) => axios.post('/api/quality/limits/preview', limits),
     },
 
     processingSessions: {
@@ -30,6 +60,9 @@ const ApiService = {
         getById: (sessionId) => axios.get(`/api/processing-sessions/${sessionId}`),
         getIds: (params) => axios.get('/api/processing-sessions/ids', { params }),
         getFiles: (sessionId) => axios.get(`/api/processing-sessions/${sessionId}/files`),
+        getSky: (sessionId) => axios.get(`/api/processing-sessions/${encodeURIComponent(sessionId)}/sky`),
+        getSaveSolution: (sessionId) => axios.get(`/api/processing-sessions/${encodeURIComponent(sessionId)}/save-solution`),
+        saveSolution: (sessionId, file) => axios.post(`/api/processing-sessions/${encodeURIComponent(sessionId)}/save-solution`, { file }),
         getFinalImages: (sessionId) => axios.get(`/api/processing-sessions/${encodeURIComponent(sessionId)}/final-images`),
         setAstrobinUrl: (sessionId, url) => axios.put(`/api/processing-sessions/${encodeURIComponent(sessionId)}/astrobin`, { url }),
         setThumbnail: (sessionId, file) => axios.put(`/api/processing-sessions/${encodeURIComponent(sessionId)}/thumbnail`, { file }),
@@ -40,12 +73,17 @@ const ApiService = {
             }),
         updateStatus: (sessionId, payload) => 
             axios.put(`/api/processing-sessions/${sessionId}/status`, payload),
-        delete: (sessionId, removeFiles = false) => 
-            axios.delete(`/api/processing-sessions/${sessionId}?remove_files=${removeFiles}`),
+        getDeletePreview: (sessionId) => axios.get(`/api/processing-sessions/${encodeURIComponent(sessionId)}/delete-preview`),
+        delete: (sessionId, { removeFiles = false, removeNotes = false } = {}) =>
+            axios.delete(`/api/processing-sessions/${encodeURIComponent(sessionId)}`, { params: { remove_files: removeFiles, remove_notes: removeNotes } }),
         getCalibrationMatches: (sessionId) => 
             axios.get(`/api/processing-sessions/${sessionId}/calibration-matches`),
+        setFlatChoices: (sessionId, choices) =>
+            axios.put(`/api/processing-sessions/${encodeURIComponent(sessionId)}/flat-choices`, choices),
         groupFlats: (sessionId, dryRun = false) =>
             axios.post(`/api/processing-sessions/${sessionId}/group-flats?dry_run=${dryRun}`),
+        removeLights: (sessionId, groups, dryRun = false) =>
+            axios.post(`/api/processing-sessions/${encodeURIComponent(sessionId)}/remove-lights`, groups, { params: { dry_run: dryRun } }),
         removeObject: (sessionId, objectName) =>
             axios.delete(`/api/processing-sessions/${sessionId}/objects/${encodeURIComponent(objectName)}`),
     },

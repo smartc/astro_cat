@@ -149,7 +149,10 @@
 
 .target-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 1rem; }
 .target-card {
-    display: block;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: stretch;
     width: 100%;
     min-width: 0;
     overflow: hidden;
@@ -160,6 +163,35 @@
 }
 .target-card:hover { box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2); }
 .target-dot { box-sizing: border-box; display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; }
+
+/* Labels on a solved frame */
+.sky-label { position: absolute; padding: 1px 6px; border-radius: 4px; background: rgba(11, 16, 32, 0.8); font-size: 0.8125rem; font-weight: 600; line-height: 1.4; white-space: nowrap; pointer-events: none; }
+.copy-field { padding: 1px 6px; border-radius: 4px; background: #f3f4f6; color: #1f2937; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; cursor: pointer; }
+.copy-field:hover { background: #e5e7eb; }
+.sky-framings { display: block; width: 100%; max-height: 420px; border-radius: 0.5rem; background: #0b1020; }
+.sky-framing { fill: #93c5fd; fill-opacity: 0.08; stroke: #93c5fd; stroke-width: 1.5; cursor: pointer; }
+.sky-framing.marked { fill: #fbbf24; fill-opacity: 0.25; stroke: #fbbf24; stroke-width: 3; pointer-events: none; }
+.framing-marked { background: #fef3c7; box-shadow: inset 3px 0 #f59e0b; }
+.sky-compass { position: absolute; right: 8px; bottom: 8px; width: 12%; min-width: 48px; max-width: 80px; }
+
+/* Quality of light frames */
+.quality-body { padding: 0 1rem 1rem; }
+.quality-table { display: table; width: 100%; max-width: 40rem; }
+.quality-table th, .quality-table td { padding: 0.5rem 0.75rem 0.5rem 0; border-bottom: 1px solid #f3f4f6; text-align: right; white-space: nowrap; }
+.quality-table thead th { color: #4b5563; font-weight: 600; }
+.quality-table th:first-child { text-align: left; }
+@media (max-width: 639px) {
+    .quality-body { padding: 0 0.5rem 0.75rem; }
+    .quality-table th, .quality-table td { padding-right: 0.25rem; font-size: 0.6875rem; white-space: normal; }
+}
+.quality-tip { position: absolute; z-index: 5; width: 220px; padding: 0.5rem 0.625rem; border-radius: 0.375rem; background: #1f2937; color: #fff; font-size: 0.75rem; pointer-events: none; }
+
+/* Choosing light frames */
+.add-choice { display: flex; align-items: center; gap: 0.625rem; min-height: 2.25rem; cursor: pointer; }
+.add-choice input, .session-pick input { flex: none; width: 1.25rem; height: 1.25rem; }
+.session-pick { display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; margin: -0.375rem 0 -0.375rem -0.5rem; cursor: pointer; }
+.session-row.picked { border-color: #166534; box-shadow: 0 0 0 1px #166534; }
+.picked-bar { position: sticky; bottom: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.75rem 1rem; border: 1px solid #d1d5db; border-radius: 0.5rem; background: #fff; box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.12); }
 
 /* Session cards */
 .session-row { display: flex; flex-wrap: wrap; gap: 0.875rem 1.25rem; padding: 0.875rem; cursor: pointer; }
@@ -180,9 +212,30 @@
 .year-calendar { display: grid; gap: 2px; min-width: 430px; }
 .year-calendar i { display: block; aspect-ratio: 1; margin-bottom: 2px; box-sizing: border-box; border-radius: 2px; }
 
+.used-bar { position: absolute; right: 0; bottom: 0; left: 0; height: 6px; background: rgba(11, 16, 32, 0.75); }
+.used-bar > i { display: block; height: 100%; background: #5aa5f5; }
 .hours-bar { display: block; height: 8px; border-radius: 4px; background: #e8ebf0; }
 .hours-bar > i { display: block; height: 100%; border-radius: 4px; background: #257de0; }
 
 .picture-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.75rem; }
 .picture-choice { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 3px solid transparent; border-radius: 0.5rem; background: #f3f4f6; text-align: left; }
 .picture-choice[aria-pressed="true"] { border-color: #257de0; }
+
+/* Filters, on the Equipment page */
+.filter-list { list-style: none; margin: 0; padding: 0; }
+.filter-list li { display: grid; grid-template-columns: 2fr 2fr 2fr 1fr auto; gap: 4px 16px; align-items: center; padding: 10px 0; border-top: 1px solid #e5e7eb; }
+.filter-headers { overflow-wrap: anywhere; }
+.filter-unknown { margin-bottom: 20px; padding: 14px 16px; border-radius: 8px; background: #fffbeb; border: 1px solid #fcd34d; }
+@media (max-width: 800px) {
+    .filter-list li { grid-template-columns: 1fr auto; }
+    .filter-list li > div { grid-column: 1; }
+    .filter-list li > button { grid-column: 2; grid-row: 1; }
+}
+.filter-unknown select { max-width: 100%; }
+
+/* Final images of a processing set */
+.final-image { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; padding: 16px 0; border-top: 1px solid #e5e7eb; }
+.final-image:first-of-type { margin-top: 12px; }
+.final-image-picture { width: 100%; aspect-ratio: 4 / 3; border-radius: 6px; object-fit: cover; }
+.final-image-steps { list-style: disc; margin: 8px 0 0 20px; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .final-image { grid-template-columns: 1fr; } .final-image-picture { max-width: 260px; } }

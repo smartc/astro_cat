@@ -4,19 +4,19 @@
  * Faceted search over imaging sessions. Each selector's options are narrowed
  * by the other selections (server computes facets), results are grouped by
  * imaging session, and selected sessions' matching files can be handed to the
- * existing "add to new / existing processing session" modals.
+ * existing "add to new / existing processing set" modals.
  */
 
 const SessionSearchModal = {
     components: { 'facet-select': FacetSelect },
 
     template: `
-        <div v-if="show" class="session-search-modal fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 200;" @click.self="close">
+        <div v-if="show" data-dialog class="session-search-modal fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 200;" @click.self="close">
             <div class="bg-white rounded-lg shadow-xl w-full max-w-6xl flex flex-col" style="max-height: 92vh;">
                 <!-- Header -->
                 <div class="flex justify-between items-center px-6 py-4 border-b">
                     <h2 class="text-xl font-bold">🔎 Search Imaging Sessions</h2>
-                    <button @click="close" class="text-gray-500 hover:text-gray-800 text-2xl leading-none">&times;</button>
+                    <button data-dialog-close aria-label="Close" @click="close" class="text-gray-500 hover:text-gray-800 text-2xl leading-none">&times;</button>
                 </div>
 
                 <!-- Criteria -->
@@ -95,8 +95,8 @@ const SessionSearchModal = {
                 <div class="flex justify-between items-center px-6 py-4 border-t">
                     <span class="text-xs text-gray-500">Only files matching the criteria are added from each selected session.</span>
                     <div class="flex space-x-3">
-                        <button @click="addToProcessing('new')" :disabled="!selectedIds.length || busy" class="btn btn-green">➕ Add to New Processing Session</button>
-                        <button @click="addToProcessing('existing')" :disabled="!selectedIds.length || busy" class="btn btn-blue">📁 Add to Existing Session</button>
+                        <button @click="addToProcessing('new')" :disabled="!selectedIds.length || busy" class="btn btn-green">➕ Add to New Processing Set</button>
+                        <button @click="addToProcessing('existing')" :disabled="!selectedIds.length || busy" class="btn btn-blue">📁 Add to Existing Processing Set</button>
                     </div>
                 </div>
             </div>

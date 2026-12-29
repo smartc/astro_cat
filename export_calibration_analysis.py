@@ -1,7 +1,7 @@
-"""Export calibration analysis data for a processing session.
+"""Export calibration analysis data for a processing set.
 
 Produces a JSON file containing all LIGHT, DARK, FLAT, and BIAS frames in a
-processing session, with the FITS metadata fields that are relevant to
+processing set, with the FITS metadata fields that are relevant to
 calibration matching.  The JSON is intended to be consumed by an algorithm
 (human or automated) that decides which calibration frames best match each
 light frame.
@@ -205,10 +205,10 @@ def _key_to_str(key: dict) -> str:
 def build_calibration_analysis(session_id: str, db_session) -> dict:
     """Query the session and return the full analysis dict."""
 
-    # -- Fetch the processing session -------------------------------------------
+    # -- Fetch the processing set -------------------------------------------
     ps = db_session.query(ProcessingSession).filter_by(id=session_id).first()
     if ps is None:
-        raise ValueError(f"Processing session '{session_id}' not found.")
+        raise ValueError(f"Processing set '{session_id}' not found.")
 
     session_meta = {
         "id": ps.id,
@@ -374,9 +374,9 @@ def build_calibration_analysis(session_id: str, db_session) -> dict:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Export calibration analysis JSON for a processing session."
+        description="Export calibration analysis JSON for a processing set."
     )
-    parser.add_argument("session_id", help="Processing session ID to analyse")
+    parser.add_argument("session_id", help="Processing set ID to analyse")
     parser.add_argument(
         "--output", "-o",
         help="Output JSON file path (default: <session_id>_calibration_analysis.json)"

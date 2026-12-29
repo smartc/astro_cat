@@ -5,12 +5,18 @@
 const AppFooter = {
     template: `
         <footer class="text-center py-3 text-xs border-t bg-gray-50">
-            <div class="container mx-auto flex justify-between items-center px-6">
+            <div class="container mx-auto flex flex-wrap justify-between items-center gap-x-4 gap-y-1 px-6">
                 <!-- Version -->
                 <div class="text-gray-500">
                     AstroCat {{ appVersion }}
                 </div>
                 
+                <!-- Measuring new frames -->
+                <div v-if="measuring" class="flex items-center space-x-2 text-gray-600" role="status" title="Star sizes, shapes and brightness of new light frames are measured in the background">
+                    <span class="status-indicator" :class="quality.state === 'measuring' ? 'status-success' : 'status-warning'"></span>
+                    <span>{{ measuring }}</span>
+                </div>
+
                 <!-- Monitoring Status -->
                 <div v-if="monitoringStatus" class="flex items-center space-x-4">
                     <div class="flex items-center space-x-2">
@@ -37,11 +43,29 @@ const AppFooter = {
         return {
             appVersion: 'loading...',
             monitoringStatus: null,
+            quality: null,
             statusInterval: null
         }
     },
     
+    computed: {
+        measuring() {
+            const { state, done, total } = this.quality || {};
+            if (state === 'measuring') return `Measuring new frames: ${done.toLocaleString()} of ${total.toLocaleString()}`;
+            if (state === 'waiting') return `${(total - done).toLocaleString()} new frames to measure after the import`;
+            return '';
+        },
+    },
+
     methods: {
+        async checkQuality() {
+            try {
+                this.quality = (await axios.get('/api/quality/status')).data;
+            } catch (error) {
+                console.error('Error loading the measuring status:', error);
+            }
+        },
+
         async loadVersion() {
             try {
                 const response = await axios.get('/api/version');
@@ -80,10 +104,12 @@ const AppFooter = {
     mounted() {
         this.loadVersion();
         this.checkMonitoringStatus();
+        this.checkQuality();
         
         // Poll monitoring status every 10 seconds
         this.statusInterval = setInterval(() => {
             this.checkMonitoringStatus();
+            this.checkQuality();
         }, 10000);
     },
     

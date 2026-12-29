@@ -59,6 +59,8 @@ processing_manager = None
 sqlite_web_process = None
 webdav_server = None
 s3_backup_process = None
+sky_worker = None
+quality_worker = None
 
 app = FastAPI(
     title="FITS Cataloger",
@@ -172,7 +174,7 @@ def restart_s3_backup_web():
 @app.on_event("startup")
 async def startup_event():
     """Initialize application on startup with enhanced error checking."""
-    global config, db_manager, db_service, cameras, telescopes, filter_mappings, processing_manager, webdav_server
+    global config, db_manager, db_service, cameras, telescopes, filter_mappings, processing_manager, webdav_server, sky_worker, quality_worker
     
     try:
         logger.info("=" * 60)
@@ -203,17 +205,15 @@ async def startup_event():
         logger.info("✓ Database service initialized")
 
         # Initialize equipment tables in database
-        from cli.utils import convert_equipment_for_db
-        cameras_dict, telescopes_dict, filter_mappings_dict = convert_equipment_for_db(
-            cameras, telescopes, filter_mappings
-        )
-        db_service.initialize_equipment(cameras_dict, telescopes_dict, filter_mappings_dict)
+        from cli.utils import convert_equipment_for_db, load_filters
+        db_service.initialize_equipment(*convert_equipment_for_db(cameras, telescopes))
+        filter_mappings = load_filters(db_service, config.equipment)
         logger.info("✓ Equipment tables initialized")
         
-        # Initialize processing session manager (needs config AND db_service)
-        logger.info("Initializing processing session manager...")
+        # Initialize processing set manager (needs config AND db_service)
+        logger.info("Initializing processing set manager...")
         processing_manager = ProcessingSessionManager(config, db_service)
-        logger.info("✓ Processing session manager initialized")
+        logger.info("✓ Processing set manager initialized")
 
         # Load dashboard cache
         logger.info("Loading dashboard statistics cache...")
@@ -264,6 +264,21 @@ async def startup_event():
         # Kept in a variable, or it could be garbage collected
         app.state.s3_backup_watcher = asyncio.create_task(keep_s3_backup_web_running())
 
+        # Start solving frames in the background, if that is turned on
+        from file_monitor import FileMonitor
+        from sky_solver import SkySolver
+        from web.routes.overview import light_frames
+        upload_in_progress = FileMonitor(config, lambda files: None).upload_in_progress
+        sky_worker = SkySolver(db_manager, config.paths.quarantine_dir, light_frames(), upload_in_progress)
+        sky_worker.start()
+
+        # Measure new frames in the background, once an import is finished
+        from quality_worker import QualityWorker
+        from web.background_tasks import operation_running
+        quality_worker = QualityWorker(db_manager, config.paths.quarantine_dir, light_frames(),
+                                       lambda: upload_in_progress() or operation_running())
+        quality_worker.start()
+
         logger.info("=" * 60)
         logger.info("Web interface ready!")
         logger.info("Open your browser to: http://localhost:8000")
@@ -284,6 +299,11 @@ async def shutdown_event():
     global db_manager, sqlite_web_process, webdav_server
     
     logger.info("Shutting down web interface...")
+
+    if sky_worker:
+        sky_worker.stop()
+    if quality_worker:
+        quality_worker.stop()
     
     # Stop sqlite_web
     if sqlite_web_process:
@@ -344,6 +364,8 @@ from web.routes import (
     overview,
     login,
     passkeys,
+    sky,
+    quality, filters, final_images,
 )
 
 # Register all routers
@@ -365,5 +387,9 @@ app.include_router(session_search.router)
 app.include_router(overview.router)
 app.include_router(login.router)
 app.include_router(passkeys.router)
+app.include_router(sky.router)
+app.include_router(quality.router)
+app.include_router(filters.router)
+app.include_router(final_images.router)
 
 logger.info("✓ All routes registered")

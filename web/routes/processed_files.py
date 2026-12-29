@@ -23,7 +23,7 @@ async def get_session_processed_stats(
     session_id: str,
     session: Session = Depends(get_db_session)
 ):
-    """Get processed file statistics for a processing session."""
+    """Get processed file statistics for a processing set."""
     try:
         # Verify session exists
         ps = session.query(ProcessingSession).filter(
@@ -31,7 +31,7 @@ async def get_session_processed_stats(
         ).first()
         
         if not ps:
-            raise HTTPException(status_code=404, detail="Session not found")
+            raise HTTPException(status_code=404, detail="Processing set not found")
         
         # Get stats by subfolder and file type
         stats = session.query(

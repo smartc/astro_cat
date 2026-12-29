@@ -8,7 +8,7 @@
     "brand": "ZWO",
     "pixel": 3.8,
     "rgb": false,
-    "comments": "Mono cooled camera",
+    "comments": "ASI1600MM-Cool. Panasonic MN34230 mono sensor, 17.6 x 13.3 mm, cooled",
     "instrument_match": ["ASI1600"]
   },
   {
@@ -20,7 +20,7 @@
     "brand": "ZWO",
     "pixel": 2.4,
     "rgb": true,
-    "comments": "Color cooled camera",
+    "comments": "ASI183MC Pro. Sony IMX183 color sensor, 13.2 x 8.8 mm, cooled to 45 °C below ambient, 6.5 mm back focus",
     "instrument_match": ["ASI183"]
   },
   {
@@ -32,7 +32,7 @@
     "pixel": 4.3,
     "bin": 1,
     "rgb": true,
-    "comments": "Modified DSLR",
+    "comments": "EOS 650D / Rebel T4i / Kiss X6i, modified. APS-C color sensor, not cooled",
     "instrument_match": ["T4i", "Rebel T4i", "EOS T4i"]
   },
   {
@@ -41,10 +41,10 @@
     "type": "DSLR",
     "x": 6264,
     "y": 4180,
-    "pixel": 4.4,
+    "pixel": 5.76,
     "bin": 1,
     "rgb": true,
-    "comments": "Mirrorless full frame",
+    "comments": "Mirrorless, not modified. Full-frame color sensor, 35.9 x 24.0 mm, not cooled",
     "instrument_match": ["EOS RP"]
   },
   {
@@ -56,7 +56,7 @@
     "brand": "QSI",
     "pixel": 5.4,
     "rgb": false,
-    "comments": "Cooled CCD camera",
+    "comments": "QSI 683wsg-8. Kodak / ON Semi KAF-8300 mono CCD, 18 x 13.5 mm, cooled to 40 °C below ambient",
     "instrument_match": ["QSI683", "QSI 683"]
   },
   {
@@ -68,7 +68,7 @@
     "brand": "ZWO",
     "pixel": 3.76,
     "rgb": true,
-    "comments": "",
+    "comments": "ASI2600MC Pro. Sony IMX571 color sensor, 23.5 x 15.7 mm, cooled to 35 °C below ambient, 17.5 mm back focus",
     "instrument_match": ["ASI2600MC", "ASI2600 MC", "ASI2600"]
   },
   {
@@ -80,7 +80,7 @@
     "brand": "ToupTek",
     "pixel": 3.76,
     "rgb": false,
-    "comments": "Mono cooled camera, IMX571 sensor (same sensor family as ASI2600 but slightly different pixel array). Distinct model from the base (discontinued) SkyEye26AM -- do not alias the two.",
+    "comments": "Sony IMX571 mono sensor, 23.4 x 15.7 mm, 16-bit, cooled. Same sensor family as the ASI2600 but a slightly different pixel array. Distinct model from the base (discontinued) SkyEye26AM -- do not alias the two.",
     "instrument_match": ["SkyEye26AM-plus"]
   }
 ]

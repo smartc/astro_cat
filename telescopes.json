@@ -6,7 +6,7 @@
     "make": "Explore Scientific",
     "type": "Refractor",
     "subtype": "Triplet APO",
-    "comments": "127mm ED triplet refractor"
+    "comments": "ED APO 127 mm f/7.5 FCD-100 CF HEX. Air-spaced ED triplet, carbon fiber tube, 5.2 kg"
   },
   {
     "scope": "ES127_REDUCER",
@@ -15,7 +15,7 @@
     "make": "Explore Scientific", 
     "type": "Refractor",
     "subtype": "Triplet APO",
-    "comments": "ES127 with 0.7x reducer"
+    "comments": "ED APO 127 mm FCD-100 CF HEX with a 0.7x reducer, f/5.2. AstroBin has no entry for the reducer"
   },
   {
     "scope": "ED80-T",
@@ -24,25 +24,25 @@
     "make": "Orion",
     "type": "Refractor",
     "subtype": "Triplet APO",
-    "comments": "80mm ED doublet refractor"
+    "comments": "ED80T CF. Air-spaced triplet with FPL-53 glass, f/6, carbon fiber tube, 2.5 kg"
   },
   {
     "scope": "ROKINON_135",
     "focal": 135,
-    "aperture": "",
+    "aperture": 67.5,
     "make": "Rokinon",
     "type": "Lens",
     "subtype": "MF",
-    "comments": "135mm f/2.0 telephoto lens"
+    "comments": "135 mm f/2.0 ED UMC. Manual focus, 11 elements in 7 groups, one ED, 0.83 kg"
   },
   {
     "scope": "ROKINON_FE14M",
     "focal": 14,
-    "aperture": "",
+    "aperture": 5,
     "make": "Rokinon",
     "type": "Lens",
     "subtype": "MF",
-    "comments": "14mm f/2.8 ultra-wide lens"
+    "comments": "14 mm f/2.8 IF ED UMC. Manual focus, 14 elements in 12 groups, two ED"
   },
   {
     "scope": "FF130",
@@ -51,7 +51,7 @@
     "make": "ZWO",
     "type": "Refractor",
     "subtype": "Petzval",
-    "comments": ""
+    "comments": "FF130 APO. Air-spaced quadruplet with two ED elements, f/7.7, built-in flattener, 60 mm image circle, 10.5 kg"
   },
   {
     "scope": "ORION_RC8",
@@ -59,8 +59,8 @@
     "aperture": 203,
     "make": "Orion",
     "type": "Reflector",
-    "subtype": "Richtey Chretien",
-    "comments": ""
+    "subtype": "Ritchey Chretien",
+    "comments": "8\" f/8 Ritchey-Chretien Astrograph, 2\" dual-speed Crayford focuser"
   },
   {
     "scope": "CELESTRON_C8",
@@ -69,7 +69,7 @@
     "make": "Celestron",
     "type": "Reflector",
     "subtype": "Schmidt Cassegrain",
-    "comments": ""
+    "comments": "C8, f/10. Tube 432 mm long, about 5.7 kg"
   },
   {
     "scope": "CELESTRON_C8_REDUCER",
@@ -78,6 +78,6 @@
     "make": "Celestron",
     "type": "Reflector",
     "subtype": "Schmidt Cassegrain",
-    "comments": "C8 w/ 0.6x Reducer"
+    "comments": "C8 with a 0.6x reducer, f/6. AstroBin has no entry for the reducer"
   }
 ]

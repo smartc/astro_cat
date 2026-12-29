@@ -4,22 +4,23 @@
  */
 
 const EquipmentTab = {
+    components: { FiltersPanel },
+
     data() {
         return {
             cameras: [],
             telescopes: [],
-            filters: [],
             showEditModal: false,
             editingItem: null,
             editType: '',
             newItem: {},
+            saving: false,
+            formError: '',
             activeEquipmentType: 'cameras',  // ADD THIS LINE
             cameraSortBy: 'camera',
             cameraSortOrder: 'asc',
             telescopeSortBy: 'scope',
-            telescopeSortOrder: 'asc',
-            filterSortBy: 'raw_name',
-            filterSortOrder: 'asc'
+            telescopeSortOrder: 'asc'
         };
     },
 
@@ -54,7 +55,7 @@ const EquipmentTab = {
                 <div class="p-6">
                     <div class="flex justify-between items-center mb-4">
                         <h2 class="text-xl font-bold">Cameras</h2>
-                        <button @click="addNewCamera" class="btn btn-green">Add Camera</button>
+                        <button @click="addNewCamera" class="dash-button primary">Add a camera</button>
                     </div>
                     
                     <div class="table-container">
@@ -76,16 +77,18 @@ const EquipmentTab = {
                                     <th @click="sortCameras('pixel')" class="px-4 py-2 text-right text-sm font-semibold text-gray-700 cursor-pointer hover:bg-gray-100">
                                         Pixel (µm) {{ getSortIcon('camera', 'pixel') }}
                                     </th>
+                                    <th class="px-4 py-2 text-left text-sm font-semibold text-gray-700">AstroBin</th>
                                     <th class="px-4 py-2 text-center text-sm font-semibold text-gray-700">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <tr v-for="camera in sortedCameras" :key="camera.camera" class="border-t hover:bg-gray-50">
-                                    <td class="px-4 py-2 text-left">{{ camera.camera }}</td>
+                                    <td class="px-4 py-2 text-left" style="min-width: 220px; max-width: min(600px, 65vw);"><span class="font-medium">{{ camera.camera }}</span><span class="block text-sm text-gray-600">{{ camera.brand }}<template v-if="camera.brand && camera.comments">. </template>{{ camera.comments }}</span></td>
                                     <td class="px-4 py-2 text-left">{{ camera.type }}</td>
                                     <td class="px-4 py-2 text-right">{{ camera.x }}</td>
                                     <td class="px-4 py-2 text-right">{{ camera.y }}</td>
                                     <td class="px-4 py-2 text-right">{{ camera.pixel }}</td>
+                                    <td class="px-4 py-2 text-left"><a v-if="camera.astrobin_id" :href="astrobinPage(camera.astrobin_id)" target="_blank" rel="noopener" class="text-blue-600 hover:underline" :aria-label="camera.camera + ' on AstroBin, opens a new tab'">{{ camera.astrobin_id }}</a></td>
                                     <td class="px-4 py-2 text-center">
                                         <button @click="editCamera(camera)" class="text-blue-600 hover:text-blue-800 mr-2">Edit</button>
                                         <button @click="deleteCamera(camera)" class="text-red-600 hover:text-red-800">Delete</button>
@@ -102,7 +105,7 @@ const EquipmentTab = {
                 <div class="p-6">
                     <div class="flex justify-between items-center mb-4">
                         <h2 class="text-xl font-bold">Telescopes</h2>
-                        <button @click="addNewTelescope" class="btn btn-green">Add Telescope</button>
+                        <button @click="addNewTelescope" class="dash-button primary">Add a telescope</button>
                     </div>
                     
                     <div class="table-container">
@@ -118,14 +121,16 @@ const EquipmentTab = {
                                     <th @click="sortTelescopes('aperture')" class="px-4 py-2 text-right text-sm font-semibold text-gray-700 cursor-pointer hover:bg-gray-100">
                                         Aperture (mm) {{ getSortIcon('telescope', 'aperture') }}
                                     </th>
+                                    <th class="px-4 py-2 text-left text-sm font-semibold text-gray-700">AstroBin</th>
                                     <th class="px-4 py-2 text-center text-sm font-semibold text-gray-700">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <tr v-for="telescope in sortedTelescopes" :key="telescope.scope" class="border-t hover:bg-gray-50">
-                                    <td class="px-4 py-2 text-left">{{ telescope.scope }}</td>
+                                    <td class="px-4 py-2 text-left" style="min-width: 220px; max-width: min(600px, 65vw);"><span class="font-medium">{{ telescope.scope }}</span><span class="block text-sm text-gray-600">{{ [[telescope.make, telescope.subtype || telescope.type].filter(Boolean).join(', '), telescope.comments].filter(Boolean).join('. ') }}</span></td>
                                     <td class="px-4 py-2 text-right">{{ telescope.focal }}</td>
                                     <td class="px-4 py-2 text-right">{{ telescope.aperture }}</td>
+                                    <td class="px-4 py-2 text-left"><a v-if="telescope.astrobin_id" :href="astrobinPage(telescope.astrobin_id)" target="_blank" rel="noopener" class="text-blue-600 hover:underline" :aria-label="telescope.scope + ' on AstroBin, opens a new tab'">{{ telescope.astrobin_id }}</a></td>
                                     <td class="px-4 py-2 text-center">
                                         <button @click="editTelescope(telescope)" class="text-blue-600 hover:text-blue-800 mr-2">Edit</button>
                                         <button @click="deleteTelescope(telescope)" class="text-red-600 hover:text-red-800">Delete</button>
@@ -137,168 +142,89 @@ const EquipmentTab = {
                 </div>
             </div>
 
-            <!-- Filters Section -->
-            <div v-if="activeEquipmentType === 'filters'" class="bg-white rounded-lg shadow">
-                <div class="p-6">
-                    <div class="flex justify-between items-center mb-4">
-                        <h2 class="text-xl font-bold">Filter Mappings</h2>
-                        <div class="flex space-x-2">
-                            <a href="/static/astrobin-filter-mapper.html" target="_blank" class="btn btn-blue">
-                                🔗 AstroBin Filter Mapper
-                            </a>
-                            <button @click="addNewFilter" class="btn btn-green">Add Filter Mapping</button>
-                        </div>
-                    </div>
+            <filters-panel v-if="activeEquipmentType === 'filters'"></filters-panel>
 
-                    <div class="mb-4 p-4 bg-blue-50 rounded">
-                        <p class="text-sm text-gray-700">
-                            Filter mappings normalize varying filter names in FITS headers.
-                            For example, map "Ha" and "H-Alpha" to a standard "HA".
-                        </p>
-                        <p class="text-sm text-gray-700 mt-2">
-                            <strong>Tip:</strong> Use the <a href="/static/astrobin-filter-mapper.html" target="_blank" class="text-blue-600 hover:text-blue-800 underline">AstroBin Filter Mapper</a> to import filter data from AstroBin CSV exports.
-                        </p>
-                    </div>
-                    
-                    <div class="table-container">
-                        <table class="w-full">
-                            <thead>
-                                <tr class="bg-gray-50">
-                                    <th @click="sortFilters('raw_name')" class="px-4 py-2 text-left text-sm font-semibold text-gray-700 cursor-pointer hover:bg-gray-100">
-                                        Raw Name {{ getSortIcon('filter', 'raw_name') }}
-                                    </th>
-                                    <th @click="sortFilters('proper_name')" class="px-4 py-2 text-left text-sm font-semibold text-gray-700 cursor-pointer hover:bg-gray-100">
-                                        Proper Name {{ getSortIcon('filter', 'proper_name') }}
-                                    </th>
-                                    <th class="px-4 py-2 text-center text-sm font-semibold text-gray-700">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr v-for="(filter, index) in sortedFilters" :key="index" class="border-t hover:bg-gray-50">
-                                    <td class="px-4 py-2 text-left">{{ filter.raw_name }}</td>
-                                    <td class="px-4 py-2 text-left">{{ filter.proper_name }}</td>
-                                    <td class="px-4 py-2 text-center">
-                                        <button @click="editFilter(index)" class="text-blue-600 hover:text-blue-800 mr-2">Edit</button>
-                                        <button @click="deleteFilter(index)" class="text-red-600 hover:text-red-800">Delete</button>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Edit Modal -->
-            <div v-if="showEditModal" class="modal-overlay" @click.self="closeEditModal">
-                <div class="modal-content max-w-2xl">
-                    <div class="modal-header">
-                        <h3 class="modal-title">{{ editingItem ? 'Edit' : 'Add' }} {{ activeEquipmentType.slice(0, -1) }}</h3>
-                        <button @click="closeEditModal" class="modal-close">&times;</button>
-                    </div>
-                    
-                    <div class="modal-body">
-                        <!-- Camera Form -->
-                        <div v-if="activeEquipmentType === 'cameras'" class="space-y-4">
-                            <div>
-                                <label class="block text-sm font-medium mb-1">Camera Name *</label>
-                                <input v-model="newItem.camera" type="text" class="form-input" required>
-                            </div>
+            <!-- Edit form -->
+            <div v-if="showEditModal" data-dialog class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 300;">
+                <form class="bg-white rounded-lg w-full max-w-lg flex flex-col text-sm" style="max-height: 92vh;" role="dialog" aria-modal="true" aria-labelledby="equipment-title" @submit.prevent="saveItem">
+                    <h3 id="equipment-title" class="text-lg font-bold px-5 py-4 border-b">{{ editingItem ? 'Edit ' + (editingItem.camera || editingItem.scope) : 'Add a ' + kind }}</h3>
+                    <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+                        <template v-if="kind === 'camera'">
+                            <label class="block font-medium">Name
+                                    <input v-model="newItem.camera" type="text" required maxlength="50" :readonly="!!editingItem" :class="{ 'bg-gray-50': editingItem }" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
                             <div class="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">Brand</label>
-                                    <input v-model="newItem.brand" type="text" class="form-input">
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">Type *</label>
-                                    <select v-model="newItem.type" class="form-input">
-                                        <option>CMOS</option>
-                                        <option>CCD</option>
-                                        <option>DSLR</option>
-                                    </select>
-                                </div>
+                                <label class="block font-medium">Brand
+                                    <input v-model="newItem.brand" type="text" maxlength="50" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
+                                <label class="block font-medium">Type
+                                    <select v-model="newItem.type" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal"><option>CMOS</option><option>CCD</option><option>DSLR</option></select>
+                                </label>
+                                <label class="block font-medium">Width, pixels
+                                    <input v-model.number="newItem.x" type="number" min="0" step="1" required class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
+                                <label class="block font-medium">Height, pixels
+                                    <input v-model.number="newItem.y" type="number" min="0" step="1" required class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
+                                <label class="block font-medium">Pixel size, µm
+                                    <input v-model.number="newItem.pixel" type="number" min="0" step="any" required class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
+                                <label class="block font-medium">Sensor
+                                    <select v-model="newItem.rgb" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal"><option :value="false">Mono</option><option :value="true">Color</option></select>
+                                </label>
                             </div>
-                            <div class="grid grid-cols-3 gap-4">
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">X Pixels *</label>
-                                    <input v-model.number="newItem.x" type="number" class="form-input" required>
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">Y Pixels *</label>
-                                    <input v-model.number="newItem.y" type="number" class="form-input" required>
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">Pixel Size (µm) *</label>
-                                    <input v-model.number="newItem.pixel" type="number" step="0.1" class="form-input" required>
-                                </div>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-medium mb-1">Comments</label>
-                                <textarea v-model="newItem.comments" class="form-input" rows="3"></textarea>
-                            </div>
-                        </div>
-
-                        <!-- Telescope Form -->
-                        <div v-if="activeEquipmentType === 'telescopes'" class="space-y-4">
-                            <div>
-                                <label class="block text-sm font-medium mb-1">Telescope Name *</label>
-                                <input v-model="newItem.scope" type="text" class="form-input" required>
-                            </div>
+                        </template>
+                        <template v-else>
+                            <label class="block font-medium">Name
+                                    <input v-model="newItem.scope" type="text" required maxlength="50" :readonly="!!editingItem" :class="{ 'bg-gray-50': editingItem }" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
                             <div class="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">Make</label>
-                                    <input v-model="newItem.make" type="text" class="form-input">
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">Type</label>
-                                    <input v-model="newItem.type" type="text" class="form-input" placeholder="Refractor, Reflector, etc.">
-                                </div>
+                                <label class="block font-medium">Brand
+                                    <input v-model="newItem.make" type="text" maxlength="50" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
+                                <label class="block font-medium">Type
+                                    <input v-model="newItem.type" type="text" maxlength="20" placeholder="Refractor, Reflector or Lens" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
+                                <label class="block font-medium">Focal length, mm
+                                    <input v-model.number="newItem.focal" type="number" min="0" step="1" required class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
+                                <label class="block font-medium">Aperture, mm
+                                    <input v-model.number="newItem.aperture" type="number" min="0" step="any" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
                             </div>
-                            <div class="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">Focal Length (mm) *</label>
-                                    <input v-model.number="newItem.focal" type="number" class="form-input" required>
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">Aperture (mm) *</label>
-                                    <input v-model.number="newItem.aperture" type="number" class="form-input" required>
-                                </div>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-medium mb-1">Comments</label>
-                                <textarea v-model="newItem.comments" class="form-input" rows="3"></textarea>
-                            </div>
-                        </div>
-
-                        <!-- Filter Form -->
-                        <div v-if="activeEquipmentType === 'filters'" class="space-y-4">
-                            <div>
-                                <label class="block text-sm font-medium mb-1">Raw Name (as it appears in FITS) *</label>
-                                <input v-model="newItem.raw_name" type="text" class="form-input" required>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-medium mb-1">Proper Name (standardized) *</label>
-                                <input v-model="newItem.proper_name" type="text" class="form-input" required>
-                            </div>
-                        </div>
+                            <label class="block font-medium">Design
+                                    <input v-model="newItem.subtype" type="text" maxlength="50" placeholder="Triplet APO" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
+                        </template>
+                        <label class="block font-medium">Details
+                            <textarea v-model="newItem.comments" rows="3" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal"></textarea>
+                        </label>
+                        <label class="block font-medium">AstroBin ID
+                            <input id="equipment-astrobin" v-model="newItem.astrobin" type="text" maxlength="300" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                            <span class="block mt-1 font-normal text-gray-600">The number, or the address of the page on AstroBin.</span>
+                        </label>
+                        <p v-if="typedId" style="margin-top: 4px;"><a :href="astrobinPage(typedId)" target="_blank" rel="noopener" class="text-blue-600 hover:underline">Open {{ typedId }} on AstroBin</a></p>
+                        <p class="text-gray-600 border-t pt-4">Imports use <code>{{ kind }}s.json</code>, which also replaces what you change here at the next restart. Only the AstroBin ID is kept.</p>
+                        <p v-if="formError" role="alert" class="text-red-800">{{ formError }}</p>
                     </div>
-                    
-                    <div class="modal-footer">
-                        <button @click="closeEditModal" class="btn btn-gray">Cancel</button>
-                        <button @click="saveItem" class="btn btn-green">Save</button>
+                    <div class="flex justify-end gap-2 px-5 py-3 border-t bg-gray-50 rounded-b-lg">
+                        <button type="button" data-dialog-close class="dash-button" :disabled="saving" @click="closeEditModal">Cancel</button>
+                        <button type="submit" class="dash-button primary" :disabled="saving">{{ saving ? 'Saving…' : 'Save' }}</button>
                     </div>
-                </div>
+                </form>
             </div>
         </div>
     `,
     
     methods: {
+        astrobinPage(id) { return AstroBin.page(this.kind, id); },
+
         async loadEquipment() {
             try {
                 this.loading = true;
                 const response = await axios.get('/api/equipment/all');
                 this.cameras = response.data.cameras || [];
                 this.telescopes = response.data.telescopes || [];
-                this.filters = response.data.filters || [];
             } catch (error) {
                 console.error('Error loading equipment:', error);
                 this.$root.errorMessage = 'Failed to load equipment data';
@@ -308,42 +234,36 @@ const EquipmentTab = {
         },
         
         addNewCamera() {
-            this.newItem = { camera: '', brand: '', type: 'CMOS', x: 0, y: 0, pixel: 0, bin: 1, rgb: false, comments: '' };
+            this.newItem = { camera: '', brand: '', type: 'CMOS', x: 0, y: 0, pixel: 0, bin: 1, rgb: false, comments: '', astrobin: '' };
             this.editingItem = null;
+            this.formError = '';
             this.showEditModal = true;
         },
         
         addNewTelescope() {
-            this.newItem = { scope: '', make: '', type: '', focal: 0, aperture: 0, subtype: '', comments: '' };
+            this.newItem = { scope: '', make: '', type: '', focal: 0, aperture: 0, subtype: '', comments: '', astrobin: '' };
             this.editingItem = null;
-            this.showEditModal = true;
-        },
-        
-        addNewFilter() {
-            this.newItem = { raw_name: '', proper_name: '' };
-            this.editingItem = null;
+            this.formError = '';
             this.showEditModal = true;
         },
         
         editCamera(camera) {
-            this.newItem = { ...camera };
+            this.newItem = { ...camera, astrobin: String(camera.astrobin_id || '') };
             this.editingItem = camera;
+            this.formError = '';
             this.showEditModal = true;
         },
         
         editTelescope(telescope) {
-            this.newItem = { ...telescope };
+            this.newItem = { ...telescope, astrobin: String(telescope.astrobin_id || '') };
             this.editingItem = telescope;
-            this.showEditModal = true;
-        },
-        
-        editFilter(filter, index) {
-            this.newItem = { ...filter };
-            this.editingItem = { ...filter, index };
+            this.formError = '';
             this.showEditModal = true;
         },
         
         async saveItem() {
+            this.saving = true;
+            this.formError = '';
             try {
                 const endpoint = `/api/equipment/${this.activeEquipmentType}`;
                 if (this.editingItem) {
@@ -355,7 +275,10 @@ const EquipmentTab = {
                 this.closeEditModal();
             } catch (error) {
                 console.error('Error saving item:', error);
-                this.$root.errorMessage = error.response?.data?.detail || 'Failed to save equipment';
+                const detail = error.response?.data?.detail;
+                this.formError = typeof detail === 'string' ? detail : 'The change could not be saved.';
+            } finally {
+                this.saving = false;
             }
         },
         
@@ -378,18 +301,6 @@ const EquipmentTab = {
             } catch (error) {
                 console.error('Error deleting telescope:', error);
                 this.$root.errorMessage = 'Failed to delete telescope';
-            }
-        },
-        
-        async deleteFilter(index) {
-            const filter = this.filters[index];
-            if (!confirm(`Delete filter mapping ${filter.raw_name} → ${filter.proper_name}?`)) return;
-            try {
-                await axios.delete(`/api/equipment/filters/${index}`);
-                await this.loadEquipment();
-            } catch (error) {
-                console.error('Error deleting filter:', error);
-                this.$root.errorMessage = 'Failed to delete filter mapping';
             }
         },
         
@@ -417,26 +328,14 @@ const EquipmentTab = {
             }
         },
         
-        sortFilters(column) {
-            if (this.filterSortBy === column) {
-                this.filterSortOrder = this.filterSortOrder === 'asc' ? 'desc' : 'asc';
-            } else {
-                this.filterSortBy = column;
-                this.filterSortOrder = 'asc';
-            }
-        },
-        
         getSortIcon(type, column) {
             let sortBy, sortOrder;
             if (type === 'camera') {
                 sortBy = this.cameraSortBy;
                 sortOrder = this.cameraSortOrder;
-            } else if (type === 'telescope') {
+            } else {
                 sortBy = this.telescopeSortBy;
                 sortOrder = this.telescopeSortOrder;
-            } else {
-                sortBy = this.filterSortBy;
-                sortOrder = this.filterSortOrder;
             }
             
             if (sortBy !== column) return '↕';
@@ -445,6 +344,9 @@ const EquipmentTab = {
     },
 
     computed: {
+        kind() { return this.activeEquipmentType.slice(0, -1); },
+        typedId() { return AstroBin.number(this.kind, this.newItem.astrobin); },
+
         sortedCameras() {
             return [...this.cameras].sort((a, b) => {
                 let aVal = a[this.cameraSortBy];
@@ -477,16 +379,6 @@ const EquipmentTab = {
                 return 0;
             });
         },
-        sortedFilters() {
-            return [...this.filters].sort((a, b) => {
-                let aVal = a[this.filterSortBy];
-                let bVal = b[this.filterSortBy];
-                
-                if (aVal < bVal) return this.filterSortOrder === 'asc' ? -1 : 1;
-                if (aVal > bVal) return this.filterSortOrder === 'asc' ? 1 : -1;
-                return 0;
-            });
-        }
     },
     
     mounted() {

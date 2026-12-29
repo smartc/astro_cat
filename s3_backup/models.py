@@ -112,9 +112,9 @@ class S3BackupSessionNote(Base):
 
 
 class S3BackupProcessingSession(Base):
-    """Track S3 backup for processing session markdown notes.
+    """Track S3 backup for processing set markdown notes.
     
-    Processing sessions backed up separately from raw data archives.
+    Processing sets backed up separately from raw data archives.
     """
     __tablename__ = 's3_backup_processing_sessions'
     
@@ -158,7 +158,7 @@ class S3BackupProcessedFileRecord(Base):
         unique=True  # Each processed file can only have one backup record
     )
     
-    # Link to processing session
+    # Link to processing set
     processing_session_id = Column(
         String(50),
         nullable=False
@@ -202,13 +202,13 @@ class S3BackupProcessedFileRecord(Base):
 
 class S3BackupProcessingSessionSummary(Base):
     """
-    Summary statistics for processing session backups.
+    Summary statistics for processing set backups.
     
-    Provides quick overview of backup status for each processing session.
+    Provides quick overview of backup status for each processing set.
     """
     __tablename__ = 's3_backup_processing_session_summary'
     
-    # Primary key is the processing session ID
+    # Primary key is the processing set ID
     processing_session_id = Column(
         String(50),
         primary_key=True

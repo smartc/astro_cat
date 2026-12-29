@@ -7,7 +7,8 @@ import click
 from cli.utils import (
     load_app_config,
     setup_logging,
-    handle_error
+    handle_error,
+    processing_set_option
 )
 from models import DatabaseService, ProcessingSession
 from s3_backup.manager import S3BackupConfig
@@ -19,10 +20,10 @@ def register_commands(cli):
 
     @cli.command('verify')
     @click.argument('target', type=click.Choice(['raw', 'processed']))
-    @click.option('--processing-session', '-s', help='Processing session ID (for processed files)')
-    @click.option('--all', 'verify_all', is_flag=True, help='Verify all files/sessions')
+    @processing_set_option('Processing set ID (for processed files)')
+    @click.option('--all', 'verify_all', is_flag=True, help='Verify all files/sets')
     @click.pass_context
-    def verify(ctx, target, processing_session, verify_all):
+    def verify(ctx, target, processing_set, verify_all):
         """Verify S3 backup integrity by checking file hashes.
 
         TARGET: Type of files to verify (raw, processed)
@@ -32,17 +33,17 @@ def register_commands(cli):
             Compares file sizes and checksums.
 
         PROCESSED FILES:
-            Verifies processing session file backups in S3.
-            Checks all files in session against S3 records.
+            Verifies processing set file backups in S3.
+            Checks all files in the set against S3 records.
 
         Examples:
             # Verify all raw files
             python -m main verify raw --all
 
-            # Verify specific processing session
-            python -m main verify processed --processing-session 20250115_ABC123
+            # Verify specific processing set
+            python -m main verify processed --processing-set 20250115_ABC123
 
-            # Verify all processing sessions
+            # Verify all processing sets
             python -m main verify processed --all
         """
         config_path = ctx.obj['config_path']
@@ -52,7 +53,7 @@ def register_commands(cli):
             if target == 'raw':
                 _verify_raw_files(verify_all, verbose)
             elif target == 'processed':
-                _verify_processed_files(config_path, processing_session, verify_all, verbose)
+                _verify_processed_files(config_path, processing_set, verify_all, verbose)
 
         except Exception as e:
             handle_error(e, verbose)
@@ -82,14 +83,14 @@ def _verify_processed_files(config_path, session_id, verify_all, verbose):
 
     Args:
         config_path: Configuration file path
-        session_id: Specific processing session ID
+        session_id: Specific processing set ID
         verify_all: Verify all sessions
         verbose: Verbose output flag
     """
     if not session_id and not verify_all:
-        click.echo("Error: Specify --processing-session or --all")
+        click.echo("Error: Specify --processing-set or --all")
         click.echo("\nExamples:")
-        click.echo("  python -m main verify processed --processing-session 20250115_ABC123")
+        click.echo("  python -m main verify processed --processing-set 20250115_ABC123")
         click.echo("  python -m main verify processed --all")
         sys.exit(1)
 
@@ -110,9 +111,9 @@ def _verify_processed_files(config_path, session_id, verify_all, verbose):
         if session_id:
             _verify_single_session(backup_manager, db_service, session_id, verbose)
         else:
-            click.echo("Verify all sessions not yet implemented.")
-            click.echo("Verify individual sessions:")
-            click.echo("  python -m main verify processed --processing-session <ID>")
+            click.echo("Verifying all sets is not yet implemented.")
+            click.echo("Verify one set:")
+            click.echo("  python -m main verify processed --processing-set <ID>")
 
     except Exception as e:
         click.echo(f"Error: {e}")
@@ -123,7 +124,7 @@ def _verify_processed_files(config_path, session_id, verify_all, verbose):
 
 
 def _verify_single_session(backup_manager, db_service, session_id, verbose):
-    """Verify a single processing session backup.
+    """Verify a single processing set backup.
 
     Args:
         backup_manager: Backup manager instance
@@ -138,12 +139,12 @@ def _verify_single_session(backup_manager, db_service, session_id, verbose):
     ).first()
 
     if not ps:
-        click.echo(f"✗ Processing session '{session_id}' not found")
+        click.echo(f"✗ Processing set '{session_id}' not found")
         db_session.close()
         sys.exit(1)
 
     click.echo(f"Verifying: {ps.name}")
-    click.echo(f"Session ID: {session_id}")
+    click.echo(f"Set ID: {session_id}")
     click.echo()
 
     db_session.close()

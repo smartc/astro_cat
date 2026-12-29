@@ -6,16 +6,18 @@ import json
 import logging
 import re
 from collections import Counter, defaultdict
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
-from sqlalchemy import distinct, func, or_
+from sqlalchemy import case, distinct, func, or_
 from sqlalchemy.orm import Session
 
 from models import FitsFile, ProcessingSession, ProcessingSessionFile
+from sky_solver import solutions
 from thumbnails import best_light, chosen_final, make_thumbnail
 from web.dependencies import get_db_session
 
@@ -25,6 +27,9 @@ router = APIRouter(prefix="/api")
 
 # Names capture programs give to test shots
 NOT_TARGETS = ('Snapshot', 'Adhoc Flat')
+
+# Lights that no processing set uses are called new data for this long
+NEW_DATA_DAYS = 30
 
 CATALOG_NAME = re.compile(r'^(M|NGC|IC|C|B)(\d)')
 
@@ -45,8 +50,19 @@ def light_frames():
     )
 
 
+def is_used(db: Session):
+    """1 for files that are in a processing set, otherwise 0."""
+    return case((FitsFile.id.in_(db.query(ProcessingSessionFile.fits_file_id)), 1), else_=0)
+
+
+def is_new_data(night: Optional[str], used_lights: int) -> bool:
+    """Whether a target's lights from one imaging session are recent and not used at all."""
+    since = (date.today() - timedelta(days=NEW_DATA_DAYS)).isoformat()
+    return not used_lights and str(night or '')[:10] >= since
+
+
 def processing_sessions_by_target(db: Session, targets) -> Dict[str, List[ProcessingSession]]:
-    """Processing sessions of each target, newest first.
+    """Processing sets of each target, newest first.
 
     Sessions without files, such as adopted ones, are matched by their objects
     or else by the first word of their name.
@@ -82,18 +98,20 @@ def get_targets(db: Session = Depends(get_db_session)):
     """Every imaged target with its position, hours and sessions, latest first."""
     rows = db.query(
         FitsFile.object, FitsFile.filter, FitsFile.obs_date, FitsFile.imaging_session_id,
-        FitsFile.exposure, FitsFile.ra, FitsFile.dec,
+        FitsFile.exposure, FitsFile.ra, FitsFile.dec, is_used(db).label('used'),
     ).filter(*light_frames()).all()
 
     found = {}
     for row in rows:
         t = found.setdefault(row.object, {
-            'filters': Counter(), 'nights': set(), 'sessions': set(), 'ras': [], 'decs': [],
+            'filters': Counter(), 'nights': set(), 'sessions': {}, 'ras': [], 'decs': [], 'used': 0,
         })
         t['filters'][row.filter or 'No filter'] += row.exposure or 0
         if row.obs_date:
             t['nights'].add(str(row.obs_date)[:10])
-        t['sessions'].add(row.imaging_session_id)
+        t['used'] += (row.exposure or 0) * row.used
+        night, used = t['sessions'].get(row.imaging_session_id, ('', 0))
+        t['sessions'][row.imaging_session_id] = (max(night, str(row.obs_date or '')), used + row.used)
         try:
             ra, dec = float(row.ra), float(row.dec)
         except (TypeError, ValueError):
@@ -113,11 +131,13 @@ def get_targets(db: Session = Depends(get_db_session)):
             'ra': ra,
             'dec': dec,
             'hours': round(sum(t['filters'].values()) / 3600, 1),
+            'used_hours': round(t['used'] / 3600, 1),
             'nights': len(t['nights']),
             'first': min(t['nights'], default=None),
             'last': max(t['nights'], default=None),
             'filters': [{'name': f, 'hours': round(s / 3600, 1)} for f, s in t['filters'].most_common()],
             'imaging_sessions': len(t['sessions']),
+            'new_sessions': sum(is_new_data(*s) for s in t['sessions'].values()),
             'processing_sessions': [{'id': ps.id, 'name': ps.name, 'status': ps.status} for ps in sessions],
             'state': 'done' if done else 'processing' if sessions else 'new',
         })
@@ -177,13 +197,24 @@ def _main_target(db: Session, *conditions) -> Optional[str]:
     return row[0] if row else None
 
 
+def solved_lights(db: Session, processing_session_id: str):
+    """[(lights, solution, frame)] for the targets and nights in a processing set, most lights first."""
+    counts = {(s, t): n for s, t, n in db.query(
+        FitsFile.imaging_session_id, FitsFile.object, func.count(FitsFile.id),
+    ).filter(*light_frames(), _in_processing_session(processing_session_id)).group_by(
+        FitsFile.imaging_session_id, FitsFile.object)}
+    found = solutions(db, [*light_frames(), FitsFile.imaging_session_id.in_({s for s, _ in counts})])
+    return sorted(((counts[key], row, frame) for key, (row, frame) in found.items() if key in counts),
+                  key=lambda f: (-f[0], str(f[2].obs_date)))
+
+
 def _in_processing_session(session_id: str):
     return FitsFile.id.in_(
         ProcessingSessionFile.__table__.select().with_only_columns(ProcessingSessionFile.fits_file_id).where(
             ProcessingSessionFile.processing_session_id == session_id))
 
 
-def _serve(request: Request, db: Session, *sources) -> Response:
+def _serve(request: Request, db: Session, *sources, large: bool = False) -> Response:
     """The first source that can be turned into a picture."""
     # Making one can take a while, and others need the connection
     db.close()
@@ -191,7 +222,7 @@ def _serve(request: Request, db: Session, *sources) -> Response:
         if source is None:
             continue
         try:
-            path = make_thumbnail(source)
+            path = make_thumbnail(source, large)
         except Exception as e:
             logger.warning(f"Could not make a thumbnail of {source}: {e}")
             continue
@@ -204,16 +235,20 @@ def _serve(request: Request, db: Session, *sources) -> Response:
 
 
 @router.get("/thumbnails/imaging-session/{session_id}")
-def imaging_session_thumbnail(request: Request, session_id: str, target: Optional[str] = None,
+def imaging_session_thumbnail(request: Request, session_id: str, target: Optional[str] = None, large: bool = False,
                               db: Session = Depends(get_db_session)):
-    """A light frame from that night."""
+    """A light frame from that night. A large one is the solved frame, so the labels fit it."""
     in_session = FitsFile.imaging_session_id == session_id
     target = target or _main_target(db, in_session)
-    return _serve(request, db, _raw_picture(db, in_session, FitsFile.object == target))
+    solved = None
+    if large:
+        found = solutions(db, [*light_frames(), in_session, FitsFile.object == target]).get((session_id, target))
+        solved = found and Path(found[1].folder or '', found[1].file)
+    return _serve(request, db, solved, _raw_picture(db, in_session, FitsFile.object == target), large=large)
 
 
 @router.get("/thumbnails/processing-session/{session_id}")
-def processing_session_thumbnail(request: Request, session_id: str, file: Optional[str] = None,
+def processing_session_thumbnail(request: Request, session_id: str, file: Optional[str] = None, large: bool = False,
                                  db: Session = Depends(get_db_session)):
     """The session's chosen or newest final image, or else one of its light frames.
 
@@ -221,15 +256,18 @@ def processing_session_thumbnail(request: Request, session_id: str, file: Option
     """
     ps = db.get(ProcessingSession, session_id)
     if not ps:
-        raise HTTPException(status_code=404, detail="Processing session not found")
+        raise HTTPException(status_code=404, detail="Processing set not found")
     final = chosen_final(ps.folder_path, file or ps.thumbnail_file)
     if file and (not final or final['file'] != file):
         raise HTTPException(status_code=404, detail="No such final image")
     if file:
-        return _serve(request, db, final['path'])
+        return _serve(request, db, final['path'], large=large)
     in_session = _in_processing_session(session_id)
+    # A large light frame is a solved one, so the labels fit it
+    solved = solved_lights(db, session_id) if large and not final else None
+    solved = solved and Path(solved[0][2].folder or '', solved[0][2].file)
     raw = _raw_picture(db, in_session, FitsFile.object == _main_target(db, in_session))
-    return _serve(request, db, final and final['path'], raw)
+    return _serve(request, db, final and final['path'], solved, raw, large=large)
 
 
 @router.get("/thumbnails/target")

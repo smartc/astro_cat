@@ -29,7 +29,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Scan all processing sessions
+  # Scan all processing sets
   python -m processed_catalog.cli --processing-dir /path/to/astro/Processing
   
   # Scan specific session

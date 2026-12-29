@@ -4,6 +4,8 @@
  */
 
 const ConfigurationTab = {
+    components: { 'solving-settings': SolvingSettings, 'quality-settings': QualitySettings },
+
     data() {
         return {
             config: {
@@ -25,6 +27,8 @@ const ConfigurationTab = {
     
     template: `
         <div class="space-y-6">
+            <solving-settings></solving-settings>
+            <quality-settings></quality-settings>
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="flex justify-between items-center mb-6">
                     <h2 class="text-2xl font-bold">System Configuration</h2>
@@ -91,7 +95,7 @@ const ConfigurationTab = {
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">
                                 Processing Directory
-                                <span class="text-gray-500 text-xs">(active processing sessions)</span>
+                                <span class="text-gray-500 text-xs">(active processing sets)</span>
                             </label>
                             <input 
                                 v-model="config.paths.processing_dir" 

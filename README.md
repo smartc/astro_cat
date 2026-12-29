@@ -1,6 +1,6 @@
 # astro_cat
 
-astro_cat manages astrophotography FITS files. It takes new files from an incoming folder, reads their headers, checks them, and files them into an organized library with a searchable SQLite catalog. From there you can group files into processing sessions with matching calibration frames, track the results, and back everything up to AWS S3.
+astro_cat manages astrophotography FITS files. It takes new files from an incoming folder, reads their headers, checks them, and files them into an organized library with a searchable SQLite catalog. From there you can group files into processing sets with matching calibration frames, track the results, and back everything up to AWS S3.
 
 You can work from the web interface or the command line.
 
@@ -12,7 +12,7 @@ You can work from the web interface or the command line.
 - [Configuration](#configuration)
 - [Importing files](#importing-files)
 - [Web interface](#web-interface)
-- [Processing sessions](#processing-sessions)
+- [Processing sets](#processing-sets)
 - [Command line](#command-line)
 - [S3 backup](#s3-backup)
 - [File layout](#file-layout)
@@ -48,20 +48,21 @@ Set these in the `paths` section of `config.json`. `~` and environment variables
 |---------|---------|
 | `quarantine_dir` | Incoming folder for new FITS files |
 | `image_dir` | The organized library |
-| `processing_dir` | Processing sessions |
+| `processing_dir` | Processing sets |
 | `notes_dir` | Markdown session notes (can sit inside an Obsidian vault) |
 | `database_path` | The SQLite catalog |
 | `restore_folder` | Where files restored from S3 are downloaded to; must be set |
 
 ### Equipment
 
-Files are matched to your gear using three JSON files. Edit them directly or use the **Equipment** page.
+Cameras and telescopes are matched using two JSON files. Edit them directly or use the **Equipment** page.
 
 | File | Main fields |
 |------|-------------|
 | `cameras.json` | `camera` (name), `x` and `y` (pixels), `bin`, `pixel` (µm), `rgb`, `instrument_match` (text to look for in the `INSTRUME` header) |
 | `telescopes.json` | `scope` (name), `focal` and `aperture` (mm) |
-| `filters.json` | `raw_name` (as written in the header), `proper_name` (as stored in the catalog) |
+
+Filters are kept in the catalog, on the **Filters** page under Equipment. AstroCat knows a filter by the name your capture program writes in the header, so give each filter a name of its own there, such as `L_touptek` and `L_antlia`. Both can be shown as `L`. A new catalog starts with the names in `filters.json`. Files with an unknown name wait in the review queue until you choose the filter.
 
 `profiles/` describes how each capture program writes its headers. N.I.N.A., SGPro, APT, BackyardEOS, MaxIm DL, TheSkyX and Voyager are included.
 
@@ -73,7 +74,7 @@ Files are matched to your gear using three JSON files. Edit them directly or use
 | `ASTROCAT_PORT` | `8000` | Web interface port |
 | `ASTROCAT_BIND_HOST` | `127.0.0.1` | Address the three services below listen on |
 | `ASTROCAT_DB_BROWSER_PORT` | `8081` | Database browser |
-| `ASTROCAT_WEBDAV_PORT` | `8082` | WebDAV access to processing sessions, and to restored files under `/restored` |
+| `ASTROCAT_WEBDAV_PORT` | `8082` | WebDAV access to processing sets, and to restored files under `/restored` |
 | `ASTROCAT_S3_BACKUP_PORT` | `8083` | S3 backup interface |
 
 ### Login
@@ -135,29 +136,58 @@ ssh user@server "rm -f /path/to/quarantine/.upload_token.$(hostname)"
 |------|--------------|
 | Overview | Sky map, imaging hours and nights by year, new sessions, backup health, collection totals and storage use |
 | Sky Map | Every target you have imaged on a star chart. Click one for its hours, dates and sessions |
-| Targets | Every target with a picture. Search, sort, or show only the finished ones |
-| Files | Search and filter every cataloged file; add files to processing sessions |
+| Targets | Every target with a picture. Search, sort, or show only some of them, such as **Unused** or **New data** (sessions from the last 30 days that you haven't used yet). A bar shows how many of the hours are used in processing |
+| Files | Search and filter every cataloged file; add files to processing sets |
 | Imaging Sessions | Browse capture sessions, edit their notes, and search by target, camera, telescope, filter, frame type and date. **Used in processing** finds the ones you haven't processed yet |
-| Processing Sessions | Create and manage processing sessions |
+| Processing Sets | Create and manage processing sets |
 | Operations | Import, review queue and cleanup |
-| Equipment | Cameras, telescopes, filters and AstroBin filter IDs |
+| Equipment | Cameras, telescopes and filters, with links to their AstroBin pages. Filters also have their header names |
 | Configuration | Edit settings and control automatic import |
 
 The menu also opens the database browser.
 
-A processing session shows its newest final image. To pick another, open the session and choose **Change image**. Sessions without a final image show one of their light frames. The pictures are made when first needed and kept in `thumbnail_cache`, which you can delete at any time.
+A processing set shows its newest final image. To pick another, open the set and choose **Change** under the small picture in its summary. Sets without a final image show one of their light frames. The pictures are made when first needed and kept in `thumbnail_cache`, which you can delete at any time.
 
-## Processing sessions
+### Plate solving
 
-A processing session collects the files for one project in its own folder. Files are linked, not copied, so they take almost no extra space.
+This is optional. With an astrometry server, AstroCat finds out exactly where your frames point, and labels the objects in them. Without one, everything else works the same.
 
-1. **Choose lights** from Files or Imaging Sessions, and add them to a new or existing session.
-2. **Find Calibration** suggests matching darks, flats and bias. Flats come from the same night when available, otherwise the closest night within 90 days with the same camera, telescope and filter.
-3. **Process** the files in PixInsight or another program. The session folder is available on disk or over WebDAV.
-4. **Save results** in the session's `intermediate` or `final` folder. They are picked up the next time you back up processed files, or run `python main.py scan processed --all-sessions`.
-5. **Track progress** with the session's status and Markdown notes.
+On the Configuration page, enter the server's address and turn on **Solve new imaging sessions**. It can be [nova.astrometry.net](https://nova.astrometry.net), which needs an API key from your account there, or a server of your own that works the same way.
 
-**Calibration Scoring** rates how well the available calibration frames suit the session's lights.
+- One frame of each target in each imaging session is solved, one at a time in the background. Importing never waits for it.
+- The server gets a small copy of the frame, with its approximate position and scale but none of the rest of its header.
+- If the server can't be reached, AstroCat tries again every 10 minutes. If a frame can't be solved, it tries up to two others.
+- The address and key are kept in `solver.json`, which only your user can read.
+
+To frame a target the same way again, open the imaging session and click the coordinates or the rotation under the picture to copy them. In N.I.N.A. 3, paste the coordinates into the RA or Dec field of the Framing tab. Load the image there, and then paste the angle into the rotation field. Processing sets have the same for their final images. If a final image was solved in PixInsight and saved as XISF, or as a JPG with the same name beside it, that solution is used. Otherwise a small copy is sent to the astrometry server, if solving is turned on. The window also shows how the light frames were framed, with a map if there is more than one framing.
+
+AstroCat keeps the positions in its database and doesn't change your files. To have a final image's position in the XISF file as well, press **Save position in the XISF file** under the picture. The header is changed in a copy, which replaces the file after it was checked. The image data stays the same, but the next S3 backup uploads the file again.
+
+The labels come from the Messier, NGC, IC, Sharpless, Barnard and LDN catalogs and the IAU star names. [catalogs/README.md](catalogs/README.md) has the sources and their terms.
+
+### Star measurements
+
+After an import, AstroCat measures the stars in each new light frame in the background, newest first: how large and how round they are, the signal of stars compared with the noise, and the brightness of the sky. The footer shows how far it is. It waits while files are uploaded, imported or moved, and only reads your files. The figures are kept in the catalog.
+
+**Final Images** in the processing set window lists each image in the set's `final` folder. It shows the steps from the PixInsight project, which it looks for in the `intermediate` folder, or from the XISF file. **Copy AstroBin description** has them as a short text, and the set's notes get them as a list. **Copy acquisition CSV** copies the details for AstroBin: on the image's page there, choose Edit, Acquisition, Import, and paste them. Check what it includes first, because not every image says which frames it was made from. Filters need their AstroBin ID on the Filters page. `python processing_history.py <image.xisf or project.pxiproject>` shows the steps on the command line.
+
+Open **Quality** under a target in the imaging session or processing set window to see them by filter, in a graph of every frame, and in a list of flagged frames. A frame is flagged when its stars are much larger than in the best quarter of your frames of the same target, equipment, filter and exposure, when they are stretched, or when their signal is weak. Flags only point out frames to look at. You can change the limits under **Frame Quality** on the Configuration page.
+
+## Processing sets
+
+A processing set collects the files for one project in its own folder. Files are linked, not copied, so they take almost no extra space.
+
+1. **Choose lights** from Files or Imaging Sessions, and add them to a new or existing set. On the Imaging Sessions page, use **Add to set** on a card, or tick several cards and choose **Add to processing set**. You then choose which targets of each session to add.
+2. **Find Calibration** suggests matching darks, flats and bias. The best sets are ticked, and you can choose others. Flats are matched to each imaging session: its own when it has them, otherwise the closest within 90 days with the same camera, telescope and filter. If those were taken at a different camera angle, a set at the same angle is used instead when there is one within 30 days, with the same gain and binning. **Change** lets you pick others, and WBPP folders follow your choice. Darks and bias are the closest with the same gain as the lights, and can be any age.
+3. **Process** the files in PixInsight or another program. The set's folder is available on disk or over WebDAV.
+4. **Save results** in the set's `intermediate` or `final` folder. They are picked up the next time you back up processed files, or run `python main.py scan processed --all-sets`.
+5. **Track progress** with the set's status and Markdown notes.
+
+**Calibration Scoring** rates how well the calibration frames in the set suit its lights.
+
+To take light frames out of a set, tick them under **Framing of the light frames** in its window, by imaging session and target. Calibration that nothing else in the set needs goes with them. Only the links are removed, never your original files.
+
+To delete a set, use **Delete Set** at the bottom of its window. Its files and notes are kept unless you tick them.
 
 ### Matching flats in PixInsight WBPP
 
@@ -173,12 +203,12 @@ raw/
     └── bias/
 ```
 
-In WBPP, add the session's `raw` folder, then add `FLATSET` as a grouping keyword with **Pre** ticked and **Post** unticked. WBPP reads the value from the folder name, so no headers need to change.
+In WBPP, add the set's `raw` folder, then add `FLATSET` as a grouping keyword with **Pre** ticked and **Post** unticked. WBPP reads the value from the folder name, so no headers need to change.
 
 - Files are re-sorted when you add files or remove an object.
 - Lights with no matching flats go in `FLATSET_none`.
-- Sessions created before this feature keep their old folders. To convert one, open it and click **Group by Flats**, which shows a preview first. PixInsight projects that point to the old folders will need their paths updated.
-- To copy a session to another machine, use `rsync -L` so the real files are copied instead of the links.
+- Sets created before this feature keep their old folders. To convert one, open it and click **Group by Flats**, which shows a preview first. PixInsight projects that point to the old folders will need their paths updated.
+- To copy a set to another machine, use `rsync -L` so the real files are copied instead of the links.
 
 ## Command line
 
@@ -190,11 +220,11 @@ Add `--help` to any command for its full options.
 | `catalog raw\|processed` | Add files to the catalog |
 | `validate raw\|database` | Score files, or show a summary of scores |
 | `migrate raw` | Move files into the library |
-| `list raw\|processed\|imaging-sessions\|processing-sessions` | List files and sessions |
+| `list raw\|processed\|imaging-sessions\|processing-sets` | List files, sessions and processing sets |
 | `list cameras\|telescopes\|filters` | List equipment |
 | `stats raw\|processed\|storage\|backups` | Show statistics |
 | `imaging-session info\|notes` | View a session or edit its notes |
-| `processing-session create\|add-files\|info\|update-status\|notes\|open\|archive\|delete` | Manage processing sessions |
+| `processing-set create\|add-files\|info\|update-status\|notes\|open\|archive\|delete` | Manage processing sets |
 | `backup processed` | Upload processed files to S3 |
 | `verify processed` | Check processed-file backups |
 | `config init\|show\|test-db` | Create, view or test the configuration |
@@ -204,11 +234,11 @@ Examples:
 ```bash
 python main.py list raw --object M31 --filter Ha --frame-type Light
 python main.py list imaging-sessions --recent 10
-python main.py processing-session create "M31 LRGB" --file-ids "123,124,125"
+python main.py processing-set create "M31 LRGB" --file-ids "123,124,125"
 python main.py validate raw --check-files --remove-missing --dry-run
 ```
 
-`processing-session delete` removes the session's whole folder, including your outputs, unless you add `--keep-files`.
+`processing-set delete` removes the set's whole folder, including your outputs, and its notes, unless you add `--keep-files`.
 
 ## S3 backup
 
@@ -227,7 +257,7 @@ python -m s3_backup.cli backup-database
 
 The web version runs on port 8083 alongside the main interface.
 
-Processed files are uploaded with `python main.py backup processed --all-sessions`.
+Processed files are uploaded with `python main.py backup processed --all-sets`.
 
 More detail: [Quick start](s3_backup/QUICK_START.md) · [Full guide](s3_backup/README.md) · [Lifecycle rules](s3_backup/LIFECYCLE_POLICY.md)
 
@@ -245,7 +275,7 @@ More detail: [Quick start](s3_backup/QUICK_START.md) · [Full guide](s3_backup/R
     └── BIAS/<date>/
 ```
 
-**Processing session**
+**Processing set**
 
 ```
 <processing_dir>/<session_id>/

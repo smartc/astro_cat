@@ -126,19 +126,19 @@ const ReviewQueuePanel = {
 
                                         <!-- add_filter_to_list form -->
                                         <template v-if="fix.fix_id === 'add_filter_to_list'">
-                                            <div class="text-sm font-semibold text-blue-800">Add filter to list</div>
-                                            <div class="grid grid-cols-2 gap-3">
-                                                <div>
-                                                    <label class="block text-xs text-gray-600 mb-1">Raw name (from FITS header)</label>
-                                                    <input type="text" :value="activeForm[group.group_id].formData.raw_name"
-                                                           readonly
-                                                           class="w-full px-2 py-1 text-sm border border-gray-300 rounded bg-gray-100 text-gray-500"/>
-                                                </div>
-                                                <div>
-                                                    <label class="block text-xs text-gray-600 mb-1">Display name</label>
-                                                    <input type="text" v-model="activeForm[group.group_id].formData.proper_name"
-                                                           class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-blue-400"/>
-                                                </div>
+                                            <label class="block text-xs text-gray-600">Which filter is '{{ fix.params.raw_name }}'?
+                                                <select v-model="activeForm[group.group_id].formData.filter_id" class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-blue-400">
+                                                    <option value="">A new filter</option>
+                                                    <option v-for="f in knownFilters" :key="f.id" :value="f.id">{{ f.label }}</option>
+                                                </select>
+                                            </label>
+                                            <div v-if="!activeForm[group.group_id].formData.filter_id" class="grid grid-cols-2 gap-3">
+                                                <label class="block text-xs text-gray-600">Name to show, such as L
+                                                    <input type="text" maxlength="50" v-model="activeForm[group.group_id].formData.proper_name" class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-blue-400"/>
+                                                </label>
+                                                <label class="block text-xs text-gray-600">Brand, model and size
+                                                    <input type="text" maxlength="120" v-model="activeForm[group.group_id].formData.product" class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-blue-400"/>
+                                                </label>
                                             </div>
                                         </template>
 
@@ -272,7 +272,7 @@ const ReviewQueuePanel = {
                                                         class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-blue-400">
                                                     <option value="">— select —</option>
                                                     <option v-for="opt in renameOptions(fix.params.field)"
-                                                            :key="opt" :value="opt">{{ opt }}</option>
+                                                            :key="opt.id" :value="opt.id">{{ opt.label }}</option>
                                                 </select>
                                             </div>
                                         </template>
@@ -475,8 +475,9 @@ const ReviewQueuePanel = {
 
         renameOptions(field) {
             if (field === 'filter') return this.knownFilters;
-            if (field === 'camera') return this.knownCameras;
-            if (field === 'telescope') return this.knownTelescopes;
+            const same = (name) => ({ id: name, label: name });
+            if (field === 'camera') return this.knownCameras.map(same);
+            if (field === 'telescope') return this.knownTelescopes.map(same);
             return [];
         },
 
@@ -492,7 +493,7 @@ const ReviewQueuePanel = {
         applyLabel(fixId, group) {
             const count = group.file_count;
             const n = `${count} ${count === 1 ? 'file' : 'files'}`;
-            if (fixId === 'add_filter_to_list') return 'Add to Filter List';
+            if (fixId === 'add_filter_to_list') return 'Save';
             if (fixId === 'add_camera_to_list') return 'Add Camera';
             if (fixId === 'add_telescope_to_list') return 'Add Telescope';
             if (fixId === 'rename_value_in_db') return `Rename in ${n}`;

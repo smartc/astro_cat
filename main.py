@@ -18,9 +18,9 @@ Examples:
     python -m main migrate raw --dry-run # Preview migration
     python -m main migrate raw           # Move to library
 
-    # Processing sessions
-    python -m main processing-session create "M31 LRGB" --file-ids "1,2,3"
-    python -m main list processing-sessions
+    # Processing sets
+    python -m main processing-set create "M31 LRGB" --file-ids "1,2,3"
+    python -m main list processing-sets
 
     # Statistics and queries
     python -m main stats raw

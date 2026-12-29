@@ -319,7 +319,7 @@ class S3BackupConfig:
     
     # NEW: Get processing notes path
     def get_processing_note_path(self) -> str:
-        """Get S3 path for processing session notes."""
+        """Get S3 path for processing set notes."""
         return self.config['s3_paths']['processing_notes']
 
 
@@ -476,7 +476,7 @@ class S3BackupManager:
         return f"{path}/{session_id}.md"
     
     def _get_processing_note_key(self, session_id: str) -> str:
-        """Generate S3 key for processing session notes - updated for new structure."""
+        """Generate S3 key for processing set notes - updated for new structure."""
         path = self.s3_config.get_processing_note_path()
         return f"{path}/{session_id}.md"
 

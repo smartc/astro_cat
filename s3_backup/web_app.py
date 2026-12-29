@@ -267,7 +267,7 @@ async def _get_storage_categories_internal(session_db):
             "annual_cost": annual_cost
         })
         
-        # Category 3: Processing Session Notes
+        # Category 3: Processing Set Notes
         proc_notes_dir = Path(main_config.paths.notes_dir) / "Processing_Sessions"
         local_proc_files = {}
         if proc_notes_dir.exists():
@@ -286,7 +286,7 @@ async def _get_storage_categories_internal(session_db):
         annual_cost = yearly_cost(s3_proc_sizes, rates, "STANDARD")
         
         categories.append({
-            "name": "Processing Session Notes",
+            "name": "Processing Set Notes",
             "local_files": len(local_proc_files),
             "s3_files": s3_proc_count,
             "local_not_in_s3": proc_not_in_s3,
@@ -313,7 +313,7 @@ async def _get_storage_categories_internal(session_db):
         paginator = backup_manager.s3_client.get_paginator('list_objects_v2')
 
 
-        # Category 4: Processing Sessions (Intermediates)
+        # Category 4: Processing Sets (Intermediates)
         intermediate_file_count = session_db.query(ProcessedFile).filter(
             ProcessedFile.subfolder == 'intermediate',
             ProcessedFile.file_type.in_(['jpg', 'jpeg', 'xisf', 'xosm', 'pxiproject'])
@@ -354,7 +354,7 @@ async def _get_storage_categories_internal(session_db):
         annual_cost_intermediate = yearly_cost(s3_intermediate_sizes, rates, "GLACIER")
 
         categories.append({
-            "name": "Processing Sessions - Intermediate",
+            "name": "Processing Sets - Intermediate",
             "local_files": intermediate_file_count,
             "s3_files": s3_intermediate_file_count,
             "local_not_in_s3": intermediate_not_backed_up,
@@ -367,7 +367,7 @@ async def _get_storage_categories_internal(session_db):
         })
 
 
-        # Category 5: Processing Sessions (Finals)
+        # Category 5: Processing Sets (Finals)
         local_file_count = session_db.query(ProcessedFile).filter(
             ProcessedFile.subfolder == 'final',
             ProcessedFile.file_type.in_(['jpg', 'jpeg', 'xisf', 'xosm', 'pxiproject'])
@@ -408,7 +408,7 @@ async def _get_storage_categories_internal(session_db):
         annual_cost_final = yearly_cost(s3_final_sizes, rates, "GLACIER")
 
         categories.append({
-            "name": "Processing Sessions - Final",
+            "name": "Processing Sets - Final",
             "local_files": local_file_count,
             "s3_files": s3_final_file_count,
             "local_not_in_s3": not_backed_up_count,
@@ -887,7 +887,7 @@ async def get_status():
         processed_files = len(processed_backups)  # Count individual file records
         processed_size = sum(p.file_size or 0 for p in processed_backups)        
         
-        # Count total processing sessions with final files
+        # Count total processing sets with final files
         total_with_finals = session_db.query(ProcessedFile.processing_session_id).filter(
             ProcessedFile.subfolder == 'final',
             ProcessedFile.file_type.in_(['jpg', 'jpeg', 'xisf'])
@@ -1482,7 +1482,7 @@ async def backup_session_notes(request: BackupRequest):
 
 @app.post("/api/backup/processing-notes", response_model=BackupResponse)
 async def backup_processing_notes(request: BackupRequest):
-    """Backup processing session markdown notes."""
+    """Backup processing set markdown notes."""
     if not backup_manager:
         raise HTTPException(status_code=503, detail="Backup manager not initialized")
     
@@ -1579,7 +1579,7 @@ async def backup_processing_notes(request: BackupRequest):
                 session_db.close()
 
         task_id = f"proc_notes_backup_{asyncio.current_task().get_name()}"
-        asyncio.create_task(run_backup_task(task_id, task_id, do_backup, category="Processing Session Notes", progress=progress))
+        asyncio.create_task(run_backup_task(task_id, task_id, do_backup, category="Processing Set Notes", progress=progress))
 
         return BackupResponse(
             success=True,
@@ -1614,13 +1614,13 @@ async def backup_processed_intermediate(request: BackupRequest):
         if not sessions:
             return BackupResponse(
                 success=True,
-                message="No processing sessions found",
+                message="No processing sets found",
                 stats={"uploaded": 0, "skipped": 0, "failed": 0}
             )
         
         # Plain IDs, because the database session is already closed
         session_ids = [ps.id for ps in (sessions[:request.limit] if request.limit else sessions)]
-        progress = BackupProgress("processing sessions")
+        progress = BackupProgress("processing sets")
 
         def do_backup():
             stats = {"uploaded": 0, "skipped": 0, "failed": 0}
@@ -1655,7 +1655,7 @@ async def backup_processed_intermediate(request: BackupRequest):
             return stats
 
         task_id = f"intermediate_backup_{asyncio.current_task().get_name()}"
-        asyncio.create_task(run_backup_task(task_id, task_id, do_backup, category="Processing Sessions - Intermediate", progress=progress))
+        asyncio.create_task(run_backup_task(task_id, task_id, do_backup, category="Processing Sets - Intermediate", progress=progress))
 
         return BackupResponse(
             success=True,
@@ -1687,13 +1687,13 @@ async def backup_processed_final(request: BackupRequest):
         if not sessions:
             return BackupResponse(
                 success=True,
-                message="No processing sessions found",
+                message="No processing sets found",
                 stats={"uploaded": 0, "skipped": 0, "failed": 0}
             )
         
         # Plain IDs, because the database session is already closed
         session_ids = [ps.id for ps in (sessions[:request.limit] if request.limit else sessions)]
-        progress = BackupProgress("processing sessions")
+        progress = BackupProgress("processing sets")
 
         def do_backup():
             stats = {"uploaded": 0, "skipped": 0, "failed": 0}
@@ -1728,7 +1728,7 @@ async def backup_processed_final(request: BackupRequest):
             return stats
 
         task_id = f"final_backup_{asyncio.current_task().get_name()}"
-        asyncio.create_task(run_backup_task(task_id, task_id, do_backup, category="Processing Sessions - Final", progress=progress))
+        asyncio.create_task(run_backup_task(task_id, task_id, do_backup, category="Processing Sets - Final", progress=progress))
 
         return BackupResponse(
             success=True,
@@ -2190,7 +2190,7 @@ async def get_active_backup_tasks():
 
 @app.get("/api/processing-session/{session_id}/backup-status")
 async def get_processing_session_backup_status(session_id: str):
-    """Get backup status for a processing session (both intermediate and final files)."""
+    """Get backup status for a processing set (both intermediate and final files)."""
     if not backup_manager:
         raise HTTPException(status_code=503, detail="Backup manager not initialized")
     
@@ -2284,13 +2284,13 @@ async def get_processing_session_backup_status(session_id: str):
             session_db.close()
             
     except Exception as e:
-        logger.error(f"Error getting backup status for processing session {session_id}: {e}")
+        logger.error(f"Error getting backup status for processing set {session_id}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/api/processing-session/{session_id}/backup-intermediate")
 async def backup_processing_intermediate_single(session_id: str, force: bool = Query(False)):
-    """Backup intermediate files for a single processing session."""
+    """Backup intermediate files for a single processing set."""
     if not processing_file_backup:
         raise HTTPException(status_code=503, detail="Processing file backup manager not initialized")
 
@@ -2322,7 +2322,7 @@ async def backup_processing_intermediate_single(session_id: str, force: bool = Q
 
 @app.post("/api/processing-session/{session_id}/backup-final")
 async def backup_processing_final_single(session_id: str, force: bool = Query(False)):
-    """Backup final files for a single processing session."""
+    """Backup final files for a single processing set."""
     if not processing_file_backup:
         raise HTTPException(status_code=503, detail="Processing file backup manager not initialized")
 

@@ -679,7 +679,7 @@ def _backup_imaging_markdown(backup_manager, config, session_db, dry_run, limit,
 
 
 def _backup_processing_markdown(backup_manager, config, session_db, dry_run, limit, force):
-    """Backup processing session markdown files with database tracking."""
+    """Backup processing set markdown files with database tracking."""
     stats = {'uploaded': 0, 'skipped': 0, 'failed': 0, 'total': 0}
     
     # NEW: Use centralized Session_notes directory
@@ -694,7 +694,7 @@ def _backup_processing_markdown(backup_manager, config, session_db, dry_run, lim
     stats['total'] = len(markdown_files)
     
     if stats['total'] == 0:
-        click.echo("   No processing session notes found")
+        click.echo("   No processing set notes found")
         return stats
     
     for md_file in markdown_files:
@@ -794,7 +794,7 @@ def _backup_processing_markdown(backup_manager, config, session_db, dry_run, lim
 @click.option('--dry-run', is_flag=True, help='Show what would be backed up without uploading')
 @click.option('--limit', type=int, default=None, help='Maximum number of files to upload')
 @click.option('--imaging/--no-imaging', default=True, help='Backup imaging session notes')
-@click.option('--processing/--no-processing', default=True, help='Backup processing session notes')
+@click.option('--processing/--no-processing', default=True, help='Backup processing set notes')
 @click.option('--force', is_flag=True, help='Upload all files regardless of modification time')
 @click.pass_context
 def backup_markdown(ctx, dry_run, limit, imaging, processing, force):
@@ -856,9 +856,9 @@ def backup_markdown(ctx, dry_run, limit, imaging, processing, force):
                     _print_markdown_summary(total_stats, dry_run)
                     return
         
-        # Backup processing sessions (NOW PASSES session_db)
+        # Backup processing sets (NOW PASSES session_db)
         if processing:
-            click.echo("\n🔧 Checking processing session notes...")
+            click.echo("\n🔧 Checking processing set notes...")
             processing_stats = _backup_processing_markdown(
                 backup_manager, main_config, session_db, dry_run, limit, force
             )
@@ -877,7 +877,7 @@ def backup_markdown(ctx, dry_run, limit, imaging, processing, force):
 
 @cli.command('markdown-status')
 @click.option('--imaging/--no-imaging', default=True, help='Show imaging sessions')
-@click.option('--processing/--no-processing', default=True, help='Show processing sessions')
+@click.option('--processing/--no-processing', default=True, help='Show processing sets')
 @click.pass_context
 def markdown_status(ctx, imaging, processing):
     """
@@ -905,7 +905,7 @@ def markdown_status(ctx, imaging, processing):
             _check_imaging_markdown_status(backup_manager, main_config, session_db)
         
         if processing:
-            click.echo("\n🔧 Processing Sessions:")
+            click.echo("\n🔧 Processing Sets:")
             _check_processing_markdown_status(backup_manager, main_config)
         
         click.echo()
@@ -981,7 +981,7 @@ def _check_imaging_markdown_status(backup_manager, config, session_db):
 
 
 def _check_processing_markdown_status(backup_manager, config, session_db):
-    """Check status of processing session backups (checks both S3 and database)."""
+    """Check status of processing set backups (checks both S3 and database)."""
     # NEW: Use centralized Session_notes directory
     notes_dir = Path(config.paths.notes_dir) / "Processing_Sessions"
     
@@ -993,7 +993,7 @@ def _check_processing_markdown_status(backup_manager, config, session_db):
     markdown_files = sorted(notes_dir.rglob("*.md"))
     
     if not markdown_files:
-        click.echo("   No processing session notes found")
+        click.echo("   No processing set notes found")
         return
     
     needs_backup = []
@@ -1322,7 +1322,7 @@ def _sync_markdown_files(backup_manager, session_db, dry_run):
                         'last_modified': obj['LastModified']
                     }
 
-        # Scan processing session notes
+        # Scan processing set notes
         processing_path = backup_manager.s3_config.config['s3_paths']['processing_notes']
         
         for page in paginator.paginate(
@@ -1404,11 +1404,11 @@ def _sync_markdown_files(backup_manager, session_db, dry_run):
                     click.echo(f"         ✗ Error: {e}")
                     session_db.rollback()
         
-        # Find missing processing sessions
+        # Find missing processing sets
         missing_processing = set(s3_processing.keys()) - set(db_processing.keys())
         
         if missing_processing:
-            click.echo(f"\n   ⚠ Found {len(missing_processing)} processing session notes in S3 not tracked:")
+            click.echo(f"\n   ⚠ Found {len(missing_processing)} processing set notes in S3 not tracked:")
             
             for session_name in sorted(missing_processing):
                 s3_info = s3_processing[session_name]

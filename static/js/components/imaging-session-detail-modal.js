@@ -3,7 +3,7 @@
 
 window.ImagingSessionDetailModal = {
     template: `
-        <div v-if="showDetailModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 250;">
+        <div v-if="showDetailModal" data-dialog class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 250;">
             <div class="bg-white rounded-lg w-full max-w-6xl max-h-[90vh] overflow-hidden flex flex-col">
                 <!-- Modal Header with Starfield -->
                 <div class="relative text-white p-4" style="min-height: 100px;">
@@ -11,7 +11,7 @@ window.ImagingSessionDetailModal = {
                     <div class="relative z-10">
                         <div class="flex justify-between items-center">
                             <h2 class="text-xl font-bold">Imaging Session Details</h2>
-                            <button @click="closeSessionDetails" class="text-white hover:text-gray-200">
+                            <button data-dialog-close aria-label="Close" @click="closeSessionDetails" class="text-white hover:text-gray-200">
                                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                                 </svg>
@@ -168,80 +168,76 @@ window.ImagingSessionDetailModal = {
                         <!-- Objects Section -->
                         <div v-for="obj in sessionDetails.summary.objects" :key="obj.name" class="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm">
                             <div class="bg-gradient-to-r from-gray-50 to-gray-100 px-6 py-4 border-b border-gray-200">
-                                <div class="flex justify-between items-center">
-                                    <h4 class="text-lg font-bold text-gray-900">🔭 {{ obj.name }}</h4>
+                                <div class="flex flex-wrap justify-between items-center gap-2">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <h4 class="text-lg font-bold text-gray-900">🔭 {{ obj.display_name }}</h4>
+                                        <span v-if="obj.new_data" class="dash-pill" :style="NEW_DATA.style">New data</span>
+                                        <span v-if="obj.lights" class="dash-pill" :style="lightsUse(obj.lights, obj.used_lights).style">{{ lightsUse(obj.lights, obj.used_lights).label }}</span>
+                                    </div>
                                     <div class="flex space-x-2">
                                         <button @click="addObjectToNewSession(obj)" 
                                                 class="px-3 py-1 bg-green-500 hover:bg-green-600 text-white text-sm rounded transition">
-                                            ➕ New Session
+                                            ➕ New Set
                                         </button>
                                         <button @click="addObjectToExistingSession(obj)" 
                                                 class="px-3 py-1 bg-blue-500 hover:bg-blue-600 text-white text-sm rounded transition">
-                                            📋 Add to Existing
+                                            📋 Add to Existing Set
                                         </button>
                                     </div>
                                 </div>
                             </div>
 
                             <div class="p-6">
-                                <!-- Filters Breakdown -->
-                                <div class="font-mono text-sm space-y-3">
-                                    <div v-for="filter in obj.filters" :key="filter.filter">
-                                        <!-- First exposure on same line as filter name -->
-                                        <div v-if="filter.exposure_breakdown.length > 0" class="flex justify-between">
-                                            <span class="font-bold text-blue-800 w-32 flex-shrink-0 text-base">{{ filter.filter }}</span>
-                                            <span class="flex-1 text-gray-700">
-                                                {{ filter.exposure_breakdown[0].count }} × {{ filter.exposure_breakdown[0].exposure }}s
-                                            </span>
-                                            <span class="font-semibold text-gray-900 w-20 text-right">
-                                                {{ formatExposureTime(filter.exposure_breakdown[0].total) }}
-                                            </span>
-                                        </div>
-                                        
-                                        <!-- Subsequent exposures indented -->
-                                        <div v-for="(exp, index) in filter.exposure_breakdown.slice(1)" :key="exp.exposure" 
-                                             class="flex justify-between">
-                                            <span class="w-32 flex-shrink-0"></span>
-                                            <span class="flex-1 text-gray-700">
-                                                {{ exp.count }} × {{ exp.exposure }}s
-                                            </span>
-                                            <span class="font-semibold text-gray-900 w-20 text-right">
-                                                {{ formatExposureTime(exp.total) }}
-                                            </span>
-                                        </div>
-                                    </div>
+                                <sky-picture v-if="sky[obj.name]" class="mb-6" :sky="sky[obj.name]" :alt="'Light frame of ' + obj.display_name"
+                                             :src="$root.thumbnail.imagingSession(selectedSessionId, obj.name) + '&large=true'"></sky-picture>
+                                <div class="flex flex-wrap gap-6">
+                                    <dash-picture v-if="!sky[obj.name]" class="rounded-lg" style="flex: 1 1 220px; max-width: 320px; align-self: flex-start"
+                                                  :src="$root.thumbnail.imagingSession(selectedSessionId, obj.name)" :alt="'Light frame of ' + obj.display_name"></dash-picture>
+                                    <table class="text-sm" style="flex: 2 1 280px; align-self: flex-start; display: table; width: auto; min-width: 0">
+                                        <thead>
+                                            <tr class="text-left text-gray-600 border-b border-gray-300">
+                                                <th scope="col" class="py-2 pr-3 font-semibold">Filter</th>
+                                                <th scope="col" class="py-2 pr-3 font-semibold">Exposures</th>
+                                                <th scope="col" class="py-2 font-semibold text-right">Time</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr v-for="filter in obj.filters" :key="filter.filter" class="border-b border-gray-100 align-top">
+                                                <th scope="row" class="py-2 pr-3 font-semibold text-left break-words">{{ filter.filter }}</th>
+                                                <td class="py-2 pr-3"><span v-for="exp in filter.exposure_breakdown" :key="exp.exposure" class="block">{{ exp.count }} × {{ exp.exposure }} s</span></td>
+                                                <td class="py-2 text-right whitespace-nowrap">{{ formatExposureTime(filter.total_exposure) }}</td>
+                                            </tr>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr class="font-bold">
+                                                <th scope="row" class="py-2 pr-3 text-left">Total</th>
+                                                <td class="py-2 pr-3">{{ obj.total_files }} {{ obj.total_files === 1 ? 'light' : 'lights' }}</td>
+                                                <td class="py-2 text-right whitespace-nowrap">{{ getTotalObjectTime(obj) }}</td>
+                                            </tr>
+                                        </tfoot>
+                                    </table>
                                 </div>
-
-                                <!-- Total for Object -->
-                                <div class="mt-4 pt-3 border-t-2 border-gray-400 font-mono text-sm">
-                                    <div class="flex justify-between items-center">
-                                        <span class="font-bold text-gray-800">TOTAL</span>
-                                        <div class="text-right">
-                                            <span class="text-gray-600 text-xs mr-3">{{ obj.total_files }} files</span>
-                                            <span class="font-bold text-indigo-700">{{ getTotalObjectTime(obj) }}</span>
-                                        </div>
-                                    </div>
-                                </div>
+                                <frame-quality v-if="quality?.targets[obj.name]" class="mt-6" :quality="quality.targets[obj.name]" :limits="quality.limits"></frame-quality>
                             </div>
                         </div>
 
-                        <!-- Processing Sessions Card -->
+                        <!-- Processing Sets Card -->
                         <div class="bg-gradient-to-br from-green-50 to-teal-50 p-6 rounded-lg border border-green-200">
-                            <h4 class="text-lg font-semibold text-gray-800 mb-4">🎯 Used in Processing Sessions</h4>
+                            <h4 class="text-lg font-semibold text-gray-800 mb-4">🎯 Used in Processing Sets</h4>
                             
                             <!-- Loading State -->
                             <div v-if="processingSessionsLoading" class="text-center py-4">
                                 <div class="spinner inline-block"></div>
-                                <span class="ml-2 text-gray-600 text-sm">Loading processing sessions...</span>
+                                <span class="ml-2 text-gray-600 text-sm">Loading processing sets...</span>
                             </div>
                             
-                            <!-- Processing Sessions Table -->
+                            <!-- Processing Sets Table -->
                             <div v-else-if="processingSessions && processingSessions.length > 0">
                                 <div class="bg-white p-3 rounded border border-green-200 overflow-x-auto">
                                     <table class="w-full text-sm font-mono border-collapse">
                                         <thead>
                                             <tr class="border-b-2 border-green-300">
-                                                <th class="text-left py-2 px-3 font-semibold text-green-900">Processing Session</th>
+                                                <th class="text-left py-2 px-3 font-semibold text-green-900">Processing Set</th>
                                                 <th class="text-left py-2 px-3 font-semibold text-green-900">Status</th>
                                                 <th class="text-left py-2 px-3 font-semibold text-green-900">Objects</th>
                                                 <th class="text-right py-2 px-3 font-semibold text-green-900">Lights</th>
@@ -276,9 +272,9 @@ window.ImagingSessionDetailModal = {
                                 </div>
                             </div>
                             
-                            <!-- No Processing Sessions State -->
+                            <!-- No Processing Sets State -->
                             <div v-else class="text-gray-500 text-sm italic">
-                                Files from this imaging session are not used in any processing sessions yet.
+                                Files from this imaging session are not used in any processing sets yet.
                             </div>
                         </div>
 
@@ -378,13 +374,13 @@ window.ImagingSessionDetailModal = {
                     <div class="flex justify-between items-center">
                         <!-- Navigation Buttons -->
                         <div class="flex space-x-2">
-                            <button @click="navigateToPrevSession"
+                            <button data-dialog-prev @click="navigateToPrevSession"
                                     :disabled="!hasPreviousSession"
                                     :class="hasPreviousSession ? 'btn btn-blue' : 'btn btn-gray cursor-not-allowed'"
                                     class="text-sm">
                                 ← Previous Session
                             </button>
-                            <button @click="navigateToNextSession"
+                            <button data-dialog-next @click="navigateToNextSession"
                                     :disabled="!hasNextSession"
                                     :class="hasNextSession ? 'btn btn-blue' : 'btn btn-gray cursor-not-allowed'"
                                     class="text-sm">
@@ -409,14 +405,18 @@ window.ImagingSessionDetailModal = {
 
     data() {
         return {
+            NEW_DATA,
+            lightsUse,
             showDetailModal: false,
             loadingDetails: false,
             detailsError: null,
             sessionDetails: null,
+            sky: {},  // target -> its solved frame
+            quality: null,  // of the light frames, by target
             selectedSessionId: null,
             allSessionIds: [],
             currentSessionIndex: -1,
-            // Processing sessions data
+            // Processing sets data
             processingSessions: null,
             processingSessionsLoading: false,
             // S3 Backup status
@@ -439,7 +439,10 @@ window.ImagingSessionDetailModal = {
     },
 
     components: {
-        'starfield-background': StarfieldBackground
+        'starfield-background': StarfieldBackground,
+        'dash-picture': DashPicture,
+        'sky-picture': SkyPicture,
+        'frame-quality': FrameQuality
     },
     
     computed: {
@@ -478,14 +481,28 @@ window.ImagingSessionDetailModal = {
                     throw new Error(`Failed to load session details: ${response.statusText}`);
                 }
                 
-                this.sessionDetails = await response.json();
+                const details = await response.json();
+                let sky = {};
+                this.quality = null;
+                ApiService.quality.ofImagingSession(sessionId)
+                    .then(({ data }) => { if (this.selectedSessionId === sessionId) this.quality = data; })
+                    .catch(error => console.error('Error loading the quality of the frames (non-fatal):', error));
+                try {
+                    sky = (await ApiService.imagingSessions.getSky(sessionId)).data;
+                } catch (skyError) {
+                    console.error('Error loading the solved frames (non-fatal):', skyError);
+                }
+                // The next session may have been opened meanwhile
+                if (this.selectedSessionId !== sessionId) return;
+                this.sky = sky;
+                this.sessionDetails = details;
                 
-                // Load processing sessions that use files from this imaging session
+                // Load processing sets that use files from this imaging session
                 // Don't let this fail the whole modal if it errors
                 try {
                     await this.loadProcessingSessions(sessionId);
                 } catch (psError) {
-                    console.error('Error loading processing sessions (non-fatal):', psError);
+                    console.error('Error loading processing sets (non-fatal):', psError);
                     this.processingSessions = [];
                 }
                 
@@ -496,7 +513,7 @@ window.ImagingSessionDetailModal = {
                 console.error('Error loading session details:', error);
                 this.detailsError = error.message || 'Failed to load session details';
             } finally {
-                this.loadingDetails = false;
+                if (this.selectedSessionId === sessionId) this.loadingDetails = false;
             }
         },
         
@@ -639,7 +656,7 @@ window.ImagingSessionDetailModal = {
             }
         },
         
-        // Load processing sessions
+        // Load processing sets
         async loadProcessingSessions(sessionId) {
             this.processingSessionsLoading = true;
             try {
@@ -650,7 +667,7 @@ window.ImagingSessionDetailModal = {
                     this.processingSessions = [];
                 }
             } catch (error) {
-                console.error('Error loading processing sessions:', error);
+                console.error('Error loading processing sets:', error);
                 this.processingSessions = [];
             } finally {
                 this.processingSessionsLoading = false;
@@ -712,12 +729,12 @@ window.ImagingSessionDetailModal = {
             }
         },
         
-        // View processing session
+        // View processing set
         async viewProcessingSession(sessionId) {
             const app = this.$root;
             
             try {
-                // Get all processing session IDs for navigation
+                // Get all processing set IDs for navigation
                 const response = await fetch('/api/processing-sessions/ids');
                 const data = await response.json();
                 const allSessionIds = data.session_ids || [];
@@ -733,8 +750,8 @@ window.ImagingSessionDetailModal = {
                 }, 100);
                 
             } catch (error) {
-                console.error('Error opening processing session modal:', error);
-                alert('Failed to open processing session details');
+                console.error('Error opening processing set modal:', error);
+                alert('Failed to open processing set details');
             }
         },
         
@@ -973,25 +990,4 @@ window.ImagingSessionDetailModal = {
         }
     },
 
-    mounted() {
-        this.handleKeypress = (e) => {
-            if (!this.showDetailModal) return;
-            
-            if (e.key === 'ArrowLeft' && this.hasPreviousSession) {
-                this.navigateToPrevSession();
-            } else if (e.key === 'ArrowRight' && this.hasNextSession) {
-                this.navigateToNextSession();
-            } else if (e.key === 'Escape') {
-                this.closeSessionDetails();
-            }
-        };
-        
-        window.addEventListener('keydown', this.handleKeypress);
-    },
-
-    beforeDestroy() {
-        if (this.handleKeypress) {
-            window.removeEventListener('keydown', this.handleKeypress);
-        }
-    },
 };

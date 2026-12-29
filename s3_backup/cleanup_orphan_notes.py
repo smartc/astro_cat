@@ -114,12 +114,12 @@ def reconcile_processing_sessions(
     dry_run: bool = False
 ) -> Tuple[int, int, int]:
     """
-    Reconcile processing session markdown backups.
+    Reconcile processing set markdown backups.
     
     Returns: (total_checked, found_in_s3, removed)
     """
     click.echo("\n" + "=" * 80)
-    click.echo("PROCESSING SESSION NOTES")
+    click.echo("PROCESSING SET NOTES")
     click.echo("=" * 80)
     
     # Get all backup records
@@ -127,10 +127,10 @@ def reconcile_processing_sessions(
     total = len(records)
     
     if total == 0:
-        click.echo("No processing session backup records found in database")
+        click.echo("No processing set backup records found in database")
         return 0, 0, 0
     
-    click.echo(f"Checking {total} processing session backup record(s)...")
+    click.echo(f"Checking {total} processing set backup record(s)...")
     
     found = 0
     to_remove = []
@@ -182,7 +182,7 @@ def reconcile_processing_sessions(
 @click.option('--s3-config', default='s3_config.json', help='S3 configuration file')
 @click.option('--dry-run', is_flag=True, help='Show what would be removed without deleting')
 @click.option('--imaging/--no-imaging', default=True, help='Check imaging sessions')
-@click.option('--processing/--no-processing', default=True, help='Check processing sessions')
+@click.option('--processing/--no-processing', default=True, help='Check processing sets')
 @click.option('--verbose', '-v', is_flag=True, help='Verbose output')
 def main(config, s3_config, dry_run, imaging, processing, verbose):
     """
@@ -241,7 +241,7 @@ def main(config, s3_config, dry_run, imaging, processing, verbose):
             total_stats['found_in_s3'] += found
             total_stats['removed'] += removed
         
-        # Check processing sessions
+        # Check processing sets
         if processing:
             total, found, removed = reconcile_processing_sessions(backup_manager, db_session, dry_run)
             total_stats['total_checked'] += total

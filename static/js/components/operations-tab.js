@@ -128,7 +128,7 @@ const OperationsTab = {
 
                     <div v-if="orphans.processing_sessions.length > 0">
                         <div class="text-sm text-yellow-700 mb-1">
-                            {{ orphans.processing_sessions.length }} processing session(s) with no files.
+                            {{ orphans.processing_sessions.length }} processing set(s) with no files.
                             Adopt any you created on purpose (e.g. legacy projects) so they are kept:
                         </div>
                         <table class="w-full text-xs text-left">
@@ -156,7 +156,7 @@ const OperationsTab = {
                 <p class="text-gray-600 mb-4">
                     Remove database records that no longer have associated files.
                     <span v-if="orphans && orphans.counts.adopted_processing_sessions > 0" class="text-gray-500">
-                        {{ orphans.counts.adopted_processing_sessions }} adopted processing session(s) are always kept.
+                        {{ orphans.counts.adopted_processing_sessions }} adopted processing set(s) are always kept.
                     </span>
                 </p>
 
@@ -605,7 +605,7 @@ const OperationsTab = {
                 await this.loadOrphans();
                 if (this.$root.loadStats) await this.$root.loadStats();
             } catch (error) {
-                this.$root.errorMessage = error.response?.data?.detail || 'Failed to adopt session';
+                this.$root.errorMessage = error.response?.data?.detail || 'Failed to adopt the set';
             } finally {
                 this.orphanBusy = false;
             }
@@ -631,7 +631,7 @@ const OperationsTab = {
             const lines = [];
             if (c.relinkable_ps_files > 0) lines.push(`- Repair ${c.relinkable_ps_files} processing file link(s)`);
             if (c.unrecoverable_ps_files > 0) lines.push(`- Delete ${c.unrecoverable_ps_files} unrecoverable processing file link(s)`);
-            if (c.processing_sessions > 0) lines.push(`- Delete ${c.processing_sessions} processing session(s) with no files (adopted sessions are kept)`);
+            if (c.processing_sessions > 0) lines.push(`- Delete ${c.processing_sessions} processing set(s) with no files (adopted sets are kept)`);
             if (c.imaging_sessions > 0) lines.push(`- Delete ${c.imaging_sessions} imaging session(s) with no files`);
             if (!confirm('Clean up orphaned records? This will:\n' + lines.join('\n'))) {
                 return;
@@ -643,7 +643,7 @@ const OperationsTab = {
                 const d = response.data.deleted || {};
                 this.orphanMessage =
                     `Repaired ${response.data.relinked} link(s); deleted ${d.processing_session_files || 0} link(s), ` +
-                    `${d.processing_sessions || 0} processing session(s), ${d.imaging_sessions || 0} imaging session(s)`;
+                    `${d.processing_sessions || 0} processing set(s), ${d.imaging_sessions || 0} imaging session(s)`;
                 await this.loadOrphans();
                 if (this.$root.loadStats) await this.$root.loadStats();
             } catch (error) {

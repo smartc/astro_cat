@@ -2,6 +2,13 @@
  * Imaging Sessions Tab Component
  */
 
+// How much of the light frames, of a session or one of its targets, is in processing sets
+const lightsUse = (lights, used) => {
+    if (!used) return { label: 'Not used', style: NOT_USED };
+    if (used < lights) return { label: `Partly used: ${used} of ${lights} lights`, style: 'background: #dbeafe; color: #1e40af' };
+    return { label: 'Used', style: 'background: #dcfce7; color: #166534' };
+};
+
 const ImagingSessionsTab = {
     components: { 'facet-select': FacetSelect, 'dash-switch': DashSwitch, 'dash-picture': DashPicture },
 
@@ -15,7 +22,9 @@ const ImagingSessionsTab = {
                 { key: 'frame_types', label: 'Frame Type', all: 'All Frame Types' },
             ],
             dashDate,
+            NEW_DATA,
             SESSION_STATUS,
+            picked: {},  // imaging sessions to add to a processing set, by ID
         };
     },
 
@@ -69,14 +78,18 @@ const ImagingSessionsTab = {
                     </div>
                     <div v-else class="space-y-4">
                         <div v-for="session in imagingSessions" :key="session.session_id" @click="$root.viewSessionDetails(session.session_id)"
-                             class="session-row bg-white rounded-lg shadow hover:shadow-md transition-shadow border border-gray-200">
+                             class="session-row bg-white rounded-lg shadow hover:shadow-md transition-shadow border border-gray-200" :class="{ picked: picked[session.session_id] }">
                             <dash-picture :src="session.targets.length ? $root.thumbnail.imagingSession(session.session_id, session.targets[0].key) : null"
                                           :alt="session.targets.length ? 'Light frame of ' + session.targets[0].name : ''"
-                                          :empty="session.frames.LIGHT ? 'No image' : 'Calibration only'"></dash-picture>
+                                          :empty="session.frames.LIGHT || !Object.keys(session.frames).length ? 'No image' : 'Calibration only'"></dash-picture>
 
                             <div class="session-facts">
                                 <div class="flex flex-wrap items-center gap-2">
+                                    <label v-if="session.lights" class="session-pick" title="Select" @click.stop>
+                                        <input type="checkbox" :checked="!!picked[session.session_id]" :aria-label="'Select ' + dashDate(session.session_date) + ', ' + session.telescope" @change="pick([session], $event.target.checked)">
+                                    </label>
                                     <h3 class="font-semibold text-lg">{{ dashDate(session.session_date) }}</h3>
+                                    <span v-if="session.new_targets.length" class="dash-pill" :style="NEW_DATA.style" :title="'Not used yet: ' + session.new_targets.join(', ')">New data</span>
                                     <span v-if="use(session)" class="dash-pill" :style="use(session).style">{{ use(session).label }}</span>
                                 </div>
                                 <p class="text-sm text-gray-600">{{ session.telescope }} · {{ session.camera }}<template v-if="session.site_name"> · {{ session.site_name }}</template><template v-if="session.observer"> · {{ session.observer }}</template></p>
@@ -89,6 +102,7 @@ const ImagingSessionsTab = {
                                     <div><dt>bias</dt><dd>{{ session.frames.BIAS || 0 }}</dd></div>
                                 </dl>
                                 <p class="text-sm text-gray-600 mt-2">{{ session.filters.map(f => f.name + ' ' + f.hours + ' h').join(' · ') }}</p>
+                                <p v-if="session.sky.length" class="text-sm text-gray-600 mt-1">In the frame: {{ session.sky.slice(0, 3).join(', ') }}<template v-if="session.sky.length > 3"> + {{ session.sky.length - 3 }} more</template></p>
                                 <p v-if="session.notes" class="mt-2 text-sm text-gray-700">{{ session.notes }}</p>
                                 <div v-if="session.processing_sessions.length" class="flex flex-wrap items-center gap-2 mt-2 text-sm">
                                     <span class="text-gray-600">Used in</span>
@@ -99,6 +113,7 @@ const ImagingSessionsTab = {
                             </div>
 
                             <div class="session-buttons">
+                                <button v-if="session.lights" type="button" class="dash-button small" @click.stop="addToSet([session])">Add to set</button>
                                 <button v-for="target in session.targets" :key="target.key" type="button" class="dash-button small" title="Show on the sky map"
                                         @click.stop="$root.openSkyMap(target.key)">{{ target.name }}</button>
                                 <button type="button" class="dash-button small" @click="openImagingSessionEditor(session.session_id, session.session_date, session.telescope, $event)">Edit Notes</button>
@@ -129,18 +144,37 @@ const ImagingSessionsTab = {
                     </div>
                 </div>
             </div>
+
+            <div v-if="pickedSessions.length" class="picked-bar" role="region" aria-label="Selected imaging sessions">
+                <strong aria-live="polite">{{ pickedText }}</strong>
+                <button v-if="unpicked.length" type="button" class="dash-button small" @click="pick(unpicked, true)">Select all on this page</button>
+                <button type="button" class="dash-button small" @click="picked = {}">Clear</button>
+                <button type="button" class="dash-button small primary" @click="addToSet(pickedSessions)">Add to processing set</button>
+            </div>
         </div>
     `,
     
     methods: {
         ...ImagingSessionsComponent.methods,
-        
-        // How much of the session's light frames is in processing sessions
+
+        pick(sessions, on) {
+            const picked = { ...this.picked };
+            for (const s of sessions) {
+                if (on) picked[s.session_id] = s;
+                else delete picked[s.session_id];
+            }
+            this.picked = picked;
+        },
+
+        // Ticks what the cards show, which depends on the filters
+        addToSet(sessions) {
+            const picks = Object.fromEntries(sessions.map(s => [s.session_id, s.targets.map(t => t.key)]));
+            this.$root.$refs.addToSetDialog.open(picks, this.imagingSessionFilters.filters.map(f => f === '__none__' ? 'No filter' : f), () => { this.picked = {}; });
+        },
+
         use({ lights, used_lights: used, frames }) {
-            if (!lights) return frames.LIGHT ? null : { label: 'Calibration', style: 'background: #f3f4f6; color: #1f2937' };
-            if (!used) return { label: 'Not used', style: 'background: #ffedd5; color: #9a3412' };
-            if (used < lights) return { label: `Partly used: ${used} of ${lights} lights`, style: 'background: #dbeafe; color: #1e40af' };
-            return { label: 'Used', style: 'background: #dcfce7; color: #166534' };
+            if (lights) return lightsUse(lights, used);
+            return frames.LIGHT || !Object.keys(frames).length ? null : { label: 'Calibration', style: 'background: #f3f4f6; color: #1f2937' };
         },
 
         openImagingSessionEditor(sessionId, sessionDate, telescope, event) {
@@ -152,6 +186,12 @@ const ImagingSessionsTab = {
     },
     
     computed: {
+        pickedSessions() { return Object.values(this.picked); },
+        unpicked() { return this.imagingSessions.filter(s => s.lights && !this.picked[s.session_id]); },
+        pickedText() {
+            const hours = this.pickedSessions.reduce((sum, s) => sum + s.hours, 0);
+            return `${dashCount(this.pickedSessions.length, 'session')} selected, ${hours.toFixed(1)} h`;
+        },
         countText() {
             const { all, unused } = this.$root.imagingSessionHours;
             return `${dashCount(this.imagingSessionPagination.total, 'session')}, ${Math.round(all).toLocaleString()} h, of which ${Math.round(unused).toLocaleString()} h not used`;

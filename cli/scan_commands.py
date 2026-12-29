@@ -8,7 +8,9 @@ import click
 from cli.utils import (
     load_app_config,
     setup_logging,
-    handle_error
+    handle_error,
+    processing_set_option,
+    all_sets_option
 )
 from file_monitor import FileMonitor
 from processed_catalog import ProcessedFileCataloger
@@ -19,10 +21,10 @@ def register_commands(cli):
 
     @cli.command('scan')
     @click.argument('target', type=click.Choice(['raw', 'processed', 'all']))
-    @click.option('--processing-session', '-s', help='Scan specific processing session (for processed files)')
-    @click.option('--all-sessions', is_flag=True, help='Scan all processing sessions (for processed files)')
+    @processing_set_option('Scan specific processing set (for processed files)')
+    @all_sets_option('Scan all processing sets (for processed files)')
     @click.pass_context
-    def scan(ctx, target, processing_session, all_sessions):
+    def scan(ctx, target, processing_set, all_sets):
         """Scan for new files in quarantine or processing directories.
 
         TARGET: Type of files to scan (raw, processed, all)
@@ -32,18 +34,18 @@ def register_commands(cli):
             Files are found but NOT added to database until 'catalog' is run.
 
         PROCESSED FILES:
-            Scans processing session folders for output files (JPG, XISF, XOSM, etc).
-            Requires --processing-session or --all-sessions option.
+            Scans processing set folders for output files (JPG, XISF, XOSM, etc).
+            Requires --processing-set or --all-sets option.
 
         Examples:
             # Scan for new raw FITS files in quarantine
             python -m main scan raw
 
-            # Scan specific processing session for outputs
-            python -m main scan processed --processing-session 20251010_022B0AE9
+            # Scan specific processing set for outputs
+            python -m main scan processed --processing-set 20251010_022B0AE9
 
-            # Scan all processing sessions
-            python -m main scan processed --all-sessions
+            # Scan all processing sets
+            python -m main scan processed --all-sets
 
             # Scan both raw and processed files
             python -m main scan all
@@ -59,14 +61,14 @@ def register_commands(cli):
                 _scan_raw_files(config, verbose)
 
             if target in ['processed', 'all']:
-                if not processing_session and not all_sessions:
-                    click.echo("Error: For processed files, specify --processing-session or --all-sessions")
+                if not processing_set and not all_sets:
+                    click.echo("Error: For processed files, specify --processing-set or --all-sets")
                     click.echo("\nExamples:")
-                    click.echo("  python -m main scan processed --processing-session 20251010_022B0AE9")
-                    click.echo("  python -m main scan processed --all-sessions")
+                    click.echo("  python -m main scan processed --processing-set 20251010_022B0AE9")
+                    click.echo("  python -m main scan processed --all-sets")
                     sys.exit(1)
 
-                _scan_processed_files(config, processing_session, all_sessions, verbose)
+                _scan_processed_files(config, processing_set, all_sets, verbose)
 
         except Exception as e:
             handle_error(e, verbose)
@@ -94,7 +96,7 @@ def _scan_raw_files(config, verbose):
 
 
 def _scan_processed_files(config, session_id, scan_all, verbose):
-    """Scan processing session folders for processed output files.
+    """Scan processing set folders for processed output files.
 
     Args:
         config: Application configuration
@@ -102,7 +104,7 @@ def _scan_processed_files(config, session_id, scan_all, verbose):
         scan_all: Whether to scan all sessions
         verbose: Verbose output flag
     """
-    click.echo("Scanning processing sessions for output files...")
+    click.echo("Scanning processing sets for output files...")
 
     try:
         # Note: ProcessedFileCataloger both scans and catalogs in one operation
@@ -115,11 +117,11 @@ def _scan_processed_files(config, session_id, scan_all, verbose):
                 click.echo(f"✗ Processing directory not found: {processing_dir}")
                 sys.exit(1)
 
-            click.echo(f"Scanning all sessions in: {processing_dir}")
+            click.echo(f"Scanning all sets in: {processing_dir}")
             cataloger.run(processing_dir)
 
         elif session_id:
-            click.echo(f"Scanning session: {session_id}")
+            click.echo(f"Scanning set: {session_id}")
             cataloger.run(Path('.'), session_id)
 
         summary = cataloger.summary()

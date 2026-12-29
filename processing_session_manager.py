@@ -1,18 +1,21 @@
-"""Processing session management for FITS Cataloger - Enhanced version."""
+"""Processing set management for FITS Cataloger - Enhanced version."""
 
 import os
 import json
 import hashlib
 import logging
+import shutil
 from pathlib import Path
 from datetime import datetime, timedelta
-from typing import List, Dict, Optional, Tuple, Set
+from typing import Callable, List, Dict, Optional, Tuple, Set
 from dataclasses import dataclass
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import click
 from sqlalchemy.orm import Session
 
+import filter_catalog
+import final_images
 import flat_grouping
 from models import DatabaseService, FitsFile, ProcessingSession, ProcessingSessionFile
 from config import Config
@@ -22,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class ProcessingSessionInfo:
-    """Information about a processing session."""
+    """Information about a processing set."""
     id: str
     name: str
     objects: List[str]
@@ -58,15 +61,17 @@ class CalibrationMatch:
     filters: List[str]
     capture_date: str
     frame_type: str
-    file_count: int
+    file_count: int  # Whole set
     exposure_times: List[float]  # For darks
-    files: List[FitsFile]
-    matched_light_dates: Optional[List[str]] = None
+    files: List[FitsFile]  # Those not in the processing set yet
+    gains: List[int]
+    light_gains: Optional[List[int]] = None  # For darks and bias, which should match
     days_from_lights: Optional[int] = None
+    suggested: bool = False  # The best choice for lights that need it
 
 
 class ProcessingSessionManager:
-    """Manages processing sessions and file staging."""
+    """Manages processing sets and file staging."""
     
     def __init__(self, config: Config, db_service: DatabaseService):
         self.config = config
@@ -123,7 +128,7 @@ class ProcessingSessionManager:
                 
                 if existing_in_session:
                     duplicate_ids = {row[0] for row in existing_in_session}
-                    warnings['already_in_session'] = f"Files already in this session: {duplicate_ids}"
+                    warnings['already_in_session'] = f"Files already in this set: {duplicate_ids}"
             
             return files, warnings
             
@@ -132,10 +137,10 @@ class ProcessingSessionManager:
 
     def create_processing_session(self, name: str, file_ids: Optional[List[int]] = None, 
                                 notes: Optional[str] = None) -> ProcessingSessionInfo:
-        """Create a new processing session with selected files.
+        """Create a new processing set with selected files.
         
         Args:
-            name: Name of the processing session
+            name: Name of the processing set
             file_ids: Optional list of file IDs to include. If None or empty, creates an empty session.
             notes: Optional notes for the session
         """
@@ -154,7 +159,7 @@ class ProcessingSessionManager:
             
             if warnings:
                 warning_msg = "; ".join(warnings.values())
-                logger.warning(f"Processing session creation warnings: {warning_msg}")
+                logger.warning(f"Processing set creation warnings: {warning_msg}")
                 if 'missing_files' in warnings or 'missing_on_disk' in warnings:
                     raise ValueError(f"Cannot create session: {warning_msg}")
             
@@ -180,7 +185,7 @@ class ProcessingSessionManager:
         session = self.db_service.db_manager.get_session()
         
         try:
-            # Create processing session record
+            # Create processing set record
             processing_session = ProcessingSession(
                 id=session_id,
                 name=name,
@@ -197,7 +202,7 @@ class ProcessingSessionManager:
                 # Stage files and create symbolic links
                 staged_files = self._stage_files(session_folder, files, session_id, grouped=True)
                 
-                # Create processing session file records
+                # Create processing set file records
                 for staged_file in staged_files:
                     ps_file = ProcessingSessionFile(
                         processing_session_id=session_id,
@@ -219,10 +224,10 @@ class ProcessingSessionManager:
             session.commit()
             
             if files:
-                logger.info(f"Created processing session {session_id} with {len(files)} files")
+                logger.info(f"Created processing set {session_id} with {len(files)} files")
                 self._regroup_after_change(session_id)
             else:
-                logger.info(f"Created empty processing session {session_id}")
+                logger.info(f"Created empty processing set {session_id}")
             
             return ProcessingSessionInfo(
                 id=session_id,
@@ -250,7 +255,7 @@ class ProcessingSessionManager:
             session.close()
     
     def add_files_to_session(self, session_id: str, file_ids: List[int]) -> bool:
-        """Add additional files to an existing processing session."""
+        """Add additional files to an existing processing set."""
         # Validate files - NOW PASS THE SESSION_ID
         files, warnings = self.validate_file_selection(file_ids, session_id)
         
@@ -264,7 +269,7 @@ class ProcessingSessionManager:
         session = self.db_service.db_manager.get_session()
         
         try:
-            # Get existing processing session
+            # Get existing processing set
             ps = session.query(ProcessingSession).filter(
                 ProcessingSession.id == session_id
             ).first()
@@ -290,7 +295,7 @@ class ProcessingSessionManager:
             grouped = self.is_flat_grouped(session, ps)
             staged_files = self._stage_files(session_folder, files, session_id, grouped)
             
-            # Create processing session file records
+            # Create processing set file records
             for staged_file in staged_files:
                 ps_file = ProcessingSessionFile(
                     processing_session_id=session_id,
@@ -311,7 +316,7 @@ class ProcessingSessionManager:
             # Update session info file
             self._update_session_info_file(session_folder, ps)
             
-            logger.info(f"Added {len(files)} files to processing session {session_id}")
+            logger.info(f"Added {len(files)} files to processing set {session_id}")
             if grouped:
                 self._regroup_after_change(session_id)
             return True
@@ -323,6 +328,101 @@ class ProcessingSessionManager:
         finally:
             session.close()
     
+    def remove_lights(self, session_id: str, wanted: Callable[[FitsFile], bool], dry_run: bool = False) -> Optional[Dict]:
+        """
+        Take light frames out of a processing set, along with the calibration that only they needed.
+
+        Only the staged links are removed, never the library's files.
+
+        Args:
+            wanted: Whether a light frame has to go
+
+        Returns:
+            What was removed, or would be. None if there is no such set.
+        """
+        session = self.db_service.db_manager.get_session()
+        try:
+            ps = session.get(ProcessingSession, session_id)
+            if not ps:
+                return None
+            rows = session.query(ProcessingSessionFile, FitsFile).join(
+                FitsFile, FitsFile.id == ProcessingSessionFile.fits_file_id
+            ).filter(ProcessingSessionFile.processing_session_id == session_id).order_by(ProcessingSessionFile.id).all()
+            gone, left, calibration = [], [], []
+            for row in rows:
+                if row[1].frame_type != 'LIGHT':
+                    calibration.append(row)
+                else:
+                    (gone if wanted(row[1]) else left).append(row)
+            if not gone:
+                raise ValueError("None of these light frames are in the processing set")
+            unneeded = self._unneeded_calibration(gone, left, calibration) if left else calibration
+
+            objects = {f.object for _, f in left}
+            result = {
+                'lights': len(gone),
+                'hours': round(sum(f.exposure or 0 for _, f in gone) / 3600, 2),
+                'lights_left': len(left),
+                'filters_lost': sorted({f.filter for _, f in gone if f.filter} - {f.filter for _, f in left}),
+                'calibration': dict(Counter(f.frame_type for _, f in unneeded)),
+                'objects_left': sorted(o for o in objects if o and o != 'CALIBRATION'),
+            }
+            if dry_run:
+                return result
+
+            grouped = self.is_flat_grouped(session, ps)
+            links = [Path(p.staged_path) for p, _ in gone + unneeded]
+            for p, _ in gone + unneeded:
+                session.delete(p)
+            removed = {f.object for _, f in gone} - objects
+            ps.objects = json.dumps([o for o in json.loads(ps.objects or '[]') if o not in removed])
+            ps.updated_at = datetime.now()
+            session.commit()
+
+            for link in links:
+                if link.is_symlink():
+                    link.unlink()
+            self._update_session_info_file(Path(ps.folder_path), ps)
+            logger.info(f"Removed {len(gone)} lights and {len(unneeded)} calibration files from processing set {session_id}")
+            if grouped:
+                self._regroup_after_change(session_id)
+            return result
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    @staticmethod
+    def _unneeded_calibration(gone: List[Tuple], left: List[Tuple], calibration: List[Tuple]) -> List[Tuple]:
+        """The calibration that fits lights that are going, but none that are left.
+
+        Anything that fitted neither was added on purpose, so it stays.
+        """
+        filters = filter_catalog.identity(f for _, f in gone + left + calibration if f.frame_type in ('LIGHT', 'FLAT'))
+        kinds = {
+            'DARK': lambda f: (f.camera, f.exposure),
+            'FLAT': lambda f: (f.camera, f.telescope, filters.get(f.id)),
+            'BIAS': lambda f: f.camera,
+        }
+        flats = [row for row in calibration if row[0].subfolder == 'flats']
+
+        def used_flats(lights):
+            assignment, _ = flat_grouping.plan_groups(lights + flats)
+            folders = {assignment[p.id] for p, _ in lights}
+            return {p.id for p, _ in flats if assignment[p.id] in folders}
+
+        only_before = used_flats(gone + left) - used_flats(left)
+        unneeded = []
+        for p, f in calibration:
+            setup = kinds.get(f.frame_type)
+            if not setup:
+                continue
+            fits_gone, fits_left = (any(setup(light) == setup(f) for _, light in lights) for lights in (gone, left))
+            if (fits_gone and not fits_left) or p.id in only_before:
+                unneeded.append((p, f))
+        return unneeded
+
     def _flat_group_rows(self, session, session_id: str) -> List[Tuple[ProcessingSessionFile, FitsFile]]:
         """The session's lights and flats, with their catalog records."""
         return session.query(ProcessingSessionFile, FitsFile).join(
@@ -396,23 +496,31 @@ class ProcessingSessionManager:
         return flat_grouping.GROUPED_TREE if grouped else flat_grouping.UNGROUPED_TREE
 
     def find_matching_calibration(self, session_id: str) -> Dict[str, List]:
-        """Find matching calibration files for combinations not already covered in the session."""
+        """
+        Find the calibration sets that fit the session's lights.
+
+        For darks and bias, the best set for each exposure or camera is marked as
+        suggested if the session needs it. For flats, see _match_flats().
+        """
         session = self.db_service.db_manager.get_session()
         
         try:
-            # Get ALL files in the processing session (both lights and existing calibration)
+            # Get ALL files in the processing set (both lights and existing calibration)
             existing_files = session.query(FitsFile).join(ProcessingSessionFile).filter(
                 ProcessingSessionFile.processing_session_id == session_id
             ).all()
             
             # Build sets of what calibration combinations are ALREADY COVERED
             covered_darks = set()  # (camera, exposure) tuples
-            session_flats = []     # flats already in the session (covered per night)
+            session_flats = []     # flats already in the session (matched per imaging session)
             covered_bias = set()   # camera names
+            calibration_ids = {'DARK': set(), 'BIAS': set()}  # files already in the session
             
             light_files = []
             
             for f in existing_files:
+                if f.frame_type in calibration_ids:
+                    calibration_ids[f.frame_type].add(f.id)
                 if f.frame_type == 'LIGHT':
                     light_files.append(f)
                 elif f.frame_type == 'DARK':
@@ -427,7 +535,8 @@ class ProcessingSessionManager:
             if not light_files:
                 return {
                     'darks': [], 
-                    'flats': [], 
+                    'flat_lights': [],
+                    'flat_sets': [],
                     'bias': [],
                     'already_has': {
                         'darks': len(covered_darks) > 0,
@@ -437,44 +546,32 @@ class ProcessingSessionManager:
                 }
             
             # Build sets of what calibration combinations are NEEDED based on lights
-            needed_darks = set()
-            flat_nights = defaultdict(set)  # (camera, telescope, filter) -> light dates
-            needed_bias = set()
+            needed_darks = defaultdict(set)  # (camera, exposure) -> gains
+            needed_bias = defaultdict(set)  # camera -> gains
             
-            light_sessions = set()
             light_dates = set()
 
             for f in light_files:
-                if f.imaging_session_id:
-                    light_sessions.add(f.imaging_session_id)
                 if f.obs_date:
                     light_dates.add(f.obs_date)
                     
                 if f.camera and f.camera != 'UNKNOWN':
-                    needed_bias.add(f.camera)
+                    needed_bias[f.camera].add(f.gain)
                     
                     if f.exposure is not None:
-                        needed_darks.add((f.camera, f.exposure))
-                        
-                    if (f.telescope and f.telescope != 'UNKNOWN' and 
-                        f.filter and f.filter not in ['UNKNOWN', 'NONE']):
-                        if f.obs_date:
-                            flat_nights[(f.camera, f.telescope, f.filter)].add(f.obs_date)
-            
-            # Calculate GAPS - what's needed but not covered
-            gap_darks = needed_darks - covered_darks
-            gap_bias = needed_bias - covered_bias
+                        needed_darks[(f.camera, f.exposure)].add(f.gain)
             
             logger.info(f"Calibration analysis for session {session_id}:")
             logger.info(f"  Already covered - Darks: {covered_darks}, Bias: {covered_bias}; flat files in session: {len(session_flats)}")
-            logger.info(f"  Needed - Darks: {needed_darks}, Flats: {set(flat_nights)}, Bias: {needed_bias}")
-            logger.info(f"  Gaps to fill - Darks: {gap_darks}, Bias: {gap_bias} (flats are checked per night)")
+            logger.info(f"  Needed - Darks: {dict(needed_darks)}, Bias: {dict(needed_bias)}")
             
-            # Only search for calibration that fills the gaps
+            flat_lights, flat_sets = self._match_flats(
+                session, session_id, [f for f in light_files if f.camera and f.camera != 'UNKNOWN'], {f.id for f in session_flats})
             matches = {
-                'darks': self._find_matching_darks(session, light_sessions, gap_darks, light_dates),
-                'flats': self._find_matching_flats(session, flat_nights, session_flats),
-                'bias': self._find_matching_bias(session, light_sessions, gap_bias, light_dates),
+                'darks': self._find_matching_darks(session, needed_darks, light_dates, calibration_ids['DARK']),
+                'flat_lights': flat_lights,
+                'flat_sets': flat_sets,
+                'bias': self._find_matching_bias(session, needed_bias, light_dates, calibration_ids['BIAS']),
                 'already_has': {
                     'darks': len(covered_darks) > 0,
                     'flats': len(session_flats) > 0,
@@ -488,278 +585,195 @@ class ProcessingSessionManager:
             session.close()
 
 
-    def _find_closest_calibration_for_dates(self, calibration_files: List[FitsFile], 
-                                           target_dates: List[str],
-                                           max_days: Optional[int] = None) -> Optional[Tuple[List[FitsFile], int]]:
+    def _sets_by_session(self, files: List[FitsFile], light_gains: Set[Optional[int]], light_dates: Set[str],
+                         session_ids: Set[int], **details) -> List[CalibrationMatch]:
         """
-        Find the calibration files closest in time to the target dates.
-        
-        Args:
-            calibration_files: List of potential calibration files
-            target_dates: List of target observation dates (YYYY-MM-DD)
-            max_days: Maximum allowed days difference (None = no limit)
-            
-        Returns:
-            Tuple of (matching files, days_difference) or None if no match within range
-        """
-        if not calibration_files or not target_dates:
-            return None
-        
-        # Calculate the median date of the target light frames
-        target_datetimes = []
-        for date_str in target_dates:
-            try:
-                target_datetimes.append(datetime.strptime(date_str, '%Y-%m-%d'))
-            except:
-                continue
-        
-        if not target_datetimes:
-            return None
-        
-        target_datetimes.sort()
-        median_target = target_datetimes[len(target_datetimes) // 2]
-        
-        # Group calibration files by session and find closest
-        by_session = defaultdict(list)
-        for f in calibration_files:
-            if f.obs_date:
-                sid = f.imaging_session_id or 'UNKNOWN'
-                by_session[sid].append(f)
-        
-        closest_match = None
-        closest_days = None
-        
-        for sid, session_files in by_session.items():
-            # Get median date of this calibration session
-            cal_dates = []
-            for f in session_files:
-                if f.obs_date:
-                    try:
-                        cal_dates.append(datetime.strptime(f.obs_date, '%Y-%m-%d'))
-                    except:
-                        continue
-            
-            if not cal_dates:
-                continue
-            
-            cal_dates.sort()
-            median_cal = cal_dates[len(cal_dates) // 2]
-            
-            days_diff = abs((median_cal - median_target).days)
-            
-            # Check if within max_days limit (if specified)
-            if max_days is not None and days_diff > max_days:
-                continue
-            
-            # Track closest match
-            if closest_days is None or days_diff < closest_days:
-                closest_days = days_diff
-                closest_match = session_files
-        
-        if closest_match is None:
-            return None
-        
-        return (closest_match, closest_days)
-    
+        The darks or bias to choose from, one set per imaging session, closest first.
 
-    def _find_matching_darks(self, session, light_sessions: set, gap_combinations: set,
-                            light_dates: set) -> List[CalibrationMatch]:
+        For each gain the lights use, the closest set with that gain is suggested,
+        unless the processing set already has one as good. Without a set with
+        that gain, the closest of the others is. Age is measured from the middle light night to the
+        middle of the set, with no limit.
         """
-        Find dark frames only for camera+exposure combinations that aren't already covered.
-        Returns only ONE set of darks per (camera, exposure) - the closest to ALL light frames.
-        No time limit - will find the closest match regardless of age.
-        """
+        def middle_date(dates):
+            parsed = []
+            for date_str in dates:
+                try:
+                    parsed.append(datetime.strptime(date_str, '%Y-%m-%d'))
+                except (TypeError, ValueError):
+                    continue
+            return sorted(parsed)[len(parsed) // 2] if parsed else None
+
+        lights_date = middle_date(light_dates)
+        if lights_date is None:
+            return []
+
+        by_session = defaultdict(list)
+        for f in files:
+            by_session[f.imaging_session_id or 'UNKNOWN'].append(f)
+
+        sets = []
+        for sid, set_files in by_session.items():
+            set_date = middle_date(f.obs_date for f in set_files)
+            if set_date is None:
+                continue
+            sets.append(CalibrationMatch(
+                capture_session_id=sid,
+                capture_date=set_date.strftime('%Y-%m-%d'),
+                file_count=len(set_files),
+                files=[f for f in set_files if f.id not in session_ids],
+                gains=sorted({f.gain for f in set_files if f.gain is not None}),
+                light_gains=sorted(g for g in light_gains if g is not None),
+                days_from_lights=abs((set_date - lights_date).days),
+                **details
+            ))
+        sets.sort(key=lambda m: (m.days_from_lights, m.capture_session_id))
+
+        def gain_rank(match, gain):
+            if gain is None or gain in match.gains:
+                return 0
+            return 2 if match.gains else 1  # not recorded is better than different
+
+        for gain in light_gains if sets else ():
+            best = min(gain_rank(m, gain) for m in sets)
+            fitting = [m for m in sets if gain_rank(m, gain) == best]
+            if not any(len(m.files) < m.file_count for m in fitting):
+                fitting[0].suggested = True
+        return sets
+
+    def _find_matching_darks(self, session, needed_combinations: Dict[Tuple[str, float], Set[Optional[int]]],
+                             light_dates: Set[str], session_ids: Set[int]) -> List[CalibrationMatch]:
+        """Find the dark sets for each camera and exposure the lights use, given with their gains."""
         matches = []
-        
-        # Convert set to list for matching (use ALL dates, not clusters)
-        all_light_dates = list(light_dates) if light_dates else []
-        
-        for camera, exposure in gap_combinations:
-            # Query for ALL matching darks
-            query = session.query(FitsFile).filter(
+        for (camera, exposure), light_gains in sorted(needed_combinations.items(), key=lambda item: item[0]):
+            darks = session.query(FitsFile).filter(
                 FitsFile.frame_type == 'DARK',
                 FitsFile.camera == camera,
                 FitsFile.exposure == exposure,
-                FitsFile.migration_ready == True
-            )
-            
-            all_darks = query.all()
-            
-            if not all_darks:
-                continue
-            
-            # Find the single closest match to ALL light dates
-            result = self._find_closest_calibration_for_dates(
-                all_darks, 
-                all_light_dates,
-                max_days=None  # No time limit for darks
-            )
-            
-            if result:
-                matched_files, days_diff = result
-                
-                # Get the session ID and date from the matched files
-                sid = matched_files[0].imaging_session_id or 'UNKNOWN'
-                obs_date = matched_files[0].obs_date if matched_files[0].obs_date else 'Unknown'
-                
-                matches.append(CalibrationMatch(
-                    capture_session_id=sid,
-                    camera=camera,
-                    telescope=None,
-                    filters=[],
-                    capture_date=obs_date,
-                    frame_type='DARK',
-                    file_count=len(matched_files),
-                    exposure_times=[exposure],
-                    files=matched_files,
-                    matched_light_dates=all_light_dates,
-                    days_from_lights=days_diff
-                ))
-        
+                (FitsFile.migration_ready == True) | FitsFile.id.in_(session_ids)
+            ).all()
+            matches += self._sets_by_session(
+                darks, light_gains, light_dates, session_ids, frame_type='DARK', camera=camera,
+                telescope=None, filters=[], exposure_times=[exposure])
         return matches
 
-
-    def _find_matching_flats(self, session, flat_nights: Dict[Tuple[str, str, str], Set[str]],
-                            session_flats: List[FitsFile],
-                            max_days: int = 90) -> List[CalibrationMatch]:
+    def _match_flats(self, session, session_id: str, lights: List[FitsFile], session_ids: Set[int],
+                     max_days: int = 90, max_options: int = 8) -> Tuple[List[Dict], List[Dict]]:
         """
-        Find the flats each light night should use, night by night.
+        Match flats to every imaging session, for each camera, telescope and filter.
 
-        A night uses its own flats when it has any, otherwise the closest set
-        within max_days. Only files not already in the processing session are
-        returned, and a set serving several nights is returned once, with
-        days_from_lights giving the furthest of those nights.
+        flat_grouping.rank_sets() orders the sets for each group of lights: one
+        imaging session at one camera angle. The first is the best match if it is
+        within max_days, unless another was picked before. The next ones, of any
+        age, are offered as alternatives.
 
-        Args:
-            flat_nights: (camera, telescope, filter) -> dates with light frames
-            session_flats: Flats already in the processing session
+        Returns:
+            (light groups with their options, the flat sets those refer to)
         """
-        def parse(date_str):
-            try:
-                return datetime.strptime(date_str, '%Y-%m-%d')
-            except (TypeError, ValueError):
-                logger.warning(f"Could not parse date: {date_str}")
-                return None
+        picked = dict(session.query(ProcessingSessionFile.fits_file_id, ProcessingSessionFile.flat_set).filter(
+            ProcessingSessionFile.processing_session_id == session_id,
+            ProcessingSessionFile.flat_set.isnot(None)))
 
-        session_ids = {f.id for f in session_flats}
-        matches = []
+        by_combo = defaultdict(list)
+        for f in lights:
+            if f.telescope and f.telescope != 'UNKNOWN' and f.filter and f.filter not in ('UNKNOWN', 'NONE') and f.obs_date:
+                by_combo[(f.camera, f.telescope, f.filter, f.filter_id)].append(f)
+        names = filter_catalog.labels(session, {f.filter_id for f in lights})
 
-        for (camera, telescope, filter_name), nights in sorted(flat_nights.items()):
-            available = session.query(FitsFile).filter(
+        light_groups, sets = [], []
+        for (camera, telescope, filter_name, filter_id), combo_lights in sorted(
+                by_combo.items(), key=lambda item: (*item[0][:3], item[0][3] or 0)):
+            combo = {'camera': camera, 'telescope': telescope, 'filter': names.get(filter_id, filter_name)}
+            flat_sets = flat_grouping.split_sets(session.query(FitsFile).filter(
                 FitsFile.frame_type == 'FLAT',
                 FitsFile.camera == camera,
                 FitsFile.telescope == telescope,
-                FitsFile.filter == filter_name,
+                filter_catalog.same_filter(filter_id, filter_name),
                 (FitsFile.migration_ready == True) | FitsFile.id.in_(session_ids)
-            ).all()
+            ).all())
+            in_session = {key for key, files in flat_sets.items() if any(f.id in session_ids for f in files)}
+            offered = set()
 
-            # A flat set is one imaging session's flats from one date
-            flat_sets = defaultdict(list)
-            for f in available:
-                if f.obs_date:
-                    flat_sets[(f.obs_date, f.imaging_session_id or 'UNKNOWN')].append(f)
-            set_dates = {key: parse(key[0]) for key in flat_sets}
-            in_session = {key for key, files in flat_sets.items()
-                          if any(f.id in session_ids for f in files)}
+            for light_key, files in sorted(flat_grouping.split_sets(combo_lights).items(),
+                                           key=lambda item: (item[0][0], item[0][1], item[0][2] or 0)):
+                ranked = flat_grouping.rank_sets(light_key, files, flat_sets, prefer=in_session)
+                chosen = flat_grouping.find_set(picked.get(files[0].id), [key for key, _ in ranked])
+                best = ranked[0][0] if ranked and ranked[0][1] <= max_days else None
+                options = [(key, days) for i, (key, days) in enumerate(ranked) if i < max_options or key == chosen]
+                offered.update(key for key, _ in options)
+                light_groups.append({
+                    **combo,
+                    'date': light_key[0],
+                    'imaging_session_id': light_key[1],
+                    'angle': light_key[2],
+                    'lights': len(files),
+                    'light_ids': [f.id for f in files],
+                    'best': best and flat_grouping.set_id(best),
+                    'picked': chosen and flat_grouping.set_id(chosen),
+                    'options': [{
+                        'set': flat_grouping.set_id(key),
+                        'days': days,
+                        'angle_mismatch': flat_grouping.angle_mismatch(light_key[2], key[2]),
+                    } for key, days in options],
+                })
 
-            nights_by_set = defaultdict(list)  # set key -> [(night, days apart)]
-            for night in sorted(nights):
-                own = [key for key in flat_sets if key[0] == night]
-                if own:
-                    for key in own:
-                        nights_by_set[key].append((night, 0))
-                    continue
+            sets += [{
+                **combo,
+                'set': flat_grouping.set_id(key),
+                'date': key[0],
+                'imaging_session_id': key[1],
+                'angle': key[2],
+                'file_count': len(files),
+                'file_ids': [f.id for f in files if f.id not in session_ids],
+            } for key, files in flat_sets.items() if key in offered]
 
-                night_date = parse(night)
-                if night_date is None:
-                    continue
-                candidates = [(abs((d - night_date).days), key not in in_session, key)
-                              for key, d in set_dates.items() if d is not None]
-                if candidates:
-                    # On a tie, prefer a set the session already has
-                    days, _, key = min(candidates)
-                    if days <= max_days:
-                        nights_by_set[key].append((night, days))
+        return light_groups, sets
 
-            for key, used_by in sorted(nights_by_set.items()):
-                new_files = [f for f in flat_sets[key] if f.id not in session_ids]
-                if not new_files:
-                    continue
-                obs_date, sid = key
-                matches.append(CalibrationMatch(
-                    capture_session_id=sid,
-                    camera=camera,
-                    telescope=telescope,
-                    filters=[filter_name],
-                    capture_date=obs_date,
-                    frame_type='FLAT',
-                    file_count=len(new_files),
-                    exposure_times=[],
-                    files=new_files,
-                    matched_light_dates=[night for night, _ in used_by],
-                    days_from_lights=max(days for _, days in used_by)
-                ))
-
-        return matches
-
-    def _find_matching_bias(self, session, light_sessions: set, gap_cameras: set,
-                           light_dates: set) -> List[CalibrationMatch]:
+    def set_flat_choices(self, session_id: str, choices: List[Dict]) -> None:
         """
-        Find bias frames only for cameras that aren't already covered.
-        Returns only ONE set of bias per camera - the closest to ALL light frames.
-        No time limit - will find the closest match regardless of age.
+        Remember which flat set was picked for some lights, then re-sort the folders.
+
+        Args:
+            choices: {'light_ids': [...], 'set': flat_grouping.set_id() or None for the best match}
         """
+        session = self.db_service.db_manager.get_session()
+        try:
+            changed = 0
+            for choice in choices:
+                changed += session.query(ProcessingSessionFile).filter(
+                    ProcessingSessionFile.processing_session_id == session_id,
+                    ProcessingSessionFile.subfolder == 'lights',
+                    ProcessingSessionFile.fits_file_id.in_(choice['light_ids'])
+                ).update({'flat_set': choice['set']}, synchronize_session=False)
+            session.commit()
+            ps = session.get(ProcessingSession, session_id)
+            regroup = bool(changed and ps and self.is_flat_grouped(session, ps))
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+        if regroup:
+            self._regroup_after_change(session_id)
+
+    def _find_matching_bias(self, session, needed_cameras: Dict[str, Set[Optional[int]]],
+                            light_dates: Set[str], session_ids: Set[int]) -> List[CalibrationMatch]:
+        """Find the bias sets for each camera the lights use, given with its gains."""
         matches = []
-        
-        # Convert set to list for matching (use ALL dates, not clusters)
-        all_light_dates = list(light_dates) if light_dates else []
-        
-        for camera in gap_cameras:
-            # Query for ALL matching bias
-            query = session.query(FitsFile).filter(
+        for camera, light_gains in sorted(needed_cameras.items(), key=lambda item: item[0]):
+            bias = session.query(FitsFile).filter(
                 FitsFile.frame_type == 'BIAS',
                 FitsFile.camera == camera,
-                FitsFile.migration_ready == True
-            )
-            
-            all_bias = query.all()
-            
-            if not all_bias:
-                continue
-            
-            # Find the single closest match to ALL light dates
-            result = self._find_closest_calibration_for_dates(
-                all_bias, 
-                all_light_dates,
-                max_days=None  # No time limit for bias
-            )
-            
-            if result:
-                matched_files, days_diff = result
-                
-                # Get the session ID and date from the matched files
-                sid = matched_files[0].imaging_session_id or 'UNKNOWN'
-                obs_date = matched_files[0].obs_date if matched_files[0].obs_date else 'Unknown'
-                
-                matches.append(CalibrationMatch(
-                    capture_session_id=sid,
-                    camera=camera,
-                    telescope=None,
-                    filters=[],
-                    capture_date=obs_date,
-                    frame_type='BIAS',
-                    file_count=len(matched_files),
-                    exposure_times=[],
-                    files=matched_files,
-                    matched_light_dates=all_light_dates,
-                    days_from_lights=days_diff
-                ))
-        
+                (FitsFile.migration_ready == True) | FitsFile.id.in_(session_ids)
+            ).all()
+            matches += self._sets_by_session(
+                bias, light_gains, light_dates, session_ids, frame_type='BIAS', camera=camera,
+                telescope=None, filters=[], exposure_times=[])
         return matches
 
     def add_calibration_to_session(self, session_id: str, 
                                  calibration_matches: Dict[str, List[CalibrationMatch]]) -> bool:
-        """Add selected calibration files to processing session."""
+        """Add selected calibration files to processing set."""
         all_files = []
         
         # Collect all files from selected matches
@@ -775,7 +789,7 @@ class ProcessingSessionManager:
         return self.add_files_to_session(session_id, file_ids)
     
     def _create_folder_structure(self, session_folder: Path):
-        """Create the processing session folder structure."""
+        """Create the processing set folder structure."""
         folders = [
             session_folder / "raw" / "calibration" / "darks",
             session_folder / "raw" / "calibration" / "bias",
@@ -818,7 +832,7 @@ class ProcessingSessionManager:
     
     def _stage_files(self, session_folder: Path, files: List[FitsFile], 
                     session_id: str, grouped: bool = False) -> List[Dict]:
-        """Create symbolic links for files in the processing session.
+        """Create symbolic links for files in the processing set.
 
         In the grouped layout, lights and flats start in the unmatched folder and
         group_flats() then moves them to the right one.
@@ -900,7 +914,7 @@ class ProcessingSessionManager:
     def _create_session_info_file(self, session_folder: Path, session_id: str, 
                                     name: str, objects: List[str], frame_counts: Dict[str, int],
                                     notes: Optional[str], files: Optional[List[FitsFile]] = None):
-        """Create a markdown info file for the processing session in centralized location."""
+        """Create a markdown info file for the processing set in centralized location."""
         
         # Store markdown in centralized Session_Notes folder from config
         # Extract year from session_id (format: YYYYMMDD_...)
@@ -927,9 +941,9 @@ class ProcessingSessionManager:
         
         raw_tree = self._raw_tree(session_id)
         
-        content = f"""# Processing Session: {name}
+        content = f"""# Processing Set: {name}
 
-**Session ID:** `{session_id}`  
+**Set ID:** `{session_id}`  
 **Created:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}  
 **Status:** Not Started  
 
@@ -977,7 +991,7 @@ class ProcessingSessionManager:
 _No processing steps completed yet_
 
 ---
-*Generated by FITS Cataloger Processing Session Manager*
+*Generated by FITS Cataloger Processing Set Manager*
 """
     
         with open(info_file, 'w') as f:
@@ -1007,6 +1021,8 @@ _No processing steps completed yet_
         if not cal_files:
             return "_No calibration frames in this session_"
         
+        filter_names = self._filter_labels(cal_files)
+
         # Group by imaging session, frame type, filter (for flats), exposure (for darks), and binning
         from collections import defaultdict
         calibration_data = defaultdict(int)
@@ -1015,7 +1031,7 @@ _No processing steps completed yet_
             imaging_session = f.imaging_session_id if f.imaging_session_id else 'UNKNOWN'
             date = f.obs_date if f.obs_date else 'Unknown'
             frame_type = f.frame_type
-            filter_name = f.filter if f.filter and f.filter not in ['UNKNOWN', 'NONE'] else '-'
+            filter_name = filter_names.get(f.filter_id, f.filter) if f.filter and f.filter not in ['UNKNOWN', 'NONE'] else '-'
             if frame_type == "DARK":
                 exposure = int(f.exposure) if f.exposure else 0
             else:
@@ -1050,6 +1066,13 @@ _No processing steps completed yet_
 
 
         
+    def _filter_labels(self, files: List[FitsFile]) -> Dict[int, str]:
+        session = self.db_service.db_manager.get_session()
+        try:
+            return filter_catalog.labels(session, {f.filter_id for f in files})
+        finally:
+            session.close()
+
     def _build_acquisition_table(self, session_id: str, files: Optional[List[FitsFile]] = None) -> str:
         """Build acquisition details table for light frames in Astrobin format."""
         
@@ -1071,6 +1094,8 @@ _No processing steps completed yet_
         if not light_files:
             return "_No light frames in this session_"
         
+        filter_names = self._filter_labels(light_files)
+
         # Group by imaging session, date, filter, exposure, and binning
         from collections import defaultdict
         acquisition_data = defaultdict(int)
@@ -1078,7 +1103,7 @@ _No processing steps completed yet_
         for f in light_files:
             imaging_session = f.imaging_session_id if f.imaging_session_id else 'UNKNOWN'
             date = f.obs_date if f.obs_date else 'Unknown'
-            filter_name = f.filter if f.filter and f.filter not in ['UNKNOWN', 'NONE'] else 'No Filter'
+            filter_name = filter_names.get(f.filter_id, f.filter) if f.filter and f.filter not in ['UNKNOWN', 'NONE'] else 'No Filter'
             exposure = int(f.exposure) if f.exposure else 0
             binning = f.binning_x if f.binning_x else 1
             
@@ -1101,6 +1126,20 @@ _No processing steps completed yet_
         return table
 
     
+    def write_processing_history(self, session_id: str) -> None:
+        """Put the history of the final images in the set's notes. Everything else in the file stays."""
+        info_file = Path(self.config.paths.notes_dir) / 'Processing_Sessions' / session_id[:4] / f'{session_id}.md'
+        session = self.db_service.db_manager.get_session()
+        try:
+            text = final_images.notes(session, session_id)
+        finally:
+            session.close()
+        if text and info_file.is_file():
+            old = info_file.read_text()
+            new = final_images.with_notes(old, text)
+            if new != old:
+                info_file.write_text(new)
+
     def _update_session_info_file(self, session_folder: Path, ps: ProcessingSession):
         """Update the session info file with current session data, preserving custom notes."""
         import re
@@ -1187,9 +1226,9 @@ _No processing steps completed yet_
             default_references = '- **AstroBin URL:** _TBD_\n- **Social Media:** _TBD_'
 
             # Reconstruct file with updated sections and preserved custom content
-            content = f"""# Processing Session: {ps.name}
+            content = f"""# Processing Set: {ps.name}
 
-**Session ID:** `{ps.id}`
+**Set ID:** `{ps.id}`
 **Created:** {ps.created_at.strftime('%Y-%m-%d %H:%M:%S') if ps.created_at else datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
 **Status:** {ps.status or 'Not Started'}
 
@@ -1227,11 +1266,12 @@ _No processing steps completed yet_
 {preserved_sections.get('Processing History', '_No processing steps completed yet_')}
 
 ---
-*Generated by FITS Cataloger Processing Session Manager*
+*Generated by FITS Cataloger Processing Set Manager*
 """
 
             with open(info_file, 'w') as f:
                 f.write(content)
+            self.write_processing_history(ps.id)
 
             logger.debug(f"Updated session info file preserving custom sections: {info_file}")
         else:
@@ -1240,7 +1280,7 @@ _No processing steps completed yet_
                                          frame_counts, ps.notes, None)
         
     def list_processing_sessions(self, status_filter: Optional[str] = None) -> List[ProcessingSessionInfo]:
-        """List all processing sessions with optional status filter."""
+        """List all processing sets with optional status filter."""
         session = self.db_service.db_manager.get_session()
         
         try:
@@ -1295,7 +1335,7 @@ _No processing steps completed yet_
             session.close()    
     
     def get_processing_session(self, session_id: str) -> Optional[ProcessingSessionInfo]:
-        """Get details for a specific processing session."""
+        """Get details for a specific processing set."""
         sessions = self.list_processing_sessions()
         for session in sessions:
             if session.id == session_id:
@@ -1304,7 +1344,7 @@ _No processing steps completed yet_
     
     def update_session_status(self, session_id: str, status: str, 
                             notes: Optional[str] = None) -> bool:
-        """Update processing session status and optionally notes."""
+        """Update processing set status and optionally notes."""
         valid_statuses = ['not_started', 'in_progress', 'complete']
         if status not in valid_statuses:
             raise ValueError(f"Invalid status. Must be one of: {valid_statuses}")
@@ -1338,7 +1378,7 @@ _No processing steps completed yet_
             session_folder = Path(ps.folder_path)
             self._update_session_info_file(session_folder, ps)
 
-            logger.info(f"Updated processing session {session_id} status: {old_status} -> {status}")
+            logger.info(f"Updated processing set {session_id} status: {old_status} -> {status}")
             return True
             
         except Exception as e:
@@ -1348,8 +1388,22 @@ _No processing steps completed yet_
         finally:
             session.close()
     
-    def delete_processing_session(self, session_id: str, remove_files: bool = True) -> bool:
-        """Delete a processing session and optionally remove staged files."""
+    def notes_path(self, session_id: str) -> Path:
+        """Where the session's Markdown notes are kept (they may not exist)."""
+        try:
+            year = int(session_id[:4])
+        except ValueError:
+            year = datetime.now().year
+        return Path(self.config.paths.notes_dir) / "Processing_Sessions" / str(year) / f"{session_id}.md"
+
+    def delete_processing_session(self, session_id: str, remove_files: bool = False,
+                                  remove_notes: bool = False) -> bool:
+        """
+        Delete a processing set's records.
+
+        remove_files also deletes its whole folder, including the final images.
+        Links to the original FITS files go with it, the originals don't.
+        """
         session = self.db_service.db_manager.get_session()
         
         try:
@@ -1360,39 +1414,26 @@ _No processing steps completed yet_
             if not ps:
                 return False
             
-            folder_path = Path(ps.folder_path)
-            
+            # The folder goes first: if that fails, the session is still there to try again
+            folder_path = Path(ps.folder_path) if ps.folder_path else None
+            if remove_files and folder_path and folder_path.exists():
+                processing_dir = Path(self.config.paths.processing_dir).resolve()
+                if processing_dir not in folder_path.resolve().parents:
+                    raise ValueError(f"{folder_path} is not inside the processing folder, so it was not deleted")
+                shutil.rmtree(folder_path)
+                logger.info(f"Removed processing set folder: {folder_path}")
+
             # Delete database records (cascade will handle ProcessingSessionFile)
             session.delete(ps)
             session.commit()
-            
-            # Remove folder and files if requested
-            if remove_files and folder_path.exists():
-                import shutil
-                shutil.rmtree(folder_path)
-                logger.info(f"Removed processing session folder: {folder_path}")
-            
-            # NEW: Always delete the session notes file
-            try:
-                # Extract year from session_id (format: YYYYMMDD_...)
+
+            if remove_notes:
                 try:
-                    year = int(session_id[:4])
-                except (ValueError, IndexError):
-                    year = datetime.now().year
-                
-                # Build path to notes file
-                notes_dir = Path(self.config.paths.notes_dir) / "Processing_Sessions" / str(year)
-                notes_file = notes_dir / f"{session_id}.md"
-                
-                # Delete notes file if it exists
-                if notes_file.exists():
-                    notes_file.unlink()
-                    logger.info(f"Removed processing session notes: {notes_file}")
-            except Exception as notes_error:
-                # Don't fail the whole deletion if notes deletion fails
-                logger.warning(f"Failed to delete notes file for {session_id}: {notes_error}")
-            
-            logger.info(f"Deleted processing session {session_id}")
+                    self.notes_path(session_id).unlink(missing_ok=True)
+                except OSError as e:
+                    logger.warning(f"Failed to delete notes file for {session_id}: {e}")
+
+            logger.info(f"Deleted processing set {session_id}")
             return True
             
         except Exception as e:
