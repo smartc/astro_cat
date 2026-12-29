@@ -7,7 +7,7 @@ const FinalImages = {
 
     components: { 'dash-picture': DashPicture },
 
-    data: () => ({ images: null, error: '', copied: '', saving: '' }),
+    data: () => ({ images: null, error: '', copied: '', manual: { name: '', text: '' }, saving: '' }),
 
     template: `
         <section v-if="error || images?.length" class="bg-white border border-gray-200 rounded-lg p-4 mb-6">
@@ -19,9 +19,12 @@ const FinalImages = {
                     <h4 class="font-semibold break-words">{{ image.name }}</h4>
                     <p class="text-sm text-gray-600">{{ image.finished_at ? 'Finished' : 'Saved' }} {{ time(image) }}<template v-if="image.project">, {{ image.project }}</template></p>
                     <div class="flex flex-wrap gap-2 mt-3">
-                        <a v-if="chosen(image).length" class="dash-button small primary" :href="csv(image)" download>Download acquisition CSV</a>
-                        <button v-if="image.description" type="button" class="dash-button small" @click="copy(image, $event)">{{ copied === image.name ? 'Copied' : 'Copy AstroBin description' }}</button>
+                        <button v-if="chosen(image).length" type="button" class="dash-button small primary" @click="copyCsv(image, $event)">{{ copied === image.name + '/csv' ? 'Copied' : 'Copy acquisition CSV' }}</button>
+                        <button v-if="image.description" type="button" class="dash-button small" @click="copy(image, image.name, image.description, $event.currentTarget)">{{ copied === image.name ? 'Copied' : 'Copy AstroBin description' }}</button>
                     </div>
+                    <label v-if="manual.name === image.name" class="block text-sm mt-3">Your browser didn't allow copying. Copy the text from here:
+                        <textarea readonly rows="5" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-mono text-xs" :value="manual.text" @focus="$event.target.select()"></textarea>
+                    </label>
 
                     <label v-if="image.views.length" class="block text-sm mt-3">
                         <span class="text-gray-600">{{ image.steps.length ? 'Made from' : 'This file has no processing history. Which image in the project is it?' }}</span>
@@ -78,7 +81,6 @@ const FinalImages = {
         chosen: (image) => image.exposures.filter(g => g.chosen),
         guessed: (image) => ['name', 'all'].includes(image.exposures[0]?.reason),
         several: (image) => new Set(image.exposures.map(g => g.object)).size > 1,
-        csv(image) { return `/api/final-images/${encodeURIComponent(this.setId)}/${encodeURIComponent(image.name)}/acquisition.csv`; },
 
         missing(image) {
             return [...new Set(this.chosen(image).filter(g => !g.astrobin_id && !g.no_filter).map(g => g.filter))];
@@ -122,14 +124,29 @@ const FinalImages = {
             return this.save(image, { exposures: chosen ? [...ids, group.id] : ids });
         },
 
-        async copy(image, event) {
+        async copy(image, key, text, button) {
+            this.manual = { name: '', text: '' };
             try {
-                await copyText(image.description, event.currentTarget);
-                this.copied = image.name;
+                await copyText(text, button);
+                this.copied = key;
                 setTimeout(() => { this.copied = ''; }, 2000);
             } catch (e) {
-                this.error = "Your browser didn't allow copying. The text is under Processing.";
+                this.manual = { name: image.name, text };
             }
+        },
+
+        async copyCsv(image, event) {
+            const button = event.currentTarget;
+            let text;
+            try {
+                text = (await ApiService.finalImages.acquisition(this.setId, image.name)).data;
+            } catch (e) {
+                console.error('Error loading the acquisition CSV:', e);
+                this.error = 'The acquisition CSV could not be made.';
+                return;
+            }
+            this.error = '';
+            await this.copy(image, `${image.name}/csv`, text, button);
         },
     },
 };

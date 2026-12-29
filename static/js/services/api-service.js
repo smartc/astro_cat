@@ -43,6 +43,7 @@ const ApiService = {
 
     finalImages: {
         getAll: (setId) => axios.get(`/api/final-images/${encodeURIComponent(setId)}`),
+        acquisition: (setId, name) => axios.get(`/api/final-images/${encodeURIComponent(setId)}/${encodeURIComponent(name)}/acquisition.csv`, { responseType: 'text' }),
         save: (setId, name, values) => axios.put(`/api/final-images/${encodeURIComponent(setId)}/${encodeURIComponent(name)}`, values),
     },
 

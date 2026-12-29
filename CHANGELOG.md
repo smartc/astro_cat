@@ -10,7 +10,7 @@
 
 ### Added
 
-- **Final Images** in the processing set window lists each final image. **Download acquisition CSV** makes a file for AstroBin's import, with the nights, filters, exposures, calibration, sky brightness, star size and temperature. It counts only the frames that PixInsight stacked when the project or the image lists them, and otherwise suggests exposures for you to check.
+- **Final Images** in the processing set window lists each final image. **Copy acquisition CSV** copies the details to paste into AstroBin's import, with the nights, filters, exposures, calibration, sky brightness, star size and temperature. It counts only the frames that PixInsight stacked when the project or the image lists them, and otherwise suggests exposures for you to check.
 - **Processing history**: AstroCat reads what was done to each final image from the PixInsight project in the set's `intermediate` folder, or from the XISF file. It puts the steps in the set's notes, with an entry for each image, and writes a short description to copy to AstroBin. Your own text in the notes stays. For a file without a history, such as a JPG, choose the image in the project once.
 - **A new Filters page**, under Equipment. Each filter has a plain name, such as L, its brand and model, its AstroBin ID with a link to its page there, and the names it has in FITS headers. Pages, notes and new folders use the plain name. When a processing set mixes two filters with the same name, it says which is which.
 - **New light frames are measured in the background** after an import: star size and roundness, signal and noise, and the sky. The footer shows the progress.
