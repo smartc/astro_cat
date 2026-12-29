@@ -42,6 +42,11 @@ const ApiService = {
         remove: (id) => axios.delete(`/api/filters/${id}`),
     },
 
+    finalImages: {
+        getAll: (setId) => axios.get(`/api/final-images/${encodeURIComponent(setId)}`),
+        save: (setId, name, values) => axios.put(`/api/final-images/${encodeURIComponent(setId)}/${encodeURIComponent(name)}`, values),
+    },
+
     quality: {
         ofImagingSession: (sessionId) => axios.get(`/api/quality/imaging-session/${encodeURIComponent(sessionId)}`),
         ofProcessingSet: (setId) => axios.get(`/api/quality/processing-set/${encodeURIComponent(setId)}`),

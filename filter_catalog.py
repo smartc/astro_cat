@@ -98,6 +98,12 @@ def seed(db, config_equipment=None) -> None:
         db.commit()
 
 
+def find(db, name: Optional[str]) -> Optional[Filter]:
+    """The filter that has this name in FITS headers."""
+    known = db.get(FilterName, key(name)) if name else None
+    return known and db.get(Filter, known.filter_id)
+
+
 def set_filter(db, files, f: Filter) -> int:
     """Record a filter for the files of a query."""
     return files.update({FitsFile.filter_id: f.id, FitsFile.filter: f.name}, synchronize_session=False)

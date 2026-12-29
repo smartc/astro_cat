@@ -232,3 +232,10 @@
     .filter-list li > button { grid-column: 2; grid-row: 1; }
 }
 .filter-unknown select { max-width: 100%; }
+
+/* Final images of a processing set */
+.final-image { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; padding: 16px 0; border-top: 1px solid #e5e7eb; }
+.final-image:first-of-type { margin-top: 12px; }
+.final-image-picture { width: 100%; aspect-ratio: 4 / 3; border-radius: 6px; object-fit: cover; }
+.final-image-steps { list-style: disc; margin: 8px 0 0 20px; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .final-image { grid-template-columns: 1fr; } .final-image-picture { max-width: 260px; } }

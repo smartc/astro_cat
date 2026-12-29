@@ -169,6 +169,8 @@ The labels come from the Messier, NGC, IC, Sharpless, Barnard and LDN catalogs a
 
 After an import, AstroCat measures the stars in each new light frame in the background, newest first: how large and how round they are, the signal of stars compared with the noise, and the brightness of the sky. The footer shows how far it is. It waits while files are uploaded, imported or moved, and only reads your files. The figures are kept in the catalog.
 
+**Final Images** in the processing set window lists each image in the set's `final` folder. It shows the steps from the PixInsight project, which it looks for in the `intermediate` folder, or from the XISF file. **Copy AstroBin description** has them as a short text, and the set's notes get them as a list. **Download acquisition CSV** makes the file for AstroBin: on the image's page there, choose Edit, Acquisition, Import. Check what it includes first, because not every image says which frames it was made from. Filters need their AstroBin ID on the Filters page. `python processing_history.py <image.xisf or project.pxiproject>` shows the steps on the command line.
+
 Open **Quality** under a target in the imaging session or processing set window to see them by filter, in a graph of every frame, and in a list of flagged frames. A frame is flagged when its stars are much larger than in the best quarter of your frames of the same target, equipment, filter and exposure, when they are stretched, or when their signal is weak. Flags only point out frames to look at. You can change the limits under **Frame Quality** on the Configuration page.
 
 ## Processing sets

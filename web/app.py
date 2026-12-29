@@ -365,7 +365,7 @@ from web.routes import (
     login,
     passkeys,
     sky,
-    quality, filters,
+    quality, filters, final_images,
 )
 
 # Register all routers
@@ -390,5 +390,6 @@ app.include_router(passkeys.router)
 app.include_router(sky.router)
 app.include_router(quality.router)
 app.include_router(filters.router)
+app.include_router(final_images.router)
 
 logger.info("✓ All routes registered")

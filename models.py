@@ -390,6 +390,31 @@ class ImagingSession(Base):
     )
 
 
+class FinalImage(Base):
+    """What is known about a final image of a processing set. See final_images.py."""
+    __tablename__ = 'final_images'
+
+    processing_session_id = Column(String(50), ForeignKey('processing_sessions.id', ondelete='CASCADE'), primary_key=True)
+    name = Column(String(255), primary_key=True)  # the file's, without its type
+    view = Column(String(300))  # project image that the user chose, if the file has no history
+
+    # From its processing history
+    signature = Column(String(64))  # of the files it was read from
+    project = Column(String(255))
+    finished_at = Column(String(30))  # the last step, in UTC
+    input = Column(String(500))
+    steps = Column(Text)  # JSON array of lines
+    step_count = Column(Integer)
+    incomplete = Column(Boolean)
+    description = Column(Text)
+    masters = Column(Text)  # JSON array
+    frames = Column(Text)  # JSON array of the stacked frames' names
+
+    # For AstroBin
+    exposures = Column(Text)  # JSON array of the groups that the user chose
+    bortle = Column(Integer)
+
+
 class ProcessingSession(Base):
     """
     User-created processing sets for selected FITS files.

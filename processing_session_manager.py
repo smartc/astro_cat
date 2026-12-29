@@ -15,6 +15,7 @@ import click
 from sqlalchemy.orm import Session
 
 import filter_catalog
+import final_images
 import flat_grouping
 from models import DatabaseService, FitsFile, ProcessingSession, ProcessingSessionFile
 from config import Config
@@ -1125,6 +1126,20 @@ _No processing steps completed yet_
         return table
 
     
+    def write_processing_history(self, session_id: str) -> None:
+        """Put the history of the final images in the set's notes. Everything else in the file stays."""
+        info_file = Path(self.config.paths.notes_dir) / 'Processing_Sessions' / session_id[:4] / f'{session_id}.md'
+        session = self.db_service.db_manager.get_session()
+        try:
+            text = final_images.notes(session, session_id)
+        finally:
+            session.close()
+        if text and info_file.is_file():
+            old = info_file.read_text()
+            new = final_images.with_notes(old, text)
+            if new != old:
+                info_file.write_text(new)
+
     def _update_session_info_file(self, session_folder: Path, ps: ProcessingSession):
         """Update the session info file with current session data, preserving custom notes."""
         import re
@@ -1256,6 +1271,7 @@ _No processing steps completed yet_
 
             with open(info_file, 'w') as f:
                 f.write(content)
+            self.write_processing_history(ps.id)
 
             logger.debug(f"Updated session info file preserving custom sections: {info_file}")
         else:

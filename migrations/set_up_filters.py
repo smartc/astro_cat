@@ -6,8 +6,9 @@ frame that has one of its names.
     python migrations/set_up_filters.py <database> <filters.json> --apply
 
 The file is a list of {"name", "product", "astrobin_id", "names"}, where "names"
-has the names in FITS headers and in the catalog that mean the filter. Files and
-folders aren't touched. The earlier list, filter_mappings, is left as it is for
+has the names in FITS headers and in the catalog that mean the filter. If a name
+meant another filter before some date, that filter has "earlier" with those names
+and the date: {"names": ["L"], "before": "2022-09-27"}. Files and folders aren't touched. The earlier list, filter_mappings, is left as it is for
 older versions of AstroCat. A list that is in use already isn't replaced.
 """
 
@@ -47,7 +48,12 @@ def main():
     columns = {row[1] for row in db.execute('PRAGMA table_info(fits_files)')}
     if 'filter_id' in columns and db.execute('SELECT 1 FROM fits_files WHERE filter_id IS NOT NULL LIMIT 1').fetchone():
         parser.error('Frames have a filter from the list already, so it is not replaced')
-    changes, linked, left = [], 0, []
+    changes, linked, left, dated = [], 0, [], []
+    for entry in entries:
+        for name in entry.get('earlier', {}).get('names', ()):
+            for kind, count in db.execute('SELECT frame_type, count(*) FROM fits_files WHERE lower(filter) = ? AND obs_date < ? GROUP BY 1',
+                                          (filter_catalog.key(name), entry['earlier']['before'])):
+                dated.append((name, count, kind, entry['earlier']['before'], entry['product']))
     for name, kinds, count in db.execute('''SELECT filter, group_concat(DISTINCT frame_type), count(*) FROM fits_files
                                             WHERE filter IS NOT NULL GROUP BY filter ORDER BY filter'''):
         entry = owner.get(filter_catalog.key(name))
@@ -64,6 +70,8 @@ def main():
     for old, new, product, count in changes:
         print(f'  {old:14} -> {new:12} {count:6,}  {product}')
     print(f'{linked:,} frames get a filter, {sum(c[3] for c in changes):,} of them another name')
+    for name, count, kind, before, product in dated:
+        print(f'  {name}, {count:,} {kind} before {before}: {product}')
     print('Not changed, no filter has the name:', ', '.join(left) or 'none')
     if known:
         print('Header names of the earlier list that no filter has:', ', '.join(known))
@@ -79,6 +87,12 @@ def main():
     for name in session.query(FilterName):
         filter_catalog.set_filter(session, session.query(FitsFile).filter(
             FitsFile.filter_id.is_(None), func.lower(FitsFile.filter) == name.key), session.get(Filter, name.filter_id))
+    for f, entry in zip(session.query(Filter).order_by(Filter.id).all(), entries):
+        if 'earlier' in entry:
+            names = [filter_catalog.key(n) for n in entry['earlier']['names']]
+            now = session.query(FilterName.filter_id).filter(FilterName.key.in_(names))
+            filter_catalog.set_filter(session, session.query(FitsFile).filter(
+                FitsFile.filter_id.in_(now), FitsFile.obs_date < entry['earlier']['before']), f)
     session.commit()
     done = session.query(FitsFile).filter(FitsFile.filter_id.isnot(None)).count()
     session.close()

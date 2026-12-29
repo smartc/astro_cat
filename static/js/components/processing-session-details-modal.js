@@ -245,6 +245,8 @@ const ProcessingSessionDetailsModal = {
                             <sky-framings :key="currentSessionDetails.id" :framings="framing.framings" :map="framing.map" :unplaced="framing.unplaced" :busy="removing" @remove="removeLights"></sky-framings>
                         </div>
 
+                        <final-images :set-id="currentSessionDetails.id"></final-images>
+
                         <!-- Notes -->
                         <div v-if="currentSessionDetails.notes" class="bg-yellow-50 p-4 rounded-lg border border-yellow-200 mb-6">
                             <h4 class="font-semibold text-yellow-800 mb-2">Notes</h4>
@@ -623,7 +625,8 @@ const ProcessingSessionDetailsModal = {
         'dash-picture': DashPicture,
         'sky-picture': SkyPicture,
         'sky-framings': SkyFramings,
-        'frame-quality': FrameQuality
+        'frame-quality': FrameQuality,
+        'final-images': FinalImages
     },
 
     computed: {

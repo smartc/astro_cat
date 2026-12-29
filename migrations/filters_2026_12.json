@@ -1,12 +1,25 @@
 [
   {
     "name": "L",
-    "product": null,
-    "astrobin_id": null,
+    "product": "Antlia Luminance 1.25\"",
+    "astrobin_id": 4428,
     "names": [
       "L",
       "Lum"
     ]
+  },
+  {
+    "name": "L",
+    "product": "ZWO Luminance 1.25\"",
+    "astrobin_id": 1958,
+    "names": [],
+    "earlier": {
+      "names": [
+        "L",
+        "Lum"
+      ],
+      "before": "2022-09-27"
+    }
   },
   {
     "name": "L",
@@ -19,12 +32,25 @@
   },
   {
     "name": "R",
-    "product": null,
-    "astrobin_id": null,
+    "product": "Antlia Red 1.25\"",
+    "astrobin_id": 4434,
     "names": [
       "R",
       "Red"
     ]
+  },
+  {
+    "name": "R",
+    "product": "ZWO Red 1.25\"",
+    "astrobin_id": 1956,
+    "names": [],
+    "earlier": {
+      "names": [
+        "R",
+        "Red"
+      ],
+      "before": "2022-09-27"
+    }
   },
   {
     "name": "R",
@@ -37,12 +63,25 @@
   },
   {
     "name": "G",
-    "product": null,
-    "astrobin_id": null,
+    "product": "Antlia Green 1.25\"",
+    "astrobin_id": 4423,
     "names": [
       "G",
       "Green"
     ]
+  },
+  {
+    "name": "G",
+    "product": "ZWO Green 1.25\"",
+    "astrobin_id": 1954,
+    "names": [],
+    "earlier": {
+      "names": [
+        "G",
+        "Green"
+      ],
+      "before": "2022-09-27"
+    }
   },
   {
     "name": "G",
@@ -55,12 +94,25 @@
   },
   {
     "name": "B",
-    "product": null,
-    "astrobin_id": null,
+    "product": "Antlia Blue 1.25\"",
+    "astrobin_id": 4403,
     "names": [
       "B",
       "Blue"
     ]
+  },
+  {
+    "name": "B",
+    "product": "ZWO Blue 1.25\"",
+    "astrobin_id": 1957,
+    "names": [],
+    "earlier": {
+      "names": [
+        "B",
+        "Blue"
+      ],
+      "before": "2022-09-27"
+    }
   },
   {
     "name": "B",
@@ -152,8 +204,8 @@
   },
   {
     "name": "Ha-35nm",
-    "product": null,
-    "astrobin_id": null,
+    "product": "Baader H-alpha 35nm",
+    "astrobin_id": 5012,
     "names": [
       "Ha-35nm",
       "Ha-35"
