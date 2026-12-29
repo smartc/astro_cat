@@ -73,11 +73,7 @@ const FiltersPanel = {
     `,
 
     computed: {
-        // The number in the AstroBin field, typed or from a page address
-        typedId() {
-            const text = this.editing.astrobin.trim();
-            return (/^(\d{1,9})$/.exec(text) || /astrobin\.com\/\S*?\/filter\/(\d{1,9})(?!\d)/.exec(text))?.[1];
-        },
+        typedId() { return AstroBin.number('filter', this.editing.astrobin); },
 
         // Names in the form that belong to another filter now
         taken() {
@@ -88,7 +84,7 @@ const FiltersPanel = {
     },
 
     methods: {
-        astrobinPage(id) { return `https://app.astrobin.com/equipment/explorer/filter/${id}`; },
+        astrobinPage: (id) => AstroBin.page('filter', id),
 
         lines() { return this.editing.names.split('\n').map(n => n.trim()).filter(Boolean); },
 

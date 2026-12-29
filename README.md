@@ -141,7 +141,7 @@ ssh user@server "rm -f /path/to/quarantine/.upload_token.$(hostname)"
 | Imaging Sessions | Browse capture sessions, edit their notes, and search by target, camera, telescope, filter, frame type and date. **Used in processing** finds the ones you haven't processed yet |
 | Processing Sets | Create and manage processing sets |
 | Operations | Import, review queue and cleanup |
-| Equipment | Cameras, telescopes, and filters with their header names and AstroBin IDs |
+| Equipment | Cameras, telescopes and filters, with links to their AstroBin pages. Filters also have their header names |
 | Configuration | Edit settings and control automatic import |
 
 The menu also opens the database browser.

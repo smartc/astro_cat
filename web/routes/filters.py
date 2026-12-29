@@ -2,10 +2,9 @@
 The filters and their names in FITS headers. See filter_catalog.py.
 """
 
-import re
 import sys
 from collections import defaultdict
-from typing import List, Optional
+from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -14,6 +13,7 @@ from sqlalchemy.orm import Session
 
 import filter_catalog
 from models import Filter, FilterName, FitsFile
+from web.astrobin import read_id
 from web.dependencies import get_db_session
 
 router = APIRouter(prefix="/api/filters")
@@ -26,15 +26,6 @@ class FilterValues(BaseModel):
     product: str = Field('', max_length=120)
     astrobin: str = Field('', max_length=300, description="AstroBin's number for the filter, or its page address")
     names: List[str] = Field(default=[], max_length=50)
-
-    def astrobin_id(self) -> Optional[int]:
-        text = self.astrobin.strip()
-        if not text:
-            return None
-        found = re.fullmatch(r'(\d{1,9})', text) or re.search(r'astrobin\.com/\S*?/filter/(\d{1,9})(?:\D|$)', text)
-        if not found:
-            raise HTTPException(status_code=422, detail="Enter the filter's number on AstroBin, or the address of its page there")
-        return int(found[1])
 
 
 class NameValues(BaseModel):
@@ -75,7 +66,7 @@ def _save(db: Session, f: Filter, values: FilterValues) -> dict:
         raise HTTPException(status_code=422, detail="Enter the name to show")
     if any(len(n) > 60 for n in names):
         raise HTTPException(status_code=422, detail="A name in the header can have up to 60 characters")
-    changed = filter_catalog.save(db, f, values.name.strip(), values.product.strip(), values.astrobin_id(), names)
+    changed = filter_catalog.save(db, f, values.name.strip(), values.product.strip(), read_id(values.astrobin, 'filter'), names)
     db.commit()
     use_changes(db)
     return {'id': f.id, 'files_changed': changed}

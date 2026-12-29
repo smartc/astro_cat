@@ -3,12 +3,14 @@ Equipment management API routes - Using Database.
 """
 
 import logging
+from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from models import Camera, Telescope
+from web.astrobin import read_id
 from web.dependencies import get_db_session
 
 logger = logging.getLogger(__name__)
@@ -27,6 +29,7 @@ class CameraModel(BaseModel):
     bin: int = 1
     rgb: bool = False
     comments: str = ""
+    astrobin: Optional[str] = None  # AstroBin's number or page address; None leaves it as it is
 
 
 class TelescopeModel(BaseModel):
@@ -37,6 +40,7 @@ class TelescopeModel(BaseModel):
     aperture: int
     subtype: str = ""
     comments: str = ""
+    astrobin: Optional[str] = None  # AstroBin's number or page address; None leaves it as it is
 
 
 # ============================================================================
@@ -61,7 +65,8 @@ async def get_all_equipment(db: Session = Depends(get_db_session)):
                 "pixel": cam.pixel_size,
                 "bin": 1,
                 "rgb": False,
-                "comments": cam.notes or ''
+                "comments": cam.notes or '',
+                "astrobin_id": cam.astrobin_id
             }
             for cam in cameras
         ]
@@ -74,7 +79,8 @@ async def get_all_equipment(db: Session = Depends(get_db_session)):
                 "focal": int(tel.focal_length),
                 "aperture": int(tel.aperture) if tel.aperture else 0,
                 "subtype": '',
-                "comments": tel.notes or ''
+                "comments": tel.notes or '',
+                "astrobin_id": tel.astrobin_id
             }
             for tel in telescopes
         ]
@@ -106,7 +112,8 @@ async def get_cameras(db: Session = Depends(get_db_session)):
             "pixel": cam.pixel_size,
             "bin": 1,
             "rgb": False,
-            "comments": cam.notes or ''
+            "comments": cam.notes or '',
+            "astrobin_id": cam.astrobin_id
         }
         for cam in cameras
     ]
@@ -126,6 +133,7 @@ async def add_camera(camera: CameraModel, db: Session = Depends(get_db_session))
         y_pixels=camera.y,
         pixel_size=camera.pixel,
         notes=camera.comments,
+        astrobin_id=read_id(camera.astrobin or '', 'camera'),
         active=True
     )
     
@@ -147,6 +155,8 @@ async def update_camera(camera: CameraModel, db: Session = Depends(get_db_sessio
     existing.y_pixels = camera.y
     existing.pixel_size = camera.pixel
     existing.notes = camera.comments
+    if camera.astrobin is not None:
+        existing.astrobin_id = read_id(camera.astrobin, 'camera')
     
     db.commit()
     
@@ -182,7 +192,8 @@ async def get_telescopes(db: Session = Depends(get_db_session)):
             "focal": int(tel.focal_length),
             "aperture": int(tel.aperture) if tel.aperture else 0,
             "subtype": '',
-            "comments": tel.notes or ''
+            "comments": tel.notes or '',
+            "astrobin_id": tel.astrobin_id
         }
         for tel in telescopes
     ]
@@ -201,6 +212,7 @@ async def add_telescope(telescope: TelescopeModel, db: Session = Depends(get_db_
         aperture=telescope.aperture,
         telescope_type=telescope.type,
         notes=telescope.comments,
+        astrobin_id=read_id(telescope.astrobin or '', 'telescope'),
         active=True
     )
     
@@ -222,6 +234,8 @@ async def update_telescope(telescope: TelescopeModel, db: Session = Depends(get_
     existing.aperture = telescope.aperture
     existing.telescope_type = telescope.type
     existing.notes = telescope.comments
+    if telescope.astrobin is not None:
+        existing.astrobin_id = read_id(telescope.astrobin, 'telescope')
     
     db.commit()
     

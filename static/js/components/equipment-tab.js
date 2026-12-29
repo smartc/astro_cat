@@ -75,6 +75,7 @@ const EquipmentTab = {
                                     <th @click="sortCameras('pixel')" class="px-4 py-2 text-right text-sm font-semibold text-gray-700 cursor-pointer hover:bg-gray-100">
                                         Pixel (µm) {{ getSortIcon('camera', 'pixel') }}
                                     </th>
+                                    <th class="px-4 py-2 text-left text-sm font-semibold text-gray-700">AstroBin</th>
                                     <th class="px-4 py-2 text-center text-sm font-semibold text-gray-700">Actions</th>
                                 </tr>
                             </thead>
@@ -85,6 +86,7 @@ const EquipmentTab = {
                                     <td class="px-4 py-2 text-right">{{ camera.x }}</td>
                                     <td class="px-4 py-2 text-right">{{ camera.y }}</td>
                                     <td class="px-4 py-2 text-right">{{ camera.pixel }}</td>
+                                    <td class="px-4 py-2 text-left"><a v-if="camera.astrobin_id" :href="astrobinPage(camera.astrobin_id)" target="_blank" rel="noopener" class="text-blue-600 hover:underline" :aria-label="camera.camera + ' on AstroBin, opens a new tab'">{{ camera.astrobin_id }}</a></td>
                                     <td class="px-4 py-2 text-center">
                                         <button @click="editCamera(camera)" class="text-blue-600 hover:text-blue-800 mr-2">Edit</button>
                                         <button @click="deleteCamera(camera)" class="text-red-600 hover:text-red-800">Delete</button>
@@ -117,6 +119,7 @@ const EquipmentTab = {
                                     <th @click="sortTelescopes('aperture')" class="px-4 py-2 text-right text-sm font-semibold text-gray-700 cursor-pointer hover:bg-gray-100">
                                         Aperture (mm) {{ getSortIcon('telescope', 'aperture') }}
                                     </th>
+                                    <th class="px-4 py-2 text-left text-sm font-semibold text-gray-700">AstroBin</th>
                                     <th class="px-4 py-2 text-center text-sm font-semibold text-gray-700">Actions</th>
                                 </tr>
                             </thead>
@@ -125,6 +128,7 @@ const EquipmentTab = {
                                     <td class="px-4 py-2 text-left">{{ telescope.scope }}</td>
                                     <td class="px-4 py-2 text-right">{{ telescope.focal }}</td>
                                     <td class="px-4 py-2 text-right">{{ telescope.aperture }}</td>
+                                    <td class="px-4 py-2 text-left"><a v-if="telescope.astrobin_id" :href="astrobinPage(telescope.astrobin_id)" target="_blank" rel="noopener" class="text-blue-600 hover:underline" :aria-label="telescope.scope + ' on AstroBin, opens a new tab'">{{ telescope.astrobin_id }}</a></td>
                                     <td class="px-4 py-2 text-center">
                                         <button @click="editTelescope(telescope)" class="text-blue-600 hover:text-blue-800 mr-2">Edit</button>
                                         <button @click="deleteTelescope(telescope)" class="text-red-600 hover:text-red-800">Delete</button>
@@ -219,6 +223,12 @@ const EquipmentTab = {
                             </div>
                         </div>
 
+                        <div class="mt-4">
+                            <label class="block text-sm font-medium mb-1" for="equipment-astrobin">AstroBin ID</label>
+                            <input id="equipment-astrobin" v-model="newItem.astrobin" type="text" maxlength="300" class="form-input" aria-describedby="equipment-astrobin-help">
+                            <p id="equipment-astrobin-help" class="text-sm text-gray-600 mt-1">The number, or the address of the page on AstroBin.</p>
+                            <a v-if="typedId" :href="astrobinPage(typedId)" target="_blank" rel="noopener" class="text-sm text-blue-600 hover:underline">Open {{ typedId }} on AstroBin</a>
+                        </div>
                     </div>
                     
                     <div class="modal-footer">
@@ -231,6 +241,8 @@ const EquipmentTab = {
     `,
     
     methods: {
+        astrobinPage(id) { return AstroBin.page(this.activeEquipmentType.slice(0, -1), id); },
+
         async loadEquipment() {
             try {
                 this.loading = true;
@@ -246,25 +258,25 @@ const EquipmentTab = {
         },
         
         addNewCamera() {
-            this.newItem = { camera: '', brand: '', type: 'CMOS', x: 0, y: 0, pixel: 0, bin: 1, rgb: false, comments: '' };
+            this.newItem = { camera: '', brand: '', type: 'CMOS', x: 0, y: 0, pixel: 0, bin: 1, rgb: false, comments: '', astrobin: '' };
             this.editingItem = null;
             this.showEditModal = true;
         },
         
         addNewTelescope() {
-            this.newItem = { scope: '', make: '', type: '', focal: 0, aperture: 0, subtype: '', comments: '' };
+            this.newItem = { scope: '', make: '', type: '', focal: 0, aperture: 0, subtype: '', comments: '', astrobin: '' };
             this.editingItem = null;
             this.showEditModal = true;
         },
         
         editCamera(camera) {
-            this.newItem = { ...camera };
+            this.newItem = { ...camera, astrobin: String(camera.astrobin_id || '') };
             this.editingItem = camera;
             this.showEditModal = true;
         },
         
         editTelescope(telescope) {
-            this.newItem = { ...telescope };
+            this.newItem = { ...telescope, astrobin: String(telescope.astrobin_id || '') };
             this.editingItem = telescope;
             this.showEditModal = true;
         },
@@ -347,6 +359,8 @@ const EquipmentTab = {
     },
 
     computed: {
+        typedId() { return AstroBin.number(this.activeEquipmentType.slice(0, -1), this.newItem.astrobin); },
+
         sortedCameras() {
             return [...this.cameras].sort((a, b) => {
                 let aVal = a[this.cameraSortBy];

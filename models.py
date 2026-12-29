@@ -290,6 +290,7 @@ class Camera(Base):
     active = Column(Boolean, default=True)
     # True = one-shot colour, False = mono. Synced from cameras.json; drives filter scoring.
     rgb = Column(Boolean)
+    astrobin_id = Column(Integer)
 
 
 class CameraFingerprint(Base):
@@ -333,6 +334,7 @@ class Telescope(Base):
     telescope_type = Column(String(20))
     notes = Column(Text)
     active = Column(Boolean, default=True)
+    astrobin_id = Column(Integer)
 
 
 class Filter(Base):
