@@ -5,6 +5,8 @@
 const FinalImages = {
     props: { setId: { type: String, required: true } },
 
+    emits: ['loaded'],
+
     components: { 'dash-picture': DashPicture },
 
     data: () => ({ images: null, error: '', copied: '', manual: { name: '', text: '' }, saving: '' }),
@@ -74,7 +76,10 @@ const FinalImages = {
         };
     },
 
-    watch: { setId: { immediate: true, handler() { this.images = null; this.load(); } } },
+    watch: {
+        setId: { immediate: true, handler() { this.images = null; this.load(); } },
+        images(images) { this.$emit('loaded', images); },
+    },
 
     methods: {
         time(image) { return new Date(image.finished_at || image.modified * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); },

@@ -245,7 +245,7 @@ const ProcessingSessionDetailsModal = {
                             <sky-framings :key="currentSessionDetails.id" :framings="framing.framings" :map="framing.map" :unplaced="framing.unplaced" :busy="removing" @remove="removeLights"></sky-framings>
                         </div>
 
-                        <final-images :set-id="currentSessionDetails.id"></final-images>
+                        <final-images :set-id="currentSessionDetails.id" @loaded="historyImages = $event"></final-images>
 
                         <!-- Notes -->
                         <div v-if="currentSessionDetails.notes" class="bg-yellow-50 p-4 rounded-lg border border-yellow-200 mb-6">
@@ -277,7 +277,7 @@ const ProcessingSessionDetailsModal = {
                                                 <span class="flex-1 text-gray-700">
                                                     {{ filter.exposure_breakdown[0].count }} × {{ filter.exposure_breakdown[0].exposure }}s
                                                 </span>
-                                                <span class="font-semibold text-gray-900 w-20 text-right">
+                                                <span class="font-semibold text-gray-900 whitespace-nowrap text-right">
                                                     {{ formatExposureTime(filter.exposure_breakdown[0].total) }}
                                                 </span>
                                             </div>
@@ -289,7 +289,7 @@ const ProcessingSessionDetailsModal = {
                                                 <span class="flex-1 text-gray-700">
                                                     {{ exp.count }} × {{ exp.exposure }}s
                                                 </span>
-                                                <span class="font-semibold text-gray-900 w-20 text-right">
+                                                <span class="font-semibold text-gray-900 whitespace-nowrap text-right">
                                                     {{ formatExposureTime(exp.total) }}
                                                 </span>
                                             </div>
@@ -303,6 +303,26 @@ const ProcessingSessionDetailsModal = {
                                             <div class="text-right">
                                                 <span class="text-gray-600 text-xs mr-3">{{ obj.total_files }} files</span>
                                                 <span class="font-bold text-indigo-700">{{ getTotalObjectTime(obj) }}</span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- What went into the final image, where PixInsight lists its frames -->
+                                    <div v-for="used in usedInFinal(obj)" :key="used.image" class="mt-6">
+                                        <h5 class="font-semibold text-gray-800">Used in the final image</h5>
+                                        <p class="text-sm text-gray-600 break-words">{{ used.image }}</p>
+                                        <div class="font-mono text-sm mt-2">
+                                            <div v-for="(group, i) in used.groups" :key="group.id" class="flex justify-between">
+                                                <span class="font-bold text-blue-800 w-32 flex-shrink-0 text-base">{{ group.filter === used.groups[i - 1]?.filter ? '' : group.filter }}</span>
+                                                <span class="flex-1 text-gray-700"><span class="whitespace-nowrap">{{ group.count }} of {{ group.frames }}</span> <span class="whitespace-nowrap">× {{ group.exposure }}s</span></span>
+                                                <span class="font-semibold text-gray-900 whitespace-nowrap text-right">{{ formatExposureTime(group.count * group.exposure) }}</span>
+                                            </div>
+                                            <div class="mt-4 pt-3 border-t-2 border-gray-400 flex justify-between items-center">
+                                                <span class="font-bold text-gray-800">USED</span>
+                                                <div class="text-right">
+                                                    <span class="text-gray-600 text-xs mr-3">{{ used.count }} of {{ obj.total_files }} files</span>
+                                                    <span class="font-bold text-indigo-700">{{ formatExposureTime(used.seconds) }}</span>
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
@@ -598,6 +618,7 @@ const ProcessingSessionDetailsModal = {
             processedFilesStats: null,
             loadingProcessedStats: false,
             finalImages: null,
+            historyImages: null,  // the same images, with the frames that went into them
             choosingImage: false,
             picture: null,  // where the session's picture points
             framing: null,  // how the light frames are framed
@@ -1036,6 +1057,22 @@ const ProcessingSessionDetailsModal = {
             const url = `/editor?session_id=${sessionId}&session_name=${encodeURIComponent(sessionName)}`;
             window.open(url, '_blank');
             this.closeSessionDetailsModal();
+        },
+
+        // The set's picture if it was made from this target, and otherwise the newest image that was.
+        // A list of one or none, for the template.
+        usedInFinal(obj) {
+            const picture = this.finalImages?.shown?.replace(/^.*\//, '').replace(/\.[^.]*$/, '');
+            const made = (this.historyImages || []).map(image => ({
+                image: image.name,
+                // Exposures that the user added by hand have no list of frames, and count in full as in the CSV
+                groups: image.exposures.some(g => g.used) ? image.exposures.filter(g => g.chosen && g.object === obj.name)
+                    .map(g => ({ ...g, count: g.used || g.frames })) : [],
+            })).filter(i => i.groups.length);
+            const used = made.find(i => i.image === picture) || made[0];
+            if (!used) return [];
+            const sum = (value) => used.groups.reduce((total, g) => total + value(g), 0);
+            return [{ ...used, count: sum(g => g.count), seconds: sum(g => g.count * g.exposure) }];
         },
 
         getTotalObjectTime(obj) {

@@ -6,6 +6,7 @@
 
 - **Cameras and telescopes are kept in the catalog.** What you change, add or delete on the Equipment page now applies to the next import and stays. The first start takes over what is in `cameras.json` and `telescopes.json`. After that the two files are no longer used, and a later version will leave them out. A camera or telescope that files were taken with can't be deleted.
 - The Imaging Sessions and Processing Sets pages can be searched by ID, or by part of one.
+- A target in the processing set window shows how many frames of each filter and exposure were **used in the final image**, and the hours. It appears when the PixInsight project or the image lists its frames.
 
 ### Changed
 
@@ -13,6 +14,7 @@
 - The tables have a column for the manufacturer, and filters have a field of their own for it. The first start fills it in from the filters' names for the usual brands.
 - Cameras, telescopes and filters show their light frames and hours in the table. The form also shows the imaging sessions, targets, dates, the targets with the most hours, and the calibration frames.
 - An imaging session's details say "(calibration only)" beside a processing set that uses none of its light frames.
+- Frames are flagged for a weak signal below 50% of the best quarter instead of 40%, which is closer to what WBPP leaves out. Limits that you saved yourself stay as they are.
 
 ### Fixed
 
