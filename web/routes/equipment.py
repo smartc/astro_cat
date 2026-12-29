@@ -7,6 +7,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import equipment_catalog
@@ -78,6 +79,11 @@ def _active(db: Session, table) -> list:
     return db.query(table).filter_by(active=True).order_by(table.id).all()
 
 
+def _files(db: Session, used) -> dict:
+    """How many files in the catalog were taken with each."""
+    return dict(db.query(used, func.count()).group_by(used).all())
+
+
 def _get(db: Session, table, name: str):
     row = db.query(table).filter_by(name=name, active=True).first()
     if not row:
@@ -122,7 +128,8 @@ def get_all_equipment(db: Session = Depends(get_db_session)) -> dict:
 
 @router.get("/cameras")
 def get_cameras(db: Session = Depends(get_db_session)) -> list:
-    return [_camera(c) for c in _active(db, Camera)]
+    files = _files(db, FitsFile.camera)
+    return [{**_camera(c), 'files': files.get(c.name, 0)} for c in _active(db, Camera)]
 
 
 @router.post("/cameras")
@@ -142,7 +149,8 @@ def delete_camera(name: str, db: Session = Depends(get_db_session)) -> dict:
 
 @router.get("/telescopes")
 def get_telescopes(db: Session = Depends(get_db_session)) -> list:
-    return [_telescope(t) for t in _active(db, Telescope)]
+    files = _files(db, FitsFile.telescope)
+    return [{**_telescope(t), 'files': files.get(t.name, 0)} for t in _active(db, Telescope)]
 
 
 @router.post("/telescopes")

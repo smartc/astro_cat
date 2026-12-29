@@ -6,6 +6,10 @@
 
 - **Cameras and telescopes are kept in the catalog.** What you change, add or delete on the Equipment page now applies to the next import and stays. The first start takes over what is in `cameras.json` and `telescopes.json`. After that the two files are no longer used, and a later version will leave them out. A camera or telescope that files were taken with can't be deleted.
 
+### Changed
+
+- The Equipment page shows cameras, telescopes and filters in the same kind of table, which can be sorted by any column. Click the first column to edit. **Delete** is now in the form and asks again, and a small arrow icon opens the AstroBin page.
+
 ## v1.12.0
 
 Changes since v1.11.0.

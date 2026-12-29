@@ -3,6 +3,7 @@
  */
 
 const FiltersPanel = {
+    components: { AstrobinLink, EquipmentFormButtons, EquipmentTable },
     data: () => ({ filters: [], unknown: [], loading: true, error: '', message: '', editing: null, saving: false, formError: '' }),
 
     template: `
@@ -28,18 +29,7 @@ const FiltersPanel = {
             </section>
 
             <p v-if="loading" class="text-gray-600">Loading…</p>
-            <ul v-else class="filter-list">
-                <li v-for="f in filters" :key="f.id">
-                    <div class="filter-name"><strong>{{ f.name }}</strong><span class="block text-sm text-gray-600">{{ f.product || 'Brand and model not entered' }}</span><span v-if="f.details" class="block text-sm text-gray-600">{{ f.details }}</span></div>
-                    <div class="filter-headers text-sm"><span class="text-gray-600">In headers: </span>{{ f.names.join(', ') || 'none' }}</div>
-                    <div class="filter-uses text-sm text-gray-600">{{ f.lights ? f.lights.toLocaleString() + ' lights, ' + f.cameras.join(', ') : 'No lights' }}</div>
-                    <div class="filter-astrobin text-sm">
-                        <a v-if="f.astrobin_id" :href="astrobinPage(f.astrobin_id)" target="_blank" rel="noopener" class="text-blue-600 hover:underline" :aria-label="f.label + ' on AstroBin, opens a new tab'">AstroBin {{ f.astrobin_id }}</a>
-                        <span v-else class="text-gray-600">No AstroBin ID</span>
-                    </div>
-                    <button type="button" class="dash-button small" :aria-label="'Edit ' + f.label" @click="edit(f)">Edit</button>
-                </li>
-            </ul>
+            <equipment-table v-else kind="filter" title="Filter" :rows="rows" :columns="columns" @edit="edit"></equipment-table>
 
             <div v-if="editing" data-dialog class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 300;">
                 <form class="bg-white rounded-lg w-full max-w-lg flex flex-col text-sm" style="max-height: 92vh;" role="dialog" aria-modal="true" aria-labelledby="filter-title" @submit.prevent="save">
@@ -58,24 +48,29 @@ const FiltersPanel = {
                             <textarea v-model="editing.names" rows="3" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal"></textarea>
                             <span v-if="taken.length" class="block mt-1 font-normal text-red-800">{{ taken.join('. ') }}. Saving moves the name and its frames to this filter.</span>
                         </label>
-                        <label class="block font-medium">AstroBin ID
-                            <input v-model="editing.astrobin" type="text" maxlength="300" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
-                            <span class="block mt-1 font-normal text-gray-600">The number, or the address of the filter's page on AstroBin.</span>
-                        </label>
-                        <p v-if="typedId" style="margin-top: 4px;"><a :href="astrobinPage(typedId)" target="_blank" rel="noopener" class="text-blue-600 hover:underline" aria-label="Open this filter on AstroBin, in a new tab">Open {{ typedId }} on AstroBin</a></p>
+                        <div>
+                            <div class="flex items-center gap-2"><label for="filter-astrobin" class="font-medium">AstroBin ID</label><astrobin-link v-if="typedId" :kind="'filter'" :id="typedId"></astrobin-link></div>
+                            <input id="filter-astrobin" v-model="editing.astrobin" type="text" maxlength="300" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal" aria-describedby="filter-astrobin-hint">
+                            <span id="filter-astrobin-hint" class="block mt-1 text-gray-600">The number, or the address of the filter's page on AstroBin.</span>
+                        </div>
                         <p v-if="formError" role="alert" class="text-red-800">{{ formError }}</p>
                     </div>
-                    <div class="flex justify-end gap-2 px-5 py-3 border-t bg-gray-50 rounded-b-lg">
-                        <button v-if="editing.id && !editing.files" type="button" class="dash-button danger" style="margin-right: auto;" :disabled="saving" @click="remove">Delete</button>
-                        <button type="button" data-dialog-close class="dash-button" :disabled="saving" @click="editing = null">Cancel</button>
-                        <button type="submit" class="dash-button primary" :disabled="saving">{{ saving ? 'Saving…' : 'Save' }}</button>
-                    </div>
+                    <equipment-form-buttons :name="editing.label" :saved="!!editing.id" :files="editing.files" :saving="saving" @cancel="editing = null" @remove="remove"></equipment-form-buttons>
                 </form>
             </div>
         </div>
     `,
 
     computed: {
+        columns: () => [
+            { key: 'headers', label: 'FITS header names' },
+            { key: 'lights', label: 'Light frames', number: true },
+            { key: 'used', label: 'Used with' },
+        ],
+        rows() {
+            return this.filters.map(f => ({ ...f, key: f.id, about: [f.product || 'Brand and model not entered', f.details].filter(Boolean), headers: f.names.join(', '), used: f.cameras.join(', '), item: f }));
+        },
+
         typedId() { return AstroBin.number('filter', this.editing.astrobin); },
 
         // Names in the form that belong to another filter now
@@ -87,8 +82,6 @@ const FiltersPanel = {
     },
 
     methods: {
-        astrobinPage: (id) => AstroBin.page('filter', id),
-
         lines() { return this.editing.names.split('\n').map(n => n.trim()).filter(Boolean); },
 
         async load() {

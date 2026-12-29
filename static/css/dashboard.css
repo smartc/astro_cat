@@ -222,14 +222,32 @@
 .picture-choice[aria-pressed="true"] { border-color: #257de0; }
 
 /* Filters, on the Equipment page */
-.filter-list { list-style: none; margin: 0; padding: 0; }
-.filter-list li { display: grid; grid-template-columns: 2fr 2fr 2fr 1fr auto; gap: 4px 16px; align-items: center; padding: 10px 0; border-top: 1px solid #e5e7eb; }
-.filter-headers { overflow-wrap: anywhere; }
+.equipment-table { width: 100%; border-collapse: collapse; }
+.equipment-table th { padding: 0; background: #f9fafb; text-align: left; white-space: nowrap; }
+.equipment-table th button { width: 100%; padding: 8px 16px; font-size: 14px; font-weight: 600; text-align: inherit; color: #374151; }
+.equipment-table th button:hover { background: #f3f4f6; }
+.equipment-table th span { color: #6b7280; }
+.equipment-table .number { text-align: right; font-variant-numeric: tabular-nums; }
+.equipment-table td { padding: 10px 16px; font-size: 14px; border-top: 1px solid #e5e7eb; overflow-wrap: anywhere; }
+.equipment-table td.equipment-name { width: 45%; padding: 0; }
+.equipment-name button { display: block; width: 100%; padding: 10px 16px; text-align: left; }
+.equipment-name button:hover { background: #f3f4f6; }
+.equipment-name strong { display: block; font-size: 16px; color: #1d4ed8; }
+.equipment-name button:hover strong { text-decoration: underline; }
+.equipment-name span { display: block; color: #4b5563; }
+.astrobin-id { display: inline-flex; align-items: center; gap: 2px; }
+.astrobin-link { display: inline-flex; padding: 4px; border-radius: 4px; color: #2563eb; }
+.astrobin-link:hover { background: #dbeafe; }
 .filter-unknown { margin-bottom: 20px; padding: 14px 16px; border-radius: 8px; background: #fffbeb; border: 1px solid #fcd34d; }
 @media (max-width: 800px) {
-    .filter-list li { grid-template-columns: 1fr auto; }
-    .filter-list li > div { grid-column: 1; }
-    .filter-list li > button { grid-column: 2; grid-row: 1; }
+    .equipment-table, .equipment-table tbody, .equipment-table tr, .equipment-table td { display: block; }
+    .equipment-table thead { display: none; }
+    .equipment-table tr { padding: 6px 0; border-top: 1px solid #e5e7eb; }
+    .equipment-table td, .equipment-table td.number { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 3px 0; border: 0; text-align: right; }
+    .equipment-table td::before { content: attr(data-label); flex: none; color: #4b5563; }
+    .equipment-table td.equipment-name { display: block; width: auto; text-align: left; }
+    .equipment-table td.equipment-name::before { content: none; }
+    .equipment-name button { padding: 6px 0; }
 }
 .filter-unknown select { max-width: 100%; }
 
