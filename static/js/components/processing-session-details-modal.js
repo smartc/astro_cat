@@ -268,64 +268,42 @@ const ProcessingSessionDetailsModal = {
                                 </div>
                                 
                                 <div class="p-6">
-                                    <!-- Filters Breakdown -->
-                                    <div class="font-mono text-sm space-y-3">
-                                        <div v-for="filter in obj.filters" :key="filter.filter">
-                                            <!-- First exposure on same line as filter name -->
-                                            <div v-if="filter.exposure_breakdown.length > 0" class="flex justify-between">
-                                                <span class="font-bold text-blue-800 w-32 flex-shrink-0 text-base">{{ filter.filter }}</span>
-                                                <span class="flex-1 text-gray-700">
-                                                    {{ filter.exposure_breakdown[0].count }} × {{ filter.exposure_breakdown[0].exposure }}s
-                                                </span>
-                                                <span class="font-semibold text-gray-900 whitespace-nowrap text-right">
-                                                    {{ formatExposureTime(filter.exposure_breakdown[0].total) }}
-                                                </span>
-                                            </div>
-                                            
-                                            <!-- Subsequent exposures indented -->
-                                            <div v-for="(exp, index) in filter.exposure_breakdown.slice(1)" :key="exp.exposure" 
-                                                 class="flex justify-between">
-                                                <span class="w-32 flex-shrink-0"></span>
-                                                <span class="flex-1 text-gray-700">
-                                                    {{ exp.count }} × {{ exp.exposure }}s
-                                                </span>
-                                                <span class="font-semibold text-gray-900 whitespace-nowrap text-right">
-                                                    {{ formatExposureTime(exp.total) }}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <!-- Total for Object -->
-                                    <div class="mt-4 pt-3 border-t-2 border-gray-400 font-mono text-sm">
-                                        <div class="flex justify-between items-center">
-                                            <span class="font-bold text-gray-800">TOTAL</span>
-                                            <div class="text-right">
-                                                <span class="text-gray-600 text-xs mr-3">{{ obj.total_files }} files</span>
-                                                <span class="font-bold text-indigo-700">{{ getTotalObjectTime(obj) }}</span>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <!-- What went into the final image, where PixInsight lists its frames -->
-                                    <div v-for="used in usedInFinal(obj)" :key="used.image" class="mt-6">
-                                        <h5 class="font-semibold text-gray-800">Used in the final image</h5>
-                                        <p class="text-sm text-gray-600 break-words">{{ used.image }}</p>
-                                        <div class="font-mono text-sm mt-2">
-                                            <div v-for="(group, i) in used.groups" :key="group.id" class="flex justify-between">
-                                                <span class="font-bold text-blue-800 w-32 flex-shrink-0 text-base">{{ group.filter === used.groups[i - 1]?.filter ? '' : group.filter }}</span>
-                                                <span class="flex-1 text-gray-700"><span class="whitespace-nowrap">{{ group.count }} of {{ group.frames }}</span> <span class="whitespace-nowrap">× {{ group.exposure }}s</span></span>
-                                                <span class="font-semibold text-gray-900 whitespace-nowrap text-right">{{ formatExposureTime(group.count * group.exposure) }}</span>
-                                            </div>
-                                            <div class="mt-4 pt-3 border-t-2 border-gray-400 flex justify-between items-center">
-                                                <span class="font-bold text-gray-800">USED</span>
-                                                <div class="text-right">
-                                                    <span class="text-gray-600 text-xs mr-3">{{ used.count }} of {{ obj.total_files }} files</span>
-                                                    <span class="font-bold text-indigo-700">{{ formatExposureTime(used.seconds) }}</span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
+                                    <!-- Frames by filter and exposure, and how many went into the final image -->
+                                    <div v-for="table in [frameTable(obj)]" class="frame-table-box"><table class="frame-table">
+                                        <thead>
+                                            <tr>
+                                                <th scope="col" class="filter">Filter</th>
+                                                <th scope="col" class="exposure">Exposure</th>
+                                                <th scope="col">Frames</th>
+                                                <th v-if="table.image" scope="col">Used</th>
+                                                <th scope="col">Total time</th>
+                                                <th v-if="table.image" scope="col">Used time</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody v-for="filter in table.filters" :key="filter.name">
+                                            <!-- On a phone the name has a line of its own -->
+                                            <tr class="filter-line"><th scope="rowgroup" :colspan="table.image ? 5 : 3">{{ filter.name }}</th></tr>
+                                            <tr v-for="(row, i) in filter.rows" :key="row.exposure">
+                                                <th v-if="!i" scope="rowgroup" class="filter" :rowspan="filter.rows.length">{{ filter.name }}</th>
+                                                <td class="exposure">{{ row.exposure }}s</td>
+                                                <td>{{ row.count.toLocaleString() }}</td>
+                                                <td v-if="table.image">{{ row.used.toLocaleString() }}</td>
+                                                <td>{{ formatExposureTime(row.count * row.exposure) }}</td>
+                                                <td v-if="table.image">{{ formatExposureTime(row.used * row.exposure) }}</td>
+                                            </tr>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr>
+                                                <th scope="row" class="total">Total</th>
+                                                <td class="filter"></td>
+                                                <td>{{ obj.total_files.toLocaleString() }}</td>
+                                                <td v-if="table.image">{{ table.used.toLocaleString() }}</td>
+                                                <td>{{ getTotalObjectTime(obj) }}</td>
+                                                <td v-if="table.image">{{ formatExposureTime(table.usedSeconds) }}</td>
+                                            </tr>
+                                        </tfoot>
+                                        <caption v-if="table.image">Used in the final image {{ table.image }}</caption>
+                                    </table></div>
                                     <frame-quality v-if="quality?.targets[obj.name]" class="mt-6" :quality="quality.targets[obj.name]" :limits="quality.limits"></frame-quality>
                                 </div>
                             </div>
@@ -1059,20 +1037,28 @@ const ProcessingSessionDetailsModal = {
             this.closeSessionDetailsModal();
         },
 
-        // The set's picture if it was made from this target, and otherwise the newest image that was.
-        // A list of one or none, for the template.
-        usedInFinal(obj) {
+        // The target's frames by filter and exposure. The used ones are those in the set's picture if it was
+        // made from this target, and otherwise in the newest image that was. Without such an image, image is empty.
+        frameTable(obj) {
             const picture = this.finalImages?.shown?.replace(/^.*\//, '').replace(/\.[^.]*$/, '');
-            const made = (this.historyImages || []).map(image => ({
-                image: image.name,
-                // Exposures that the user added by hand have no list of frames, and count in full as in the CSV
-                groups: image.exposures.some(g => g.used) ? image.exposures.filter(g => g.chosen && g.object === obj.name)
-                    .map(g => ({ ...g, count: g.used || g.frames })) : [],
-            })).filter(i => i.groups.length);
-            const used = made.find(i => i.image === picture) || made[0];
-            if (!used) return [];
-            const sum = (value) => used.groups.reduce((total, g) => total + value(g), 0);
-            return [{ ...used, count: sum(g => g.count), seconds: sum(g => g.count * g.exposure) }];
+            const made = (this.historyImages || []).filter(image => image.exposures.some(g => g.used))
+                .map(image => ({ name: image.name, groups: image.exposures.filter(g => g.chosen && g.object === obj.name) }))
+                .filter(image => image.groups.length);
+            const image = made.find(i => i.name === picture) || made[0];
+            // Exposures that the user added by hand have no list of frames, and count in full as in the CSV
+            const used = (filter, exposure) => (image?.groups || [])
+                .filter(g => g.filter.toLowerCase() === filter.toLowerCase() && g.exposure === exposure)
+                .reduce((sum, g) => sum + (g.used || g.frames), 0);
+            const filters = obj.filters.map(f => ({
+                name: f.filter,
+                rows: f.exposure_breakdown.map(e => ({ exposure: e.exposure, count: e.count, used: used(f.filter, e.exposure) })),
+            }));
+            const rows = filters.flatMap(f => f.rows);
+            return {
+                filters, image: image?.name,
+                used: rows.reduce((sum, r) => sum + r.used, 0),
+                usedSeconds: rows.reduce((sum, r) => sum + r.used * r.exposure, 0),
+            };
         },
 
         getTotalObjectTime(obj) {
