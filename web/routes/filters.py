@@ -5,7 +5,6 @@ The filters and their names in FITS headers. See filter_catalog.py.
 import re
 import sys
 from collections import defaultdict
-from datetime import date
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -40,11 +39,6 @@ class FilterValues(BaseModel):
 
 class NameValues(BaseModel):
     name: str = HeaderName
-
-
-class MoveValues(BaseModel):
-    to: int
-    until: date
 
 
 def use_changes(db: Session) -> None:
@@ -105,16 +99,6 @@ def add_name(filter_id: int, values: NameValues, db: Session = Depends(get_db_se
     changed = filter_catalog.give_name(db, values.name, _get(db, filter_id))
     db.commit()
     use_changes(db)
-    return {'files_changed': changed}
-
-
-@router.post("/{filter_id}/move")
-def move_older(filter_id: int, values: MoveValues, db: Session = Depends(get_db_session)) -> dict:
-    """Record another filter for the frames up to a date, for a header name that meant that filter then."""
-    f, to = _get(db, filter_id), _get(db, values.to)
-    changed = filter_catalog.set_filter(db, db.query(FitsFile).filter(
-        FitsFile.filter_id == f.id, FitsFile.obs_date <= values.until.isoformat()), to)
-    db.commit()
     return {'files_changed': changed}
 
 

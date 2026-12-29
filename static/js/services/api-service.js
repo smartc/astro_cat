@@ -38,7 +38,6 @@ const ApiService = {
         add: (values) => axios.post('/api/filters', values),
         save: (id, values) => axios.put(`/api/filters/${id}`, values),
         addName: (id, name) => axios.post(`/api/filters/${id}/names`, { name }),
-        move: (id, values) => axios.post(`/api/filters/${id}/move`, values),
         remove: (id) => axios.delete(`/api/filters/${id}`),
     },
 

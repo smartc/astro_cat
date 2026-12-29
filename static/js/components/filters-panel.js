@@ -3,7 +3,7 @@
  */
 
 const FiltersPanel = {
-    data: () => ({ filters: [], unknown: [], loading: true, error: '', message: '', editing: null, saving: false, formError: '', move: { to: '', until: '' } }),
+    data: () => ({ filters: [], unknown: [], loading: true, error: '', message: '', editing: null, saving: false, formError: '' }),
 
     template: `
         <div class="bg-white rounded-lg shadow p-6">
@@ -34,7 +34,7 @@ const FiltersPanel = {
                     <div class="filter-headers text-sm"><span class="text-gray-600">In headers: </span>{{ f.names.join(', ') || 'none' }}</div>
                     <div class="filter-uses text-sm text-gray-600">{{ f.lights ? f.lights.toLocaleString() + ' lights, ' + f.cameras.join(', ') : 'No lights' }}</div>
                     <div class="filter-astrobin text-sm">
-                        <span v-if="f.astrobin_id">AstroBin {{ f.astrobin_id }}</span>
+                        <a v-if="f.astrobin_id" :href="astrobinPage(f.astrobin_id)" target="_blank" rel="noopener" class="text-blue-600 hover:underline" :aria-label="f.label + ' on AstroBin, opens a new tab'">AstroBin {{ f.astrobin_id }}</a>
                         <span v-else class="text-gray-600">No AstroBin ID</span>
                     </div>
                     <button type="button" class="dash-button small" :aria-label="'Edit ' + f.label" @click="edit(f)">Edit</button>
@@ -59,20 +59,7 @@ const FiltersPanel = {
                             <input v-model="editing.astrobin" type="text" maxlength="300" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
                             <span class="block mt-1 font-normal text-gray-600">The number, or the address of the filter's page on AstroBin.</span>
                         </label>
-                        <fieldset v-if="editing.files" class="border-t pt-4" aria-label="Older frames">
-                            <p class="font-medium">Older frames were taken with another filter</p>
-                            <p class="text-gray-600 mt-1">For a header name that you used for two filters, one after the other.</p>
-                            <div class="flex flex-wrap items-end gap-3 mt-2">
-                                <label>Up to and including<input v-model="move.until" type="date" class="block border border-gray-300 rounded px-3 py-2 mt-1"></label>
-                                <label class="flex-1" style="min-width: 150px;">Filter
-                                    <select v-model="move.to" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1">
-                                        <option value="">Choose</option>
-                                        <option v-for="f in filters.filter(f => f.id !== editing.id)" :key="f.id" :value="f.id">{{ f.label }}</option>
-                                    </select>
-                                </label>
-                                <button type="button" class="dash-button" :disabled="saving || !move.to || !move.until" @click="moveOlder">Move frames</button>
-                            </div>
-                        </fieldset>
+                        <p v-if="typedId" style="margin-top: 4px;"><a :href="astrobinPage(typedId)" target="_blank" rel="noopener" class="text-blue-600 hover:underline" aria-label="Open this filter on AstroBin, in a new tab">Open {{ typedId }} on AstroBin</a></p>
                         <p v-if="formError" role="alert" class="text-red-800">{{ formError }}</p>
                     </div>
                     <div class="flex justify-end gap-2 px-5 py-3 border-t bg-gray-50 rounded-b-lg">
@@ -86,6 +73,12 @@ const FiltersPanel = {
     `,
 
     computed: {
+        // The number in the AstroBin field, typed or from a page address
+        typedId() {
+            const text = this.editing.astrobin.trim();
+            return (/^(\d{1,9})$/.exec(text) || /astrobin\.com\/\S*?\/filter\/(\d{1,9})(?!\d)/.exec(text))?.[1];
+        },
+
         // Names in the form that belong to another filter now
         taken() {
             const typed = this.lines().map(n => n.toLowerCase());
@@ -95,6 +88,8 @@ const FiltersPanel = {
     },
 
     methods: {
+        astrobinPage(id) { return `https://app.astrobin.com/equipment/explorer/filter/${id}`; },
+
         lines() { return this.editing.names.split('\n').map(n => n.trim()).filter(Boolean); },
 
         async load() {
@@ -111,7 +106,6 @@ const FiltersPanel = {
 
         edit(f, name = '') {
             this.formError = '';
-            this.move = { to: '', until: '' };
             this.editing = f
                 ? { id: f.id, label: f.label, files: f.files, name: f.name, product: f.product || '', names: f.names.join('\n'), astrobin: f.astrobin_id ? String(f.astrobin_id) : '' }
                 : { id: null, files: 0, name: '', product: '', names: name, astrobin: '' };
@@ -139,10 +133,6 @@ const FiltersPanel = {
             const { id, name, product, astrobin } = this.editing;
             const values = { name, product, astrobin, names: this.lines() };
             return this.change(() => id ? ApiService.filters.save(id, values) : ApiService.filters.add(values), e => { this.formError = e; });
-        },
-
-        moveOlder() {
-            return this.change(() => ApiService.filters.move(this.editing.id, { to: this.move.to, until: this.move.until }), e => { this.formError = e; });
         },
 
         remove() {
