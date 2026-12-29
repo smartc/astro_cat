@@ -2,6 +2,7 @@
 // Handles imaging session list, faceted filtering, and pagination
 
 const emptyImagingSessionFilters = () => ({
+    id: '',
     date_start: '',
     date_end: '',
     objects: [],
@@ -30,7 +31,7 @@ window.ImagingSessionsComponent = {
     computed: {
         hasActiveImagingSessionFilters() {
             const f = this.imagingSessionFilters;
-            return f.date_start !== '' || f.date_end !== '' || f.used !== '' ||
+            return f.id.trim() !== '' || f.date_start !== '' || f.date_end !== '' || f.used !== '' ||
                 ['objects', 'cameras', 'telescopes', 'filters', 'frame_types'].some(k => f[k].length > 0);
         },
     },
@@ -45,6 +46,7 @@ window.ImagingSessionsComponent = {
             const f = this.imagingSessionFilters;
             const list = (k) => (f[k].length > 0 ? f[k].join(',') : undefined);
             return {
+                id_contains: f.id.trim() || undefined,
                 date_start: f.date_start || undefined,
                 date_end: f.date_end || undefined,
                 objects: list('objects'),
@@ -65,7 +67,7 @@ window.ImagingSessionsComponent = {
                     limit: this.imagingSessionPagination.limit,
                     ...this.imagingSessionQueryParams(),
                 };
-                const { used, ...f } = this.imagingSessionFilters;
+                const { used, id, ...f } = this.imagingSessionFilters;
                 const facetCriteria = { ...f, date_start: f.date_start || null, date_end: f.date_end || null };
 
                 const [response, facetResponse] = await Promise.all([

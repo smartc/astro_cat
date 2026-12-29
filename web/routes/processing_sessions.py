@@ -22,6 +22,7 @@ from models import ProcessingSession, ProcessingSessionFile, ProcessedFile, Fits
 from thumbnails import chosen_final, final_images
 from web.dependencies import get_db_session, get_processing_manager, get_config
 from web.routes.overview import display_name, light_frames, processing_sessions_by_target
+from web.utils import id_search_text
 
 
 logger = logging.getLogger(__name__)
@@ -33,11 +34,13 @@ class PreSelectFilesRequest(BaseModel):
     suggested_name: str
 
 
-def _list_sessions(processing_manager, db: Session, status, target):
+def _list_sessions(processing_manager, db: Session, status, target, id_contains=None):
     sessions = processing_manager.list_processing_sessions(status_filter=status)
     if target:
         ids = {ps.id for ps in processing_sessions_by_target(db, [target]).get(target, [])}
         sessions = [s for s in sessions if s.id in ids]
+    if id_contains:
+        sessions = [s for s in sessions if id_search_text(id_contains) in s.id.upper()]
     return sessions
 
 
@@ -87,13 +90,14 @@ async def get_processing_sessions(
     limit: int = Query(20, ge=1, le=100),
     status: Optional[str] = Query(None),
     target: Optional[str] = Query(None),
+    id_contains: Optional[str] = Query(None, description="Part of the set's ID"),
     db: Session = Depends(get_db_session),
     processing_manager = Depends(get_processing_manager)
 ):
     """Get processing sets with pagination and filtering."""
     try:
         # Get sessions using ProcessingSessionManager which returns ProcessingSessionInfo objects
-        all_sessions = _list_sessions(processing_manager, db, status, target)
+        all_sessions = _list_sessions(processing_manager, db, status, target, id_contains)
         
         # Apply pagination
         total = len(all_sessions)
@@ -145,6 +149,7 @@ async def get_processing_sessions(
 async def get_processing_session_ids(
     status: Optional[str] = Query(None),
     target: Optional[str] = Query(None),
+    id_contains: Optional[str] = Query(None, description="Part of the set's ID"),
     db: Session = Depends(get_db_session),
     processing_manager = Depends(get_processing_manager)
 ):
@@ -155,7 +160,7 @@ async def get_processing_session_ids(
     """
     try:
         # Get all sessions matching the filter
-        all_sessions = _list_sessions(processing_manager, db, status, target)
+        all_sessions = _list_sessions(processing_manager, db, status, target, id_contains)
         
         # Extract just the IDs in order
         session_ids = [s.id for s in all_sessions]

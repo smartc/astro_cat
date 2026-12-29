@@ -61,18 +61,23 @@ def is_new_data(night: Optional[str], used_lights: int) -> bool:
     return not used_lights and str(night or '')[:10] >= since
 
 
-def processing_sessions_by_target(db: Session, targets) -> Dict[str, List[ProcessingSession]]:
-    """Processing sets of each target, newest first.
-
-    Sessions without files, such as adopted ones, are matched by their objects
-    or else by the first word of their name.
-    """
+def _light_targets(db: Session) -> Dict[str, set]:
+    """The targets whose light frames are in each processing set."""
     lights = defaultdict(set)
     for session_id, target in db.query(ProcessingSessionFile.processing_session_id, FitsFile.object).join(
         FitsFile, FitsFile.id == ProcessingSessionFile.fits_file_id
     ).filter(FitsFile.frame_type == 'LIGHT').distinct():
         lights[session_id].add(target)
+    return lights
 
+
+def processing_sessions_by_target(db: Session, targets) -> Dict[str, List[ProcessingSession]]:
+    """Processing sets of each target, newest first.
+
+    Sessions without files, such as adopted ones, are matched by their objects
+    or else by the first word of their name. They don't count as using the target's data.
+    """
+    lights = _light_targets(db)
     result = defaultdict(list)
     for ps in db.query(ProcessingSession).order_by(ProcessingSession.created_at.desc()):
         names = lights.get(ps.id) or set(json.loads(ps.objects) if ps.objects else [])
@@ -120,10 +125,13 @@ def get_targets(db: Session = Depends(get_db_session)):
         t['decs'].append(dec)
 
     processing = processing_sessions_by_target(db, found)
+    lights = _light_targets(db)
     targets = []
     for name, t in found.items():
         sessions = processing.get(name, [])
-        done = any(ps.status == 'complete' for ps in sessions)
+        # A set only counts when this target's light frames are in it
+        using = [ps for ps in sessions if name in lights.get(ps.id, ())]
+        done = any(ps.status == 'complete' for ps in using)
         ra, dec = _position(t['ras'], t['decs']) if t['ras'] else (None, None)
         targets.append({
             'key': name,
@@ -139,7 +147,7 @@ def get_targets(db: Session = Depends(get_db_session)):
             'imaging_sessions': len(t['sessions']),
             'new_sessions': sum(is_new_data(*s) for s in t['sessions'].values()),
             'processing_sessions': [{'id': ps.id, 'name': ps.name, 'status': ps.status} for ps in sessions],
-            'state': 'done' if done else 'processing' if sessions else 'new',
+            'state': 'done' if done else 'processing' if using else 'new',
         })
     targets.sort(key=lambda t: (t['last'] or '', t['hours']), reverse=True)
     return {'targets': targets}

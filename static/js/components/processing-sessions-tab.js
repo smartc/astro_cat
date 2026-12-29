@@ -19,6 +19,10 @@ const ProcessingSessionsTab = {
                             <option v-for="target in targetOptions" :key="target.key" :value="target.key">{{ target.name }}</option>
                         </select>
                     </label>
+                    <label class="flex items-center gap-2 text-sm text-gray-600">Set ID
+                        <input v-model="$root.processingSessionIdFilter" type="search" placeholder="All or part" autocomplete="off" spellcheck="false"
+                               class="dash-button" style="width: 13rem" @input="searchId">
+                    </label>
                     <dash-switch v-model="$root.processingSessionStatusFilter" @update:model-value="$root.applyProcessingSessionFilters" :options="statuses" label="Status"></dash-switch>
                     <button type="button" @click="$root.$refs.sessionSearchModal.open()" class="dash-button">Find Imaging Sessions</button>
                     <button type="button" @click="$root.showCreateProcessingSessionModal()" class="dash-button primary">Create Set</button>
@@ -31,7 +35,7 @@ const ProcessingSessionsTab = {
                     <div v-if="processingSessions.length === 0" class="text-center py-8 text-gray-500">
                         <div class="text-6xl mb-4">📁</div>
                         <p class="text-lg">No processing sets found</p>
-                        <p class="text-sm">Create your first processing set to get started</p>
+                        <p class="text-sm">{{ Object.values($root.processingSessionQueryParams()).some(Boolean) ? 'Try other filters' : 'Create your first processing set to get started' }}</p>
                     </div>
                     <div v-else class="space-y-4">
                         <div v-for="session in processingSessions" :key="session.id" @click="$root.viewProcessingSession(session.id)"
@@ -100,6 +104,12 @@ const ProcessingSessionsTab = {
     
     methods: {
         ...ProcessingSessionsComponent.methods,
+
+        // Waits for a pause in the typing
+        searchId() {
+            clearTimeout(this.idTimer);
+            this.idTimer = setTimeout(() => this.$root.applyProcessingSessionFilters(), 300);
+        },
         
         status(session) {
             return SESSION_STATUS[session.status] || { label: session.status };

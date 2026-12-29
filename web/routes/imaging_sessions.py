@@ -18,7 +18,7 @@ from models import ImagingSession as SessionModel, FitsFile, ProcessingSession, 
 from sky_catalog import objects_in
 from sky_solver import as_solution, solutions
 from web.dependencies import get_db_session, get_config
-from web.utils import generate_imaging_session_default_content
+from web.utils import generate_imaging_session_default_content, id_search_text
 from web.routes.overview import NOT_TARGETS, display_name, is_new_data, is_used, light_frames
 from web.routes.session_search import NONE_VALUE, SearchCriteria, matching_session_ids_query
 
@@ -46,13 +46,15 @@ def _matching_lights(objects, filters):
 
 
 def _apply_session_filters(query, db: Session, date_start, date_end, cameras,
-                           telescopes, objects, filters, frame_types, used=None):
+                           telescopes, objects, filters, frame_types, used=None, id_contains=None):
     """Shared filtering for the session list and the navigation id list.
 
     Dates apply to the session date. The equipment/target/filter/frame-type
     criteria are file-level (same semantics as the session search dialog): a
     session matches if it has at least one usable file satisfying all of them.
     """
+    if id_contains:
+        query = query.filter(SessionModel.id.contains(id_search_text(id_contains), autoescape=True))
     if date_start:
         query = query.filter(SessionModel.date >= date_start)
     if date_end:
@@ -140,13 +142,14 @@ async def get_imaging_sessions(
     filters: Optional[str] = Query(None, description="Comma-separated filters"),
     frame_types: Optional[str] = Query(None, description="Comma-separated frame types"),
     used: Optional[str] = Query(None, pattern="^(none|part|all)$", description="Lights used in processing"),
+    id_contains: Optional[str] = Query(None, description="Part of the session ID"),
     session: Session = Depends(get_db_session)
 ):
     """Get imaging sessions with pagination and filtering."""
     try:
         query = session.query(SessionModel).order_by(desc(SessionModel.date))
         query = _apply_session_filters(query, session, date_start, date_end, cameras,
-                                       telescopes, objects, filters, frame_types, used)
+                                       telescopes, objects, filters, frame_types, used, id_contains)
 
         total = query.count()
         # Hours over all pages, and how many of them aren't in a processing set
@@ -483,6 +486,7 @@ async def get_imaging_session_ids(
     filters: Optional[str] = Query(None, description="Comma-separated filters"),
     frame_types: Optional[str] = Query(None, description="Comma-separated frame types"),
     used: Optional[str] = Query(None, pattern="^(none|part|all)$", description="Lights used in processing"),
+    id_contains: Optional[str] = Query(None, description="Part of the session ID"),
     session: Session = Depends(get_db_session)
 ):
     """
@@ -493,7 +497,7 @@ async def get_imaging_session_ids(
     try:
         query = session.query(SessionModel.id).order_by(desc(SessionModel.date))
         query = _apply_session_filters(query, session, date_start, date_end, cameras,
-                                       telescopes, objects, filters, frame_types, used)
+                                       telescopes, objects, filters, frame_types, used, id_contains)
 
         # Get just the session IDs
         session_ids = [row[0] for row in query.all()]

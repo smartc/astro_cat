@@ -5,6 +5,7 @@
 ### Added
 
 - **Cameras and telescopes are kept in the catalog.** What you change, add or delete on the Equipment page now applies to the next import and stays. The first start takes over what is in `cameras.json` and `telescopes.json`. After that the two files are no longer used, and a later version will leave them out. A camera or telescope that files were taken with can't be deleted.
+- The Imaging Sessions and Processing Sets pages can be searched by ID, or by part of one.
 
 ### Changed
 
@@ -15,6 +16,7 @@
 
 ### Fixed
 
+- A target is only shown as Finished or Processing when its own light frames are in a processing set. Before, a set without files counted if it was named after the target.
 - Buttons in the older dialogs and on the Files, Operations and Configuration pages looked like plain text. They now match the rest of the site, and so do the page buttons under the lists.
 - On a phone, the Files page and its dialogs ran off the right side, and the buttons at the bottom of the session and set windows were squeezed.
 
