@@ -344,6 +344,7 @@ class Filter(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String(50), nullable=False)  # shown everywhere
     product = Column(String(120))  # brand, model and size
+    details = Column(Text)
     astrobin_id = Column(Integer)
 
 
@@ -841,6 +842,11 @@ class DatabaseService:
                 if not existing:
                     telescope = Telescope(**tel_data)
                     session.add(telescope)
+                else:
+                    # telescopes.json is the source of truth too, for what it has
+                    for key, value in tel_data.items():
+                        if key != 'name' and value is not None and getattr(existing, key) != value:
+                            setattr(existing, key, value)
 
             session.commit()
         except Exception as e:

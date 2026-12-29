@@ -4,7 +4,7 @@ The filters and their names in FITS headers. See filter_catalog.py.
 
 import sys
 from collections import defaultdict
-from typing import List
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -24,6 +24,7 @@ HeaderName = Field(min_length=1, max_length=60)
 class FilterValues(BaseModel):
     name: str = Field(min_length=1, max_length=50)
     product: str = Field('', max_length=120)
+    details: Optional[str] = Field(None, max_length=1000)  # None leaves them as they are
     astrobin: str = Field('', max_length=300, description="AstroBin's number for the filter, or its page address")
     names: List[str] = Field(default=[], max_length=50)
 
@@ -52,7 +53,7 @@ def get_filters(db: Session = Depends(get_db_session)) -> dict:
             uses[filter_id]['cameras'].add(camera or 'Unknown camera')
     return {
         'filters': [{
-            'id': f.id, 'name': f.name, 'product': f.product, 'label': filter_catalog.label(f),
+            'id': f.id, 'name': f.name, 'product': f.product, 'details': f.details, 'label': filter_catalog.label(f),
             'astrobin_id': f.astrobin_id, 'names': names[f.id],
             'files': uses[f.id]['all'], 'lights': uses[f.id]['lights'], 'cameras': sorted(uses[f.id]['cameras']),
         } for f in db.query(Filter).order_by(func.lower(Filter.name), Filter.product)],
@@ -66,6 +67,8 @@ def _save(db: Session, f: Filter, values: FilterValues) -> dict:
         raise HTTPException(status_code=422, detail="Enter the name to show")
     if any(len(n) > 60 for n in names):
         raise HTTPException(status_code=422, detail="A name in the header can have up to 60 characters")
+    if values.details is not None:
+        f.details = values.details.strip() or None
     changed = filter_catalog.save(db, f, values.name.strip(), values.product.strip(), read_id(values.astrobin, 'filter'), names)
     db.commit()
     use_changes(db)

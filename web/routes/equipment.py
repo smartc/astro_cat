@@ -38,7 +38,7 @@ class TelescopeModel(BaseModel):
     make: str = ""
     type: str = ""
     focal: int
-    aperture: int
+    aperture: float = 0
     subtype: str = ""
     comments: str = ""
     astrobin: Optional[str] = None  # AstroBin's number or page address; None leaves it as it is
@@ -76,7 +76,7 @@ def _telescopes(telescopes) -> list:
             "make": (known.make if known else None) or '',
             "type": tel.telescope_type or (known.type if known else None) or '',
             "focal": int(tel.focal_length),
-            "aperture": int(tel.aperture) if tel.aperture else 0,
+            "aperture": tel.aperture or 0,
             "subtype": (known.subtype if known else None) or '',
             "comments": tel.notes or '',
             "astrobin_id": tel.astrobin_id
@@ -133,6 +133,7 @@ async def add_camera(camera: CameraModel, db: Session = Depends(get_db_session))
         x_pixels=camera.x,
         y_pixels=camera.y,
         pixel_size=camera.pixel,
+        rgb=camera.rgb,
         notes=camera.comments,
         astrobin_id=read_id(camera.astrobin or '', 'camera'),
         active=True
@@ -155,6 +156,7 @@ async def update_camera(camera: CameraModel, db: Session = Depends(get_db_sessio
     existing.x_pixels = camera.x
     existing.y_pixels = camera.y
     existing.pixel_size = camera.pixel
+    existing.rgb = camera.rgb
     existing.notes = camera.comments
     if camera.astrobin is not None:
         existing.astrobin_id = read_id(camera.astrobin, 'camera')

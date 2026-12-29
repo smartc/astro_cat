@@ -149,7 +149,7 @@ class EquipmentManager:
             return telescopes
             
         try:
-            with open(telescope_file, 'r') as f:
+            with open(telescope_file, 'r', encoding='utf-8') as f:
                 telescopes_data = json.load(f)
                 
             for i, tel_data in enumerate(telescopes_data):

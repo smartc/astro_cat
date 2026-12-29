@@ -14,6 +14,8 @@ const EquipmentTab = {
             editingItem: null,
             editType: '',
             newItem: {},
+            saving: false,
+            formError: '',
             activeEquipmentType: 'cameras',  // ADD THIS LINE
             cameraSortBy: 'camera',
             cameraSortOrder: 'asc',
@@ -53,7 +55,7 @@ const EquipmentTab = {
                 <div class="p-6">
                     <div class="flex justify-between items-center mb-4">
                         <h2 class="text-xl font-bold">Cameras</h2>
-                        <button @click="addNewCamera" class="btn btn-green">Add Camera</button>
+                        <button @click="addNewCamera" class="dash-button primary">Add a camera</button>
                     </div>
                     
                     <div class="table-container">
@@ -103,7 +105,7 @@ const EquipmentTab = {
                 <div class="p-6">
                     <div class="flex justify-between items-center mb-4">
                         <h2 class="text-xl font-bold">Telescopes</h2>
-                        <button @click="addNewTelescope" class="btn btn-green">Add Telescope</button>
+                        <button @click="addNewTelescope" class="dash-button primary">Add a telescope</button>
                     </div>
                     
                     <div class="table-container">
@@ -125,7 +127,7 @@ const EquipmentTab = {
                             </thead>
                             <tbody>
                                 <tr v-for="telescope in sortedTelescopes" :key="telescope.scope" class="border-t hover:bg-gray-50">
-                                    <td class="px-4 py-2 text-left">{{ telescope.scope }}</td>
+                                    <td class="px-4 py-2 text-left" style="min-width: 220px; max-width: min(600px, 65vw);"><span class="font-medium">{{ telescope.scope }}</span><span class="block text-sm text-gray-600">{{ [[telescope.make, telescope.subtype || telescope.type].filter(Boolean).join(', '), telescope.comments].filter(Boolean).join('. ') }}</span></td>
                                     <td class="px-4 py-2 text-right">{{ telescope.focal }}</td>
                                     <td class="px-4 py-2 text-right">{{ telescope.aperture }}</td>
                                     <td class="px-4 py-2 text-left"><a v-if="telescope.astrobin_id" :href="astrobinPage(telescope.astrobin_id)" target="_blank" rel="noopener" class="text-blue-600 hover:underline" :aria-label="telescope.scope + ' on AstroBin, opens a new tab'">{{ telescope.astrobin_id }}</a></td>
@@ -142,106 +144,80 @@ const EquipmentTab = {
 
             <filters-panel v-if="activeEquipmentType === 'filters'"></filters-panel>
 
-            <!-- Edit Modal -->
-            <div v-if="showEditModal" data-dialog class="modal-overlay" @click.self="closeEditModal">
-                <div class="modal-content max-w-2xl">
-                    <div class="modal-header">
-                        <h3 class="modal-title">{{ editingItem ? 'Edit' : 'Add' }} {{ activeEquipmentType.slice(0, -1) }}</h3>
-                        <button data-dialog-close aria-label="Close" @click="closeEditModal" class="modal-close">&times;</button>
-                    </div>
-                    
-                    <div class="modal-body">
-                        <!-- Camera Form -->
-                        <div v-if="activeEquipmentType === 'cameras'" class="space-y-4">
-                            <div>
-                                <label class="block text-sm font-medium mb-1">Camera Name *</label>
-                                <input v-model="newItem.camera" type="text" class="form-input" required>
-                            </div>
+            <!-- Edit form -->
+            <div v-if="showEditModal" data-dialog class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 300;">
+                <form class="bg-white rounded-lg w-full max-w-lg flex flex-col text-sm" style="max-height: 92vh;" role="dialog" aria-modal="true" aria-labelledby="equipment-title" @submit.prevent="saveItem">
+                    <h3 id="equipment-title" class="text-lg font-bold px-5 py-4 border-b">{{ editingItem ? 'Edit ' + (editingItem.camera || editingItem.scope) : 'Add a ' + kind }}</h3>
+                    <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+                        <template v-if="kind === 'camera'">
+                            <label class="block font-medium">Name
+                                    <input v-model="newItem.camera" type="text" required maxlength="50" :readonly="!!editingItem" :class="{ 'bg-gray-50': editingItem }" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
                             <div class="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">Brand</label>
-                                    <input v-model="newItem.brand" type="text" class="form-input">
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">Type *</label>
-                                    <select v-model="newItem.type" class="form-input">
-                                        <option>CMOS</option>
-                                        <option>CCD</option>
-                                        <option>DSLR</option>
-                                    </select>
-                                </div>
+                                <label class="block font-medium">Brand
+                                    <input v-model="newItem.brand" type="text" maxlength="50" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
+                                <label class="block font-medium">Type
+                                    <select v-model="newItem.type" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal"><option>CMOS</option><option>CCD</option><option>DSLR</option></select>
+                                </label>
+                                <label class="block font-medium">Width, pixels
+                                    <input v-model.number="newItem.x" type="number" min="0" step="1" required class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
+                                <label class="block font-medium">Height, pixels
+                                    <input v-model.number="newItem.y" type="number" min="0" step="1" required class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
+                                <label class="block font-medium">Pixel size, µm
+                                    <input v-model.number="newItem.pixel" type="number" min="0" step="any" required class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
+                                <label class="block font-medium">Sensor
+                                    <select v-model="newItem.rgb" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal"><option :value="false">Mono</option><option :value="true">Color</option></select>
+                                </label>
                             </div>
-                            <div class="grid grid-cols-3 gap-4">
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">X Pixels *</label>
-                                    <input v-model.number="newItem.x" type="number" class="form-input" required>
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">Y Pixels *</label>
-                                    <input v-model.number="newItem.y" type="number" class="form-input" required>
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">Pixel Size (µm) *</label>
-                                    <input v-model.number="newItem.pixel" type="number" step="0.1" class="form-input" required>
-                                </div>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-medium mb-1">Comments</label>
-                                <textarea v-model="newItem.comments" class="form-input" rows="3"></textarea>
-                            </div>
-                        </div>
-
-                        <!-- Telescope Form -->
-                        <div v-if="activeEquipmentType === 'telescopes'" class="space-y-4">
-                            <div>
-                                <label class="block text-sm font-medium mb-1">Telescope Name *</label>
-                                <input v-model="newItem.scope" type="text" class="form-input" required>
-                            </div>
+                        </template>
+                        <template v-else>
+                            <label class="block font-medium">Name
+                                    <input v-model="newItem.scope" type="text" required maxlength="50" :readonly="!!editingItem" :class="{ 'bg-gray-50': editingItem }" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
                             <div class="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">Make</label>
-                                    <input v-model="newItem.make" type="text" class="form-input">
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">Type</label>
-                                    <input v-model="newItem.type" type="text" class="form-input" placeholder="Refractor, Reflector, etc.">
-                                </div>
+                                <label class="block font-medium">Brand
+                                    <input v-model="newItem.make" type="text" maxlength="50" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
+                                <label class="block font-medium">Type
+                                    <input v-model="newItem.type" type="text" maxlength="20" placeholder="Refractor, Reflector or Lens" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
+                                <label class="block font-medium">Focal length, mm
+                                    <input v-model.number="newItem.focal" type="number" min="0" step="1" required class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
+                                <label class="block font-medium">Aperture, mm
+                                    <input v-model.number="newItem.aperture" type="number" min="0" step="any" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
                             </div>
-                            <div class="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">Focal Length (mm) *</label>
-                                    <input v-model.number="newItem.focal" type="number" class="form-input" required>
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-medium mb-1">Aperture (mm) *</label>
-                                    <input v-model.number="newItem.aperture" type="number" class="form-input" required>
-                                </div>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-medium mb-1">Comments</label>
-                                <textarea v-model="newItem.comments" class="form-input" rows="3"></textarea>
-                            </div>
-                        </div>
-
-                        <div class="mt-4">
-                            <label class="block text-sm font-medium mb-1" for="equipment-astrobin">AstroBin ID</label>
-                            <input id="equipment-astrobin" v-model="newItem.astrobin" type="text" maxlength="300" class="form-input" aria-describedby="equipment-astrobin-help">
-                            <p id="equipment-astrobin-help" class="text-sm text-gray-600 mt-1">The number, or the address of the page on AstroBin.</p>
-                            <a v-if="typedId" :href="astrobinPage(typedId)" target="_blank" rel="noopener" class="text-sm text-blue-600 hover:underline">Open {{ typedId }} on AstroBin</a>
-                        </div>
+                            <label class="block font-medium">Design
+                                    <input v-model="newItem.subtype" type="text" maxlength="50" placeholder="Triplet APO" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                                </label>
+                        </template>
+                        <label class="block font-medium">Details
+                            <textarea v-model="newItem.comments" rows="3" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal"></textarea>
+                        </label>
+                        <label class="block font-medium">AstroBin ID
+                            <input id="equipment-astrobin" v-model="newItem.astrobin" type="text" maxlength="300" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                            <span class="block mt-1 font-normal text-gray-600">The number, or the address of the page on AstroBin.</span>
+                        </label>
+                        <p v-if="typedId" style="margin-top: 4px;"><a :href="astrobinPage(typedId)" target="_blank" rel="noopener" class="text-blue-600 hover:underline">Open {{ typedId }} on AstroBin</a></p>
+                        <p class="text-gray-600 border-t pt-4">Imports use <code>{{ kind }}s.json</code>, which also replaces what you change here at the next restart. Only the AstroBin ID is kept.</p>
+                        <p v-if="formError" role="alert" class="text-red-800">{{ formError }}</p>
                     </div>
-                    
-                    <div class="modal-footer">
-                        <button @click="closeEditModal" class="btn btn-gray">Cancel</button>
-                        <button @click="saveItem" class="btn btn-green">Save</button>
+                    <div class="flex justify-end gap-2 px-5 py-3 border-t bg-gray-50 rounded-b-lg">
+                        <button type="button" data-dialog-close class="dash-button" :disabled="saving" @click="closeEditModal">Cancel</button>
+                        <button type="submit" class="dash-button primary" :disabled="saving">{{ saving ? 'Saving…' : 'Save' }}</button>
                     </div>
-                </div>
+                </form>
             </div>
         </div>
     `,
     
     methods: {
-        astrobinPage(id) { return AstroBin.page(this.activeEquipmentType.slice(0, -1), id); },
+        astrobinPage(id) { return AstroBin.page(this.kind, id); },
 
         async loadEquipment() {
             try {
@@ -260,28 +236,34 @@ const EquipmentTab = {
         addNewCamera() {
             this.newItem = { camera: '', brand: '', type: 'CMOS', x: 0, y: 0, pixel: 0, bin: 1, rgb: false, comments: '', astrobin: '' };
             this.editingItem = null;
+            this.formError = '';
             this.showEditModal = true;
         },
         
         addNewTelescope() {
             this.newItem = { scope: '', make: '', type: '', focal: 0, aperture: 0, subtype: '', comments: '', astrobin: '' };
             this.editingItem = null;
+            this.formError = '';
             this.showEditModal = true;
         },
         
         editCamera(camera) {
             this.newItem = { ...camera, astrobin: String(camera.astrobin_id || '') };
             this.editingItem = camera;
+            this.formError = '';
             this.showEditModal = true;
         },
         
         editTelescope(telescope) {
             this.newItem = { ...telescope, astrobin: String(telescope.astrobin_id || '') };
             this.editingItem = telescope;
+            this.formError = '';
             this.showEditModal = true;
         },
         
         async saveItem() {
+            this.saving = true;
+            this.formError = '';
             try {
                 const endpoint = `/api/equipment/${this.activeEquipmentType}`;
                 if (this.editingItem) {
@@ -293,7 +275,10 @@ const EquipmentTab = {
                 this.closeEditModal();
             } catch (error) {
                 console.error('Error saving item:', error);
-                this.$root.errorMessage = error.response?.data?.detail || 'Failed to save equipment';
+                const detail = error.response?.data?.detail;
+                this.formError = typeof detail === 'string' ? detail : 'The change could not be saved.';
+            } finally {
+                this.saving = false;
             }
         },
         
@@ -359,7 +344,8 @@ const EquipmentTab = {
     },
 
     computed: {
-        typedId() { return AstroBin.number(this.activeEquipmentType.slice(0, -1), this.newItem.astrobin); },
+        kind() { return this.activeEquipmentType.slice(0, -1); },
+        typedId() { return AstroBin.number(this.kind, this.newItem.astrobin); },
 
         sortedCameras() {
             return [...this.cameras].sort((a, b) => {

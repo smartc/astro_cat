@@ -30,7 +30,7 @@ const FiltersPanel = {
             <p v-if="loading" class="text-gray-600">Loading…</p>
             <ul v-else class="filter-list">
                 <li v-for="f in filters" :key="f.id">
-                    <div class="filter-name"><strong>{{ f.name }}</strong><span class="block text-sm text-gray-600">{{ f.product || 'Brand and model not entered' }}</span></div>
+                    <div class="filter-name"><strong>{{ f.name }}</strong><span class="block text-sm text-gray-600">{{ f.product || 'Brand and model not entered' }}</span><span v-if="f.details" class="block text-sm text-gray-600">{{ f.details }}</span></div>
                     <div class="filter-headers text-sm"><span class="text-gray-600">In headers: </span>{{ f.names.join(', ') || 'none' }}</div>
                     <div class="filter-uses text-sm text-gray-600">{{ f.lights ? f.lights.toLocaleString() + ' lights, ' + f.cameras.join(', ') : 'No lights' }}</div>
                     <div class="filter-astrobin text-sm">
@@ -50,6 +50,9 @@ const FiltersPanel = {
                         </label>
                         <label class="block font-medium">Brand, model and size
                             <input v-model="editing.product" type="text" maxlength="120" placeholder="Antlia Luminance 1.25&quot;" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal">
+                        </label>
+                        <label class="block font-medium">Details
+                            <textarea v-model="editing.details" rows="2" maxlength="1000" placeholder="Passband, coatings, thickness" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal"></textarea>
                         </label>
                         <label class="block font-medium">Names in FITS headers, one on each line
                             <textarea v-model="editing.names" rows="3" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1 font-normal"></textarea>
@@ -103,8 +106,8 @@ const FiltersPanel = {
         edit(f, name = '') {
             this.formError = '';
             this.editing = f
-                ? { id: f.id, label: f.label, files: f.files, name: f.name, product: f.product || '', names: f.names.join('\n'), astrobin: f.astrobin_id ? String(f.astrobin_id) : '' }
-                : { id: null, files: 0, name: '', product: '', names: name, astrobin: '' };
+                ? { id: f.id, label: f.label, files: f.files, name: f.name, product: f.product || '', details: f.details || '', names: f.names.join('\n'), astrobin: f.astrobin_id ? String(f.astrobin_id) : '' }
+                : { id: null, files: 0, name: '', product: '', details: '', names: name, astrobin: '' };
         },
 
         // Runs a change, and says how many frames it changed
@@ -126,8 +129,8 @@ const FiltersPanel = {
         },
 
         save() {
-            const { id, name, product, astrobin } = this.editing;
-            const values = { name, product, astrobin, names: this.lines() };
+            const { id, name, product, details, astrobin } = this.editing;
+            const values = { name, product, details, astrobin, names: this.lines() };
             return this.change(() => id ? ApiService.filters.save(id, values) : ApiService.filters.add(values), e => { this.formError = e; });
         },
 
