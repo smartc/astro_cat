@@ -14,6 +14,7 @@ from collections import Counter, defaultdict
 import click
 from sqlalchemy.orm import Session
 
+import filter_catalog
 import flat_grouping
 from models import DatabaseService, FitsFile, ProcessingSession, ProcessingSessionFile
 from config import Config
@@ -397,9 +398,10 @@ class ProcessingSessionManager:
 
         Anything that fitted neither was added on purpose, so it stays.
         """
+        filters = filter_catalog.identity(f for _, f in gone + left + calibration if f.frame_type in ('LIGHT', 'FLAT'))
         kinds = {
             'DARK': lambda f: (f.camera, f.exposure),
-            'FLAT': lambda f: (f.camera, f.telescope, f.filter),
+            'FLAT': lambda f: (f.camera, f.telescope, filters.get(f.id)),
             'BIAS': lambda f: f.camera,
         }
         flats = [row for row in calibration if row[0].subfolder == 'flats']
@@ -674,16 +676,18 @@ class ProcessingSessionManager:
         by_combo = defaultdict(list)
         for f in lights:
             if f.telescope and f.telescope != 'UNKNOWN' and f.filter and f.filter not in ('UNKNOWN', 'NONE') and f.obs_date:
-                by_combo[(f.camera, f.telescope, f.filter)].append(f)
+                by_combo[(f.camera, f.telescope, f.filter, f.filter_id)].append(f)
+        names = filter_catalog.labels(session, {f.filter_id for f in lights})
 
         light_groups, sets = [], []
-        for (camera, telescope, filter_name), combo_lights in sorted(by_combo.items()):
-            combo = {'camera': camera, 'telescope': telescope, 'filter': filter_name}
+        for (camera, telescope, filter_name, filter_id), combo_lights in sorted(
+                by_combo.items(), key=lambda item: (*item[0][:3], item[0][3] or 0)):
+            combo = {'camera': camera, 'telescope': telescope, 'filter': names.get(filter_id, filter_name)}
             flat_sets = flat_grouping.split_sets(session.query(FitsFile).filter(
                 FitsFile.frame_type == 'FLAT',
                 FitsFile.camera == camera,
                 FitsFile.telescope == telescope,
-                FitsFile.filter == filter_name,
+                filter_catalog.same_filter(filter_id, filter_name),
                 (FitsFile.migration_ready == True) | FitsFile.id.in_(session_ids)
             ).all())
             in_session = {key for key, files in flat_sets.items() if any(f.id in session_ids for f in files)}
@@ -1016,6 +1020,8 @@ _No processing steps completed yet_
         if not cal_files:
             return "_No calibration frames in this session_"
         
+        filter_names = self._filter_labels(cal_files)
+
         # Group by imaging session, frame type, filter (for flats), exposure (for darks), and binning
         from collections import defaultdict
         calibration_data = defaultdict(int)
@@ -1024,7 +1030,7 @@ _No processing steps completed yet_
             imaging_session = f.imaging_session_id if f.imaging_session_id else 'UNKNOWN'
             date = f.obs_date if f.obs_date else 'Unknown'
             frame_type = f.frame_type
-            filter_name = f.filter if f.filter and f.filter not in ['UNKNOWN', 'NONE'] else '-'
+            filter_name = filter_names.get(f.filter_id, f.filter) if f.filter and f.filter not in ['UNKNOWN', 'NONE'] else '-'
             if frame_type == "DARK":
                 exposure = int(f.exposure) if f.exposure else 0
             else:
@@ -1059,6 +1065,13 @@ _No processing steps completed yet_
 
 
         
+    def _filter_labels(self, files: List[FitsFile]) -> Dict[int, str]:
+        session = self.db_service.db_manager.get_session()
+        try:
+            return filter_catalog.labels(session, {f.filter_id for f in files})
+        finally:
+            session.close()
+
     def _build_acquisition_table(self, session_id: str, files: Optional[List[FitsFile]] = None) -> str:
         """Build acquisition details table for light frames in Astrobin format."""
         
@@ -1080,6 +1093,8 @@ _No processing steps completed yet_
         if not light_files:
             return "_No light frames in this session_"
         
+        filter_names = self._filter_labels(light_files)
+
         # Group by imaging session, date, filter, exposure, and binning
         from collections import defaultdict
         acquisition_data = defaultdict(int)
@@ -1087,7 +1102,7 @@ _No processing steps completed yet_
         for f in light_files:
             imaging_session = f.imaging_session_id if f.imaging_session_id else 'UNKNOWN'
             date = f.obs_date if f.obs_date else 'Unknown'
-            filter_name = f.filter if f.filter and f.filter not in ['UNKNOWN', 'NONE'] else 'No Filter'
+            filter_name = filter_names.get(f.filter_id, f.filter) if f.filter and f.filter not in ['UNKNOWN', 'NONE'] else 'No Filter'
             exposure = int(f.exposure) if f.exposure else 0
             binning = f.binning_x if f.binning_x else 1
             

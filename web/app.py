@@ -205,11 +205,9 @@ async def startup_event():
         logger.info("✓ Database service initialized")
 
         # Initialize equipment tables in database
-        from cli.utils import convert_equipment_for_db
-        cameras_dict, telescopes_dict, filter_mappings_dict = convert_equipment_for_db(
-            cameras, telescopes, filter_mappings
-        )
-        db_service.initialize_equipment(cameras_dict, telescopes_dict, filter_mappings_dict)
+        from cli.utils import convert_equipment_for_db, load_filters
+        db_service.initialize_equipment(*convert_equipment_for_db(cameras, telescopes))
+        filter_mappings = load_filters(db_service, config.equipment)
         logger.info("✓ Equipment tables initialized")
         
         # Initialize processing set manager (needs config AND db_service)
@@ -367,7 +365,7 @@ from web.routes import (
     login,
     passkeys,
     sky,
-    quality,
+    quality, filters,
 )
 
 # Register all routers
@@ -391,5 +389,6 @@ app.include_router(login.router)
 app.include_router(passkeys.router)
 app.include_router(sky.router)
 app.include_router(quality.router)
+app.include_router(filters.router)
 
 logger.info("✓ All routes registered")

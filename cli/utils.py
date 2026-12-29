@@ -10,6 +10,7 @@ from typing import Tuple, Dict, List
 import click
 
 from config import load_config, Config
+import filter_catalog
 from models import DatabaseService, DatabaseManager
 from equipment_manager import Camera as EquipCamera, Telescope as EquipTelescope
 
@@ -29,17 +30,16 @@ def load_app_config(config_path: str) -> Tuple[Config, List, List, Dict[str, str
     return load_config(config_path)
 
 
-def convert_equipment_for_db(cameras: List[EquipCamera], telescopes: List[EquipTelescope],
-                             filter_mappings: Dict[str, str]) -> Tuple[List[dict], List[dict], Dict[str, str]]:
+def convert_equipment_for_db(cameras: List[EquipCamera],
+                             telescopes: List[EquipTelescope]) -> Tuple[List[dict], List[dict]]:
     """Convert equipment data from EquipmentManager format to database format.
 
     Args:
         cameras: List of Camera objects from EquipmentManager
         telescopes: List of Telescope objects from EquipmentManager
-        filter_mappings: Dict of raw_name -> proper_name
 
     Returns:
-        Tuple of (cameras_dict, telescopes_dict, filter_mappings) ready for database
+        Tuple of (cameras_dict, telescopes_dict) ready for database
     """
     # Convert cameras
     cameras_dict = []
@@ -66,10 +66,17 @@ def convert_equipment_for_db(cameras: List[EquipCamera], telescopes: List[EquipT
         }
         telescopes_dict.append(tel_dict)
 
-    # Filter mappings just need proper_name -> standard_name (same thing)
-    filter_mappings_dict = {raw: proper for raw, proper in filter_mappings.items()}
+    return cameras_dict, telescopes_dict
 
-    return cameras_dict, telescopes_dict, filter_mappings_dict
+
+def load_filters(db_service: DatabaseService, equipment=None) -> Dict[str, str]:
+    """The name to show for each filter name in FITS headers. Fills the catalog's list first if it's empty."""
+    session = db_service.db_manager.get_session()
+    try:
+        filter_catalog.seed(session, equipment)
+    finally:
+        session.close()
+    return db_service.get_filter_mappings()
 
 
 def get_db_service(config: Config, cameras: List = None, telescopes: List = None,
@@ -80,7 +87,7 @@ def get_db_service(config: Config, cameras: List = None, telescopes: List = None
         config: Application configuration
         cameras: Optional list of cameras to initialize
         telescopes: Optional list of telescopes to initialize
-        filter_mappings: Optional filter mappings to initialize
+        filter_mappings: Optional dict to fill with the catalog's filter names
 
     Returns:
         DatabaseService instance
@@ -91,10 +98,9 @@ def get_db_service(config: Config, cameras: List = None, telescopes: List = None
 
     # Initialize equipment if provided
     if cameras is not None and telescopes is not None and filter_mappings is not None:
-        cameras_dict, telescopes_dict, filter_mappings_dict = convert_equipment_for_db(
-            cameras, telescopes, filter_mappings
-        )
-        db_service.initialize_equipment(cameras_dict, telescopes_dict, filter_mappings_dict)
+        db_service.initialize_equipment(*convert_equipment_for_db(cameras, telescopes))
+        filter_mappings.clear()
+        filter_mappings.update(load_filters(db_service, config.equipment))
 
     return db_service
 

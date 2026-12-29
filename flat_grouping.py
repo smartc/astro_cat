@@ -13,6 +13,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+import filter_catalog
+
 logger = logging.getLogger(__name__)
 
 PREFIX = "FLATSET_"
@@ -177,7 +179,8 @@ def plan_groups(rows: List[Tuple]) -> Tuple[Dict[int, str], List[dict]]:
     Returns:
         ({ProcessingSessionFile.id: folder name}, per-folder summaries)
     """
-    combo_of = lambda f: (f.camera, f.telescope, f.filter)
+    filters = filter_catalog.identity(f for _, f in rows)
+    combo_of = lambda f: (f.camera, f.telescope, filters[f.id])
 
     flats = [(p, f) for p, f in rows if p.subfolder == 'flats']
     lights = [(p, f) for p, f in rows if p.subfolder != 'flats']

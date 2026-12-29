@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, func
 
+import filter_catalog
 from models import ImagingSession as SessionModel, FitsFile, ProcessingSession, ProcessingSessionFile
 from sky_catalog import objects_in
 from sky_solver import as_solution, solutions
@@ -272,6 +273,8 @@ async def get_imaging_session_details(
         frame_type_counts = {}
         session_total_exposure = 0
         
+        filter_labels = filter_catalog.labels(session, {f.filter_id for f in files})
+
         # Group files by object
         objects_data = {}
         
@@ -302,7 +305,7 @@ async def get_imaging_session_details(
                 
                 # Track filter-level data with exposure breakdown
                 if file.exposure:
-                    filter_name = file.filter or 'No Filter'
+                    filter_name = filter_labels.get(file.filter_id, file.filter) or 'No Filter'
                     
                     if filter_name not in objects_data[obj_name]['filter_data']:
                         objects_data[obj_name]['filter_data'][filter_name] = {

@@ -128,39 +128,26 @@ def build_review_groups(entries, filter_mappings: dict, cameras, telescopes) -> 
 
         # non_standard_filter
         if "filter_nonstandard" in codes:
-            gid = f"non_standard_filter__{filter_val}"
+            gid = f"non_standard_filter__{filter_val.lower()}"
             meta = {
                 "group_id": gid,
                 "issue_type": "non_standard_filter",
                 "severity": "warning",
                 "issue_summary": f"Filter '{filter_val}' is not in the filter list",
                 "detail": (
-                    "This filter name is not recognised. Adding it will restore full "
-                    "scoring and allow these files to auto-migrate."
+                    "No filter has this name yet. Choose which filter it means, and AstroCat will "
+                    "know it from now on, whatever capital letters it's written with."
                 ),
                 "available_fixes": [
                     {
                         "fix_id": "add_filter_to_list",
-                        "label": f"Add '{filter_val}' to the filter list",
-                        "description": (
-                            "Registers this as a known filter. Files will be "
-                            "re-validated and will reach 100/100."
-                        ),
+                        "label": "Choose the filter",
+                        "description": "One of your filters, or a new one.",
                         "params": {
                             "raw_name": filter_val,
+                            "filter_id": "",
                             "proper_name": _suggest_proper_name(filter_val),
-                        },
-                    },
-                    {
-                        "fix_id": "rename_value_in_db",
-                        "label": "Rename to an existing filter",
-                        "description": (
-                            "Use if this is a typo or alias for a filter already in the list."
-                        ),
-                        "params": {
-                            "field": "filter",
-                            "current_value": filter_val,
-                            "new_value": None,
+                            "product": "",
                         },
                     },
                 ],

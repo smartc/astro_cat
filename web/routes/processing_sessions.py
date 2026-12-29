@@ -17,6 +17,7 @@ from sqlalchemy import desc, func
 from typing import List
 from pydantic import BaseModel, Field
 
+import filter_catalog
 from models import ProcessingSession, ProcessingSessionFile, ProcessedFile, FitsFile
 from thumbnails import chosen_final, final_images
 from web.dependencies import get_db_session, get_processing_manager, get_config
@@ -206,6 +207,7 @@ async def get_processing_session(
         light_frame_summary = session.query(
             func.coalesce(FitsFile.object, 'UNKNOWN').label('object_name'),
             func.coalesce(FitsFile.filter, 'No Filter').label('filter_name'),
+            FitsFile.filter_id,
             FitsFile.exposure,
             func.count(FitsFile.id).label('file_count'),
             func.sum(FitsFile.exposure).label('total_exposure'),
@@ -217,15 +219,17 @@ async def get_processing_session(
         ).group_by(
             func.coalesce(FitsFile.object, 'UNKNOWN'),
             func.coalesce(FitsFile.filter, 'No Filter'),
+            FitsFile.filter_id,
             FitsFile.exposure
         ).all()
+        filter_labels = filter_catalog.labels(session, {row.filter_id for row in light_frame_summary})
 
         # Build hierarchical structure from aggregated data
         objects_data = {}
 
         for row in light_frame_summary:
             obj_name = row.object_name
-            filter_name = row.filter_name
+            filter_name = filter_labels.get(row.filter_id, row.filter_name)
             exp_time = row.exposure
             file_count = row.file_count
             total_exp = row.total_exposure
@@ -247,7 +251,7 @@ async def get_processing_session(
                 }
 
             objects_data[obj_name]['filter_data'][filter_name]['total_exposure'] += total_exp
-            objects_data[obj_name]['filter_data'][filter_name]['exposures'][exp_time] = file_ids
+            objects_data[obj_name]['filter_data'][filter_name]['exposures'].setdefault(exp_time, []).extend(file_ids)
         
         # Convert to frontend format
         objects_list = []

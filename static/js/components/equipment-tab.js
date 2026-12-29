@@ -4,11 +4,12 @@
  */
 
 const EquipmentTab = {
+    components: { FiltersPanel },
+
     data() {
         return {
             cameras: [],
             telescopes: [],
-            filters: [],
             showEditModal: false,
             editingItem: null,
             editType: '',
@@ -17,9 +18,7 @@ const EquipmentTab = {
             cameraSortBy: 'camera',
             cameraSortOrder: 'asc',
             telescopeSortBy: 'scope',
-            telescopeSortOrder: 'asc',
-            filterSortBy: 'raw_name',
-            filterSortOrder: 'asc'
+            telescopeSortOrder: 'asc'
         };
     },
 
@@ -137,56 +136,7 @@ const EquipmentTab = {
                 </div>
             </div>
 
-            <!-- Filters Section -->
-            <div v-if="activeEquipmentType === 'filters'" class="bg-white rounded-lg shadow">
-                <div class="p-6">
-                    <div class="flex justify-between items-center mb-4">
-                        <h2 class="text-xl font-bold">Filter Mappings</h2>
-                        <div class="flex space-x-2">
-                            <a href="/static/astrobin-filter-mapper.html" target="_blank" class="btn btn-blue">
-                                🔗 AstroBin Filter Mapper
-                            </a>
-                            <button @click="addNewFilter" class="btn btn-green">Add Filter Mapping</button>
-                        </div>
-                    </div>
-
-                    <div class="mb-4 p-4 bg-blue-50 rounded">
-                        <p class="text-sm text-gray-700">
-                            Filter mappings normalize varying filter names in FITS headers.
-                            For example, map "Ha" and "H-Alpha" to a standard "HA".
-                        </p>
-                        <p class="text-sm text-gray-700 mt-2">
-                            <strong>Tip:</strong> Use the <a href="/static/astrobin-filter-mapper.html" target="_blank" class="text-blue-600 hover:text-blue-800 underline">AstroBin Filter Mapper</a> to import filter data from AstroBin CSV exports.
-                        </p>
-                    </div>
-                    
-                    <div class="table-container">
-                        <table class="w-full">
-                            <thead>
-                                <tr class="bg-gray-50">
-                                    <th @click="sortFilters('raw_name')" class="px-4 py-2 text-left text-sm font-semibold text-gray-700 cursor-pointer hover:bg-gray-100">
-                                        Raw Name {{ getSortIcon('filter', 'raw_name') }}
-                                    </th>
-                                    <th @click="sortFilters('proper_name')" class="px-4 py-2 text-left text-sm font-semibold text-gray-700 cursor-pointer hover:bg-gray-100">
-                                        Proper Name {{ getSortIcon('filter', 'proper_name') }}
-                                    </th>
-                                    <th class="px-4 py-2 text-center text-sm font-semibold text-gray-700">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr v-for="(filter, index) in sortedFilters" :key="index" class="border-t hover:bg-gray-50">
-                                    <td class="px-4 py-2 text-left">{{ filter.raw_name }}</td>
-                                    <td class="px-4 py-2 text-left">{{ filter.proper_name }}</td>
-                                    <td class="px-4 py-2 text-center">
-                                        <button @click="editFilter(index)" class="text-blue-600 hover:text-blue-800 mr-2">Edit</button>
-                                        <button @click="deleteFilter(index)" class="text-red-600 hover:text-red-800">Delete</button>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
+            <filters-panel v-if="activeEquipmentType === 'filters'"></filters-panel>
 
             <!-- Edit Modal -->
             <div v-if="showEditModal" data-dialog class="modal-overlay" @click.self="closeEditModal">
@@ -269,17 +219,6 @@ const EquipmentTab = {
                             </div>
                         </div>
 
-                        <!-- Filter Form -->
-                        <div v-if="activeEquipmentType === 'filters'" class="space-y-4">
-                            <div>
-                                <label class="block text-sm font-medium mb-1">Raw Name (as it appears in FITS) *</label>
-                                <input v-model="newItem.raw_name" type="text" class="form-input" required>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-medium mb-1">Proper Name (standardized) *</label>
-                                <input v-model="newItem.proper_name" type="text" class="form-input" required>
-                            </div>
-                        </div>
                     </div>
                     
                     <div class="modal-footer">
@@ -298,7 +237,6 @@ const EquipmentTab = {
                 const response = await axios.get('/api/equipment/all');
                 this.cameras = response.data.cameras || [];
                 this.telescopes = response.data.telescopes || [];
-                this.filters = response.data.filters || [];
             } catch (error) {
                 console.error('Error loading equipment:', error);
                 this.$root.errorMessage = 'Failed to load equipment data';
@@ -319,12 +257,6 @@ const EquipmentTab = {
             this.showEditModal = true;
         },
         
-        addNewFilter() {
-            this.newItem = { raw_name: '', proper_name: '' };
-            this.editingItem = null;
-            this.showEditModal = true;
-        },
-        
         editCamera(camera) {
             this.newItem = { ...camera };
             this.editingItem = camera;
@@ -334,12 +266,6 @@ const EquipmentTab = {
         editTelescope(telescope) {
             this.newItem = { ...telescope };
             this.editingItem = telescope;
-            this.showEditModal = true;
-        },
-        
-        editFilter(filter, index) {
-            this.newItem = { ...filter };
-            this.editingItem = { ...filter, index };
             this.showEditModal = true;
         },
         
@@ -381,18 +307,6 @@ const EquipmentTab = {
             }
         },
         
-        async deleteFilter(index) {
-            const filter = this.filters[index];
-            if (!confirm(`Delete filter mapping ${filter.raw_name} → ${filter.proper_name}?`)) return;
-            try {
-                await axios.delete(`/api/equipment/filters/${index}`);
-                await this.loadEquipment();
-            } catch (error) {
-                console.error('Error deleting filter:', error);
-                this.$root.errorMessage = 'Failed to delete filter mapping';
-            }
-        },
-        
         closeEditModal() {
             this.showEditModal = false;
             this.editingItem = null;
@@ -417,26 +331,14 @@ const EquipmentTab = {
             }
         },
         
-        sortFilters(column) {
-            if (this.filterSortBy === column) {
-                this.filterSortOrder = this.filterSortOrder === 'asc' ? 'desc' : 'asc';
-            } else {
-                this.filterSortBy = column;
-                this.filterSortOrder = 'asc';
-            }
-        },
-        
         getSortIcon(type, column) {
             let sortBy, sortOrder;
             if (type === 'camera') {
                 sortBy = this.cameraSortBy;
                 sortOrder = this.cameraSortOrder;
-            } else if (type === 'telescope') {
+            } else {
                 sortBy = this.telescopeSortBy;
                 sortOrder = this.telescopeSortOrder;
-            } else {
-                sortBy = this.filterSortBy;
-                sortOrder = this.filterSortOrder;
             }
             
             if (sortBy !== column) return '↕';
@@ -477,16 +379,6 @@ const EquipmentTab = {
                 return 0;
             });
         },
-        sortedFilters() {
-            return [...this.filters].sort((a, b) => {
-                let aVal = a[this.filterSortBy];
-                let bVal = b[this.filterSortBy];
-                
-                if (aVal < bVal) return this.filterSortOrder === 'asc' ? -1 : 1;
-                if (aVal > bVal) return this.filterSortOrder === 'asc' ? 1 : -1;
-                return 0;
-            });
-        }
     },
     
     mounted() {

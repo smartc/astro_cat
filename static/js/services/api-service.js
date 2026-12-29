@@ -33,6 +33,15 @@ const ApiService = {
         retry: () => axios.post('/api/solving/retry'),
     },
 
+    filters: {
+        getAll: () => axios.get('/api/filters'),
+        add: (values) => axios.post('/api/filters', values),
+        save: (id, values) => axios.put(`/api/filters/${id}`, values),
+        addName: (id, name) => axios.post(`/api/filters/${id}/names`, { name }),
+        move: (id, values) => axios.post(`/api/filters/${id}/move`, values),
+        remove: (id) => axios.delete(`/api/filters/${id}`),
+    },
+
     quality: {
         ofImagingSession: (sessionId) => axios.get(`/api/quality/imaging-session/${encodeURIComponent(sessionId)}`),
         ofProcessingSet: (setId) => axios.get(`/api/quality/processing-set/${encodeURIComponent(setId)}`),

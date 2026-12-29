@@ -220,3 +220,15 @@
 .picture-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.75rem; }
 .picture-choice { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 3px solid transparent; border-radius: 0.5rem; background: #f3f4f6; text-align: left; }
 .picture-choice[aria-pressed="true"] { border-color: #257de0; }
+
+/* Filters, on the Equipment page */
+.filter-list { list-style: none; margin: 0; padding: 0; }
+.filter-list li { display: grid; grid-template-columns: 2fr 2fr 2fr 1fr auto; gap: 4px 16px; align-items: center; padding: 10px 0; border-top: 1px solid #e5e7eb; }
+.filter-headers { overflow-wrap: anywhere; }
+.filter-unknown { margin-bottom: 20px; padding: 14px 16px; border-radius: 8px; background: #fffbeb; border: 1px solid #fcd34d; }
+@media (max-width: 800px) {
+    .filter-list li { grid-template-columns: 1fr auto; }
+    .filter-list li > div { grid-column: 1; }
+    .filter-list li > button { grid-column: 2; grid-row: 1; }
+}
+.filter-unknown select { max-width: 100%; }

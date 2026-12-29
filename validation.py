@@ -8,7 +8,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 from tqdm import tqdm
 
-from models import DatabaseService, FitsFile, Camera, Telescope, FilterMapping
+from models import DatabaseService, FitsFile, Camera, Telescope
 
 logger = logging.getLogger(__name__)
 
@@ -297,7 +297,8 @@ class FitsValidator:
         score += coord_score
         breakdown['coordinates'] = coord_score
         
-        migration_ready = score >= self.AUTO_MIGRATE_THRESHOLD
+        # The folder is named after the filter, so someone has to say first which filter this is
+        migration_ready = score >= self.AUTO_MIGRATE_THRESHOLD and 'non-standard' not in filt_note
         
         return ValidationResult(
             score=score,
@@ -356,7 +357,8 @@ class FitsValidator:
         score += exp_score
         breakdown['exposure'] = exp_score
         
-        migration_ready = score >= self.AUTO_MIGRATE_THRESHOLD
+        # The folder is named after the filter, so someone has to say first which filter this is
+        migration_ready = score >= self.AUTO_MIGRATE_THRESHOLD and 'non-standard' not in filt_note
         
         return ValidationResult(
             score=score,

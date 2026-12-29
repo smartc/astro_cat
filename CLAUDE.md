@@ -103,6 +103,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `sky_catalog.py` | Which objects of `catalogs/deep_sky.csv` are in a solved frame, and where |
 | `xisf.py` | Reads the header of PixInsight's XISF files, and the solution of images solved there. `save_solution` adds a solution, only when the user asks |
 | `file_monitor.py` | Interval-based quarantine scanning for auto-intake; waits while `.upload_token.*` files are present |
+| `filter_catalog.py` | The filters. The name in the FITS header decides which filter a frame has: `fits_files.filter_raw` is that name, `filter_id` the filter (`filters`, `filter_names`), and `filter` its plain name to show, which filters can share. Compare filters with `same_filter()` or `identity()`, not by name |
 | `flat_grouping.py` | Groups a session's lights with their flats in `raw/FLATSET_<date>` |
 | `validation.py` | Scores files for metadata completeness |
 | `equipment_manager.py` | Loads camera/telescope/filter definitions from JSON files |
@@ -129,10 +130,10 @@ Each file corresponds to a logical API group mounted in `web/app.py`. All routes
 - `paths` — quarantine_dir, image_dir, database_path, processing_dir, notes_dir
 - `database` — connection string, table name overrides
 - `file_monitoring` — extensions, scan interval, auto_process flag
-- `equipment` — paths to cameras.json, telescopes.json, filters.json
+- `equipment` — paths to cameras.json, telescopes.json, filters.json (only read to fill an empty list of filters)
 - `logging` — level, file, rotation
 
-Equipment definitions are stored in separate JSON files (`cameras.json`, `telescopes.json`, `filters.json`).
+Cameras and telescopes are defined in separate JSON files (`cameras.json`, `telescopes.json`). Filters are in the database.
 
 ## Important Naming Conventions (Phase 4)
 

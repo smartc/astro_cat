@@ -43,7 +43,7 @@ def save_limits(db_service, limits: Limits) -> None:
 def _measured(db, *conditions) -> List:
     """The light frames that match, with their figures if they are measured."""
     return db.query(
-        FitsFile.id, FitsFile.file, FitsFile.object, FitsFile.filter, FitsFile.camera, FitsFile.telescope,
+        FitsFile.id, FitsFile.file, FitsFile.object, FitsFile.filter, FitsFile.filter_id, FitsFile.camera, FitsFile.telescope,
         FitsFile.exposure, FitsFile.imaging_session_id, FitsFile.obs_date, FitsFile.obs_timestamp,
         func.coalesce(FitsFile.binning_x, 1).label('binning'), FitsFile.focal_length, Camera.pixel_size,
         FrameQuality.version, FrameQuality.fwhm, FrameQuality.eccentricity, FrameQuality.snr_50, FrameQuality.error,
@@ -52,8 +52,7 @@ def _measured(db, *conditions) -> List:
 
 
 def _group(f) -> tuple:
-    # Capture programs don't always write a filter's name in the same way
-    return f.object, f.camera, f.telescope, (f.filter or '').lower(), f.exposure, f.binning
+    return f.object, f.camera, f.telescope, f.filter_id or (f.filter or '').lower(), f.exposure, f.binning
 
 
 def _best_of(frames) -> Dict[tuple, tuple]:

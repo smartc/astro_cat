@@ -14,7 +14,7 @@ from cli.utils import (
     add_old_name
 )
 # Import all models from main models.py
-from models import FitsFile, ImagingSession, ProcessingSession, ProcessingSessionFile, Camera, Telescope, FilterMapping, ProcessedFile
+from models import FitsFile, ImagingSession, ProcessingSession, ProcessingSessionFile, Camera, Telescope, ProcessedFile
 
 
 def register_commands(cli):

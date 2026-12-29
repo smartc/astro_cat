@@ -137,6 +137,10 @@ class FitsFile(Base):
     # Camera rotation on the telescope, in degrees
     rotator_angle = Column(Float)
 
+    # The filter column has the name to show
+    filter_raw = Column(String(60))  # as written in the header
+    filter_id = Column(Integer, ForeignKey('filters.id'))
+
     # Software and observer
     software_creator = Column(String(100))
     software_modifier = Column(String(100))
@@ -331,17 +335,23 @@ class Telescope(Base):
     active = Column(Boolean, default=True)
 
 
-class FilterMapping(Base):
-    """Mapping table for filter name normalization."""
-    __tablename__ = 'filter_mappings'
+class Filter(Base):
+    """A filter that can be put in front of a camera. Several can have the same name, such as L."""
+    __tablename__ = 'filters'
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    raw_name = Column(String(50), unique=True, nullable=False)
-    standard_name = Column(String(20), nullable=False)
-    filter_type = Column(String(20))
-    bandpass = Column(String(20))
+    name = Column(String(50), nullable=False)  # shown everywhere
+    product = Column(String(120))  # brand, model and size
     astrobin_id = Column(Integer)
-    notes = Column(Text)
+
+
+class FilterName(Base):
+    """A name that a filter has in FITS headers. See filter_catalog.py."""
+    __tablename__ = 'filter_names'
+
+    key = Column(String(60), primary_key=True)  # in lower case
+    name = Column(String(60), nullable=False)
+    filter_id = Column(Integer, ForeignKey('filters.id'), nullable=False, index=True)
 
 
 class ImagingSession(Base):
@@ -708,6 +718,9 @@ class DatabaseService:
                 return True, True
 
             fits_file = FitsFile(**fits_data)
+            known = session.get(FilterName, (fits_file.filter_raw or '').strip().lower())
+            if known:
+                fits_file.filter_id = known.filter_id
             session.add(fits_file)
             session.commit()
             return True, False
@@ -773,16 +786,14 @@ class DatabaseService:
             session.close()
 
     def get_filter_mappings(self) -> Dict[str, str]:
-        """Get filter name mappings."""
+        """The name to show for each filter name in FITS headers."""
         session = self.db_manager.get_session()
         try:
-            mappings = session.query(FilterMapping).all()
-            return {m.raw_name: m.standard_name for m in mappings}
+            return dict(session.query(FilterName.name, Filter.name).join(Filter, Filter.id == FilterName.filter_id).all())
         finally:
             session.close()
 
-    def initialize_equipment(self, cameras: List[dict], telescopes: List[dict],
-                           filter_mappings: Dict[str, str]):
+    def initialize_equipment(self, cameras: List[dict], telescopes: List[dict]):
         """Initialize equipment tables from config."""
         session = self.db_manager.get_session()
         try:
@@ -803,15 +814,6 @@ class DatabaseService:
                 if not existing:
                     telescope = Telescope(**tel_data)
                     session.add(telescope)
-
-            for raw_name, standard_name in filter_mappings.items():
-                existing = session.query(FilterMapping).filter_by(raw_name=raw_name).first()
-                if not existing:
-                    mapping = FilterMapping(
-                        raw_name=raw_name,
-                        standard_name=standard_name
-                    )
-                    session.add(mapping)
 
             session.commit()
         except Exception as e:

@@ -6,9 +6,11 @@
 
 - Run `pip install -r requirements.txt`. Without the new package `sep`, new frames aren't measured.
 - Run `python migrations/add_rotator_angle.py <database> --apply` to read the camera angle of the files you already have. It takes a few minutes and only reads your FITS files. Without it, flats are matched by date only.
+- Optional: `python migrations/set_up_filters.py <database> <filters.json>` shows how a list of your filters would tidy the filter names in the catalog, and `--apply` saves it. Without it, the new list of filters starts with the names you have now.
 
 ### Added
 
+- **A new Filters page**, under Equipment. Each filter has a plain name, such as L, its brand and model, its AstroBin ID, and the names it has in FITS headers. Pages, notes and new folders use the plain name. When a processing set mixes two filters with the same name, it says which is which. If a header name meant another filter before some date, you can move the older frames to that filter.
 - **New light frames are measured in the background** after an import: star size and roundness, signal and noise, and the sky. The footer shows the progress.
 - **Quality** in the imaging session and processing set windows shows the star size, eccentricity and signal of each target's light frames: by filter, in a graph of every frame, and in a list of the frames that stand out. Frames are compared with your others of the same target, equipment, filter and exposure. Flags never remove anything. The limits are on the Configuration page, which shows how many frames they flag.
 - **Add imaging sessions to a processing set** from their cards. Use **Add to set** on one card, or tick several, also across pages. Then choose which targets and filters to add, and a new or existing set.
@@ -25,6 +27,8 @@
 
 ### Changed
 
+- Flats are matched on the filter itself, so flats from one L filter are never offered for lights from another. Spelling and capital letters no longer keep them apart.
+- A file with an unknown filter name waits in the review queue until you choose which filter it is. The list of filters is now kept in the catalog, and a change applies to the next import. `filters.json` and `astrobin_filters.json` only fill the list the first time. The page for matching AstroBin filters is gone.
 - **Processing sessions are now called processing sets**, so they aren't confused with imaging sessions. On the command line use `processing-set`, `list processing-sets`, `--processing-set` and `--all-sets`. The old names still work, with a note, and will be removed in a later version. IDs, folders and web addresses stay the same.
 - Removing a target from a processing set now keeps calibration that never fitted the target, and also removes flats that only its lights used.
 - Flats taken at different camera angles in one night are now separate sets, with separate `FLATSET` folders for WBPP.
@@ -36,6 +40,7 @@
 
 ### Fixed
 
+- Filters couldn't be edited or deleted on the Equipment page, and deleted ones came back after a restart.
 - A scan could now and then freeze, which held up imports until the server was restarted. The names of files that can't be read are now in the log.
 - The commands `processing-set add-files` and `processing-set notes` no longer end with an error
 - The Find Calibration dialog opened underneath the page header.

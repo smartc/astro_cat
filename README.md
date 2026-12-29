@@ -55,13 +55,14 @@ Set these in the `paths` section of `config.json`. `~` and environment variables
 
 ### Equipment
 
-Files are matched to your gear using three JSON files. Edit them directly or use the **Equipment** page.
+Cameras and telescopes are matched using two JSON files. Edit them directly or use the **Equipment** page.
 
 | File | Main fields |
 |------|-------------|
 | `cameras.json` | `camera` (name), `x` and `y` (pixels), `bin`, `pixel` (µm), `rgb`, `instrument_match` (text to look for in the `INSTRUME` header) |
 | `telescopes.json` | `scope` (name), `focal` and `aperture` (mm) |
-| `filters.json` | `raw_name` (as written in the header), `proper_name` (as stored in the catalog) |
+
+Filters are kept in the catalog, on the **Filters** page under Equipment. AstroCat knows a filter by the name your capture program writes in the header, so give each filter a name of its own there, such as `L_touptek` and `L_antlia`. Both can be shown as `L`. A new catalog starts with the names in `filters.json`. Files with an unknown name wait in the review queue until you choose the filter.
 
 `profiles/` describes how each capture program writes its headers. N.I.N.A., SGPro, APT, BackyardEOS, MaxIm DL, TheSkyX and Voyager are included.
 
@@ -140,7 +141,7 @@ ssh user@server "rm -f /path/to/quarantine/.upload_token.$(hostname)"
 | Imaging Sessions | Browse capture sessions, edit their notes, and search by target, camera, telescope, filter, frame type and date. **Used in processing** finds the ones you haven't processed yet |
 | Processing Sets | Create and manage processing sets |
 | Operations | Import, review queue and cleanup |
-| Equipment | Cameras, telescopes, filters and AstroBin filter IDs |
+| Equipment | Cameras, telescopes, and filters with their header names and AstroBin IDs |
 | Configuration | Edit settings and control automatic import |
 
 The menu also opens the database browser.
