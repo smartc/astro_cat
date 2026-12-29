@@ -254,6 +254,7 @@ window.ImagingSessionDetailModal = {
                                                        class="text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
                                                         {{ ps.name }}
                                                     </a>
+                                                    <span v-if="!ps.lights" class="text-gray-500"> (calibration only)</span>
                                                 </td>
                                                 <td class="py-2 px-3">
                                                     <span :class="getStatusBadgeClass(ps.status)" 

@@ -11,6 +11,7 @@
 - The Equipment page shows cameras, telescopes and filters in the same kind of table, which can be sorted by any column. Click the first column to edit. **Delete** is now in the form and asks again, and a small arrow icon opens the AstroBin page.
 - The tables have a column for the manufacturer, and filters have a field of their own for it. The first start fills it in from the filters' names for the usual brands.
 - Cameras, telescopes and filters show their light frames and hours in the table. The form also shows the imaging sessions, targets, dates, the targets with the most hours, and the calibration frames.
+- An imaging session's details say "(calibration only)" beside a processing set that uses none of its light frames.
 
 ### Fixed
 
