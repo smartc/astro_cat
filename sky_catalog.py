@@ -58,6 +58,12 @@ def _project(ra, dec, s: Solution):
     return np.degrees(east), np.degrees(north)
 
 
+def to_pixels(ra, dec, s: Solution):
+    """Pixels right and down from the corner of the frame. NaN behind it."""
+    x, y = _to_pixels(s) @ np.array(_project(ra, dec, s))
+    return x + s.width / 2, y + s.height / 2
+
+
 def _from_plane(east, north, ra0, dec0):
     """The opposite of _project: a position in degrees."""
     x, y, dec0 = math.radians(east), math.radians(north), math.radians(dec0)

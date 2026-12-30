@@ -101,9 +101,11 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `quality_worker.py` | Runs `star_quality.py` as a low-priority program for new light frames, after an import. The figures are in `frame_quality` |
 | `frame_quality.py` | Compares light frames by those figures and flags the ones past the limits, which are `quality.*` in the system settings. Flags are only shown |
 | `sky_catalog.py` | Which objects of `catalogs/deep_sky.csv` are in a solved frame, and where |
-| `planner.py` | When a target can be imaged from the site in the latest light frames' headers: hours for each night of a year, and one night in detail. Limits are `planner.*` in the system settings. Times are written by the clock at the site, because browsers can have old time zone rules |
+| `sites.py` | The places to plan for (`observing_sites`). The first is made from the latest light frames' headers |
+| `planner.py` | When a target can be imaged from a place: hours for each night of a year, and one night in detail. Limits are `planner.*` in the system settings. Times are written by the clock at the site, because browsers can have old time zone rules |
 | `suggestions.py` | Targets to try, from the catalog, the frame of a camera and telescope, the time of the year, and what the earlier frames show. The order is a score of fit, brightness, hours and how well known it is |
 | `sky_survey.py` | Pictures of the sky around a position, from the CDS in Strasbourg. Each is asked for once and kept in `thumbnail_cache/sky/`. Also Aladin Lite for the planner's framing, pinned by version and hash: change both together |
+| `star_field.py` | Synthetic FITS files of a frame, to plate solve. Reads the stars from astrometry.net's index files on this computer. The first row is at the top, as in the files of N.I.N.A. |
 | `xisf.py` | Reads the header of PixInsight's XISF files, and the solution of images solved there. `save_solution` adds a solution, only when the user asks |
 | `file_monitor.py` | Interval-based quarantine scanning for auto-intake; waits while `.upload_token.*` files are present |
 | `filter_catalog.py` | The filters. The name in the FITS header decides which filter a frame has: `fits_files.filter_raw` is that name, `filter_id` the filter (`filters`, `filter_names`), and `filter` its plain name to show, which filters can share. Compare filters with `same_filter()` or `identity()`, not by name |

@@ -585,6 +585,48 @@ class ProcessedFile(Base):
         return f"<ProcessedFile(id={self.id}, filename='{self.filename}', type='{self.file_type}')>"
 
 
+class ObservingSite(Base):
+    """A place that the user images from. One of them is the default."""
+    __tablename__ = 'observing_sites'
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(50), nullable=False)
+    latitude = Column(Float, nullable=False)
+    longitude = Column(Float, nullable=False)  # east is positive
+    is_default = Column(Boolean, nullable=False, default=False)
+
+
+class PlannerWishList(Base):
+    """One of the planner's wish lists, for example for one telescope."""
+    __tablename__ = 'planner_wish_lists'
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(50), nullable=False)
+
+
+class PlannerWish(Base):
+    """A target on one of the planner's wish lists, as the user framed it."""
+    __tablename__ = 'planner_wishes'
+
+    id = Column(Integer, primary_key=True)
+    list_id = Column(Integer)  # without one, it belongs to the first list
+    name = Column(String(100), nullable=False)  # in N.I.N.A.
+    target = Column(Text, nullable=False)  # JSON object of what the planner shows about it
+
+    # The middle of the frame or mosaic, in degrees. The rotation is from north to east
+    ra = Column(Float, nullable=False)
+    dec = Column(Float, nullable=False)
+    rotation = Column(Float, nullable=False)
+    telescope = Column(String(100), nullable=False)
+    camera = Column(String(100), nullable=False)
+    width = Column(Float, nullable=False)  # of one frame, in arcminutes
+    height = Column(Float, nullable=False)
+    columns = Column(Integer, nullable=False)
+    rows = Column(Integer, nullable=False)
+    overlap = Column(Float, nullable=False)  # percent
+    added_at = Column(DateTime, default=datetime.utcnow)
+
+
 class SystemSettings(Base):
     """Runtime system settings that persist across restarts."""
     __tablename__ = 'system_settings'

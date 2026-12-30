@@ -4,13 +4,14 @@ Target planner: when a target can be imaged from the user's site.
 
 import asyncio
 import logging
+import re
 from datetime import date
 from typing import List, Literal
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -19,10 +20,12 @@ import planner
 import sky_catalog
 import sky_solver
 import sky_survey
+import star_field
 import suggestions
 from models import Camera, FitsFile, Telescope
 from web.dependencies import get_db_service, get_db_session
 from web.routes.overview import display_name, light_frames
+from web.routes.sites import find_site, show_sites
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +49,7 @@ class LimitValues(BaseModel):
 
 class Wish(LimitValues):
     """What to suggest targets for."""
+    site: int
     camera: str
     telescope: str
     start: date  # of the year that the planner shows
@@ -59,25 +63,21 @@ class Wish(LimitValues):
 
 class Question(LimitValues):
     """A target, the first night of the year to look at, and the limits to try."""
+    site: int
     ra: float = Field(ge=0, lt=360)
     dec: float = Field(ge=-90, le=90)
     start: date
 
 
-def _site(db: Session = Depends(get_db_session)) -> planner.Site:
-    site = planner.find_site(db)
-    if not site:
-        raise HTTPException(status_code=404, detail="None of your light frames has the site's latitude and longitude in its header")
-    return site
+def _site(site_id: int, db: Session) -> planner.Site:
+    site = find_site(site_id, db)
+    return planner.Site(site.latitude, site.longitude)
 
 
 @router.get("")
 def get_planner(db: Session = Depends(get_db_session), db_service=Depends(get_db_service)) -> dict:
-    """The site, the saved limits and the night to start with."""
-    site = planner.find_site(db)
-    return {'site': site and {**site._asdict(), 'time_zone': planner.time_zone(site)},
-            'night': site and planner.current_night(site),
-            'limits': planner.load_limits(db_service)._asdict(), 'gear': _gear(db)}
+    """The locations, each with the night to start with, the saved limits and the equipment."""
+    return {**show_sites(db), 'limits': planner.load_limits(db_service)._asdict(), 'gear': _gear(db)}
 
 
 def _gear(db: Session) -> dict:
@@ -91,7 +91,7 @@ def _gear(db: Session) -> dict:
             # In millimeters, for the size of the frame
             'sensors': {c.name: [c.x_pixels * c.pixel_size / 1000, c.y_pixels * c.pixel_size / 1000] for c in cameras},
             'focal_lengths': {t.name: t.focal_length for t in telescopes},
-            'camera': last and last[0], 'telescope': last and last[1]}
+            'camera': last and last[0], 'telescope': last and last[1], 'star_fields': star_field.available()}
 
 
 def _shots(db: Session) -> List[suggestions.Shot]:
@@ -114,7 +114,7 @@ def _shots(db: Session) -> List[suggestions.Shot]:
 
 
 @router.get("/suggestions")
-def get_suggestions(wish: Wish = Query(), site: planner.Site = Depends(_site), db: Session = Depends(get_db_session)) -> dict:
+def get_suggestions(wish: Wish = Query(), db: Session = Depends(get_db_session)) -> dict:
     """Targets that fit this camera and telescope at that time of the year."""
     camera = db.query(Camera).filter(Camera.name == wish.camera).first()
     telescope = db.query(Telescope).filter(Telescope.name == wish.telescope).first()
@@ -127,7 +127,7 @@ def get_suggestions(wish: Wish = Query(), site: planner.Site = Depends(_site), d
     if not set(catalogs) <= set(suggestions.CATALOGS):
         raise HTTPException(status_code=422, detail="Unknown catalog")
     frame = suggestions.frame_of(camera.x_pixels, camera.y_pixels, camera.pixel_size, telescope.focal_length)
-    targets, counts = suggestions.suggest(site, wish.limits(), frame, kinds, _shots(db), wish.start, wish.first,
+    targets, counts = suggestions.suggest(_site(wish.site, db), wish.limits(), frame, kinds, _shots(db), wish.start, wish.first,
                                           wish.nights, wish.shot, wish.faintest, catalogs)
     return {'frame': {'long': round(frame.long, 1), 'short': round(frame.short, 1)}, 'targets': targets,
             'catalogs': [{'value': name, 'count': count} for name, count in counts.items()]}
@@ -157,6 +157,27 @@ def get_picture(ra: float = Query(ge=0, lt=360), dec: float = Query(ge=-90, le=9
     return FileResponse(path, media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=2592000'})
 
 
+@router.get("/stars")
+def get_star_field(ra: float = Query(ge=0, lt=360), dec: float = Query(ge=-90, le=90), rotation: float = Query(0, ge=0, le=360),
+                   camera: str = Query(max_length=100), telescope: str = Query(max_length=100), name: str = Query('Star field', max_length=120),
+                   picture: bool = False, db: Session = Depends(get_db_session)) -> Response:
+    """A frame drawn from a star catalog: a FITS file to plate solve, or a picture to look at."""
+    sensor = db.query(Camera).filter(Camera.name == camera).first()
+    tube = db.query(Telescope).filter(Telescope.name == telescope).first()
+    if not (sensor and sensor.pixel_size and tube and tube.focal_length):
+        raise HTTPException(status_code=404, detail="The pixel size or focal length of this equipment isn't known")
+    field = star_field.Field(ra, dec, rotation, sensor.x_pixels, sensor.y_pixels, sensor.pixel_size, tube.focal_length)
+    try:
+        if picture:
+            return Response(star_field.as_picture(field), media_type='image/png')
+        file = re.sub(r'[^A-Za-z0-9.+-]+', '_', name).strip('_') or 'stars'
+        return Response(star_field.as_fits(field, name), media_type='application/fits',
+                        headers={'Content-Disposition': f'attachment; filename="{file}.fits"'})
+    except (OSError, ValueError, KeyError) as e:
+        logger.warning("Could not draw a star field: %s", e)
+        raise HTTPException(status_code=503, detail="The star field couldn't be drawn")
+
+
 @router.get("/aladin.js")
 def get_aladin() -> FileResponse:
     """The program that shows the sky survey in the browser."""
@@ -183,10 +204,10 @@ async def get_survey_tile(name: str) -> FileResponse:
 
 
 @router.get("/season")
-def get_season(question: Question = Query(), site: planner.Site = Depends(_site)) -> dict:
-    return planner.season(site, question.ra, question.dec, question.start, question.limits())
+def get_season(question: Question = Query(), db: Session = Depends(get_db_session)) -> dict:
+    return planner.season(_site(question.site, db), question.ra, question.dec, question.start, question.limits())
 
 
 @router.get("/night/{when}")
-def get_night(when: date, question: Question = Query(), site: planner.Site = Depends(_site)) -> dict:
-    return planner.night(site, question.ra, question.dec, when, question.start, question.limits())
+def get_night(when: date, question: Question = Query(), db: Session = Depends(get_db_session)) -> dict:
+    return planner.night(_site(question.site, db), question.ra, question.dec, when, question.start, question.limits())
