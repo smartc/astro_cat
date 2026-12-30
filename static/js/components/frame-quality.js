@@ -18,13 +18,13 @@ const FrameQuality = {
     props: ['quality', 'limits'],
 
     data() {
-        return { open: localStorage.getItem(QUALITY_OPEN) === 'yes', figure: 'size', filter: '', near: null, all: false,
+        return { open: localStorage.getItem(QUALITY_OPEN) === 'yes', figure: 'size', filter: '', near: null, listOpen: false, all: false,
                  width: 0, text: qualityText };
     },
 
     watch: {
         open(open) { localStorage.setItem(QUALITY_OPEN, open ? 'yes' : 'no'); },
-        quality() { this.filter = ''; this.near = null; this.all = false; },
+        quality() { this.filter = ''; this.near = null; this.listOpen = false; this.all = false; },
         figure() { this.near = null; },
         filter() { this.near = null; },
     },
@@ -162,8 +162,9 @@ const FrameQuality = {
                 </div>
 
                 <div v-if="flagged.length" class="mt-4">
-                    <h5 class="font-semibold">Flagged frames</h5>
-                    <p class="text-gray-600">Flags only point out frames to look at. The frames are still used.</p>
+                    <button type="button" class="flex w-full text-left py-2 font-semibold" :aria-expanded="listOpen" @click="listOpen = !listOpen">{{ listOpen ? '▾' : '▸' }} Flagged frames ({{ flagged.length.toLocaleString() }})</button>
+                    <template v-if="listOpen">
+                    <p class="text-gray-600">Flags only point out frames to look at. Nothing is removed.</p>
                     <ul>
                         <li v-for="f in listed" :key="f.id" class="py-2 border-b border-gray-100">
                             <span class="block break-all">{{ f.file }}</span>
@@ -171,6 +172,7 @@ const FrameQuality = {
                         </li>
                     </ul>
                     <button v-if="flagged.length > ${FLAGGED_LISTED}" type="button" class="dash-button small mt-2" :aria-expanded="all" @click="all = !all">{{ all ? 'Show fewer' : 'Show all ' + flagged.length.toLocaleString() }}</button>
+                    </template>
                 </div>
             </div>
         </section>

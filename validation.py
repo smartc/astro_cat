@@ -156,7 +156,7 @@ class FitsValidator:
         if self._cameras is None:
             cameras = self.db_service.get_cameras()
             self._cameras = {cam.name for cam in cameras}
-            # rgb is NULL until synced from cameras.json; treat unknown as OSC (lenient)
+            # rgb can be unknown; treat that as OSC (lenient)
             self._camera_types = {
                 cam.name: (True if getattr(cam, 'rgb', None) is None else cam.rgb)
                 for cam in cameras

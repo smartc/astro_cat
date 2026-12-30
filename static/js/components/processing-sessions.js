@@ -11,6 +11,7 @@ const ProcessingSessionsComponent = {
             processingSessionPagination: { page: 1, limit: 20, total: 0, pages: 0 },
             processingSessionStatusFilter: '',
             processingSessionTargetFilter: '',
+            processingSessionIdFilter: '',
             processingSessionRequest: 0,
         };
     },
@@ -25,6 +26,7 @@ const ProcessingSessionsComponent = {
             return {
                 status: this.processingSessionStatusFilter || undefined,
                 target: this.processingSessionTargetFilter || undefined,
+                id_contains: this.processingSessionIdFilter.trim() || undefined,
             };
         },
 

@@ -40,7 +40,7 @@ const SessionSearchModal = {
                             <template v-if="dateRange.min">Data available {{ dateRange.min }} → {{ dateRange.max }}.</template>
                             Targets list light frames only; choosing a target limits results to lights.
                         </span>
-                        <button @click="resetCriteria" class="btn btn-red text-xs">Reset</button>
+                        <button @click="resetCriteria" class="btn btn-gray text-xs">Reset</button>
                     </div>
                 </div>
 
@@ -92,9 +92,9 @@ const SessionSearchModal = {
                 </div>
 
                 <!-- Footer actions -->
-                <div class="flex justify-between items-center px-6 py-4 border-t">
+                <div class="flex flex-wrap gap-3 justify-between items-center px-6 py-4 border-t">
                     <span class="text-xs text-gray-500">Only files matching the criteria are added from each selected session.</span>
-                    <div class="flex space-x-3">
+                    <div class="flex flex-wrap gap-2">
                         <button @click="addToProcessing('new')" :disabled="!selectedIds.length || busy" class="btn btn-green">➕ Add to New Processing Set</button>
                         <button @click="addToProcessing('existing')" :disabled="!selectedIds.length || busy" class="btn btn-blue">📁 Add to Existing Processing Set</button>
                     </div>

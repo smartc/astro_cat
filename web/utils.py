@@ -7,6 +7,11 @@ from sqlalchemy.orm import Session
 from models import ImagingSession as SessionModel, FitsFile
 
 
+def id_search_text(text: str) -> str:
+    """What to look for in session and set IDs. A date can be typed with dashes, which IDs don't have."""
+    return text.strip().replace('-', '').upper()
+
+
 def generate_imaging_session_default_content(session_id: str, session: Session) -> str:
     """Generate default markdown content for an imaging session."""
     

@@ -27,7 +27,7 @@ class Limits(NamedTuple):
     size: float = 50  # percent larger than the best quarter
     size_arcsec: float = 1  # and at least this much larger
     eccentricity: float = 0.7
-    signal: float = 40  # percent of the best quarter
+    signal: float = 50  # percent of the best quarter
 
 
 def load_limits(db_service) -> Limits:

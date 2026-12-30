@@ -10,9 +10,9 @@ from typing import Tuple, Dict, List
 import click
 
 from config import load_config, Config
+import equipment_catalog
 import filter_catalog
 from models import DatabaseService, DatabaseManager
-from equipment_manager import Camera as EquipCamera, Telescope as EquipTelescope
 
 
 def load_app_config(config_path: str) -> Tuple[Config, List, List, Dict[str, str]]:
@@ -30,43 +30,14 @@ def load_app_config(config_path: str) -> Tuple[Config, List, List, Dict[str, str
     return load_config(config_path)
 
 
-def convert_equipment_for_db(cameras: List[EquipCamera],
-                             telescopes: List[EquipTelescope]) -> Tuple[List[dict], List[dict]]:
-    """Convert equipment data from EquipmentManager format to database format.
-
-    Args:
-        cameras: List of Camera objects from EquipmentManager
-        telescopes: List of Telescope objects from EquipmentManager
-
-    Returns:
-        Tuple of (cameras_dict, telescopes_dict) ready for database
-    """
-    # Convert cameras
-    cameras_dict = []
-    for cam in cameras:
-        cam_dict = {
-            'name': cam.camera,
-            'x_pixels': cam.x,
-            'y_pixels': cam.y,
-            'pixel_size': cam.pixel,
-            'notes': cam.comments,
-            'rgb': cam.rgb,
-        }
-        cameras_dict.append(cam_dict)
-
-    # Convert telescopes
-    telescopes_dict = []
-    for tel in telescopes:
-        tel_dict = {
-            'name': tel.scope,
-            'focal_length': float(tel.focal),
-            'aperture': tel.aperture,
-            'telescope_type': tel.type,
-            'notes': tel.comments
-        }
-        telescopes_dict.append(tel_dict)
-
-    return cameras_dict, telescopes_dict
+def load_equipment(db_service: DatabaseService, cameras: List, telescopes: List) -> Tuple[List, List]:
+    """The cameras and telescopes in the catalog. Fills it first from the given ones, if that wasn't done yet."""
+    session = db_service.db_manager.get_session()
+    try:
+        equipment_catalog.seed(session, cameras, telescopes)
+        return equipment_catalog.load(session)
+    finally:
+        session.close()
 
 
 def load_filters(db_service: DatabaseService, equipment=None) -> Dict[str, str]:
@@ -98,7 +69,8 @@ def get_db_service(config: Config, cameras: List = None, telescopes: List = None
 
     # Initialize equipment if provided
     if cameras is not None and telescopes is not None and filter_mappings is not None:
-        db_service.initialize_equipment(*convert_equipment_for_db(cameras, telescopes))
+        # The caller's lists are filled in place
+        cameras[:], telescopes[:] = load_equipment(db_service, cameras, telescopes)
         filter_mappings.clear()
         filter_mappings.update(load_filters(db_service, config.equipment))
 

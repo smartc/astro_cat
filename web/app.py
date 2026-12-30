@@ -205,8 +205,8 @@ async def startup_event():
         logger.info("✓ Database service initialized")
 
         # Initialize equipment tables in database
-        from cli.utils import convert_equipment_for_db, load_filters
-        db_service.initialize_equipment(*convert_equipment_for_db(cameras, telescopes))
+        from cli.utils import load_equipment, load_filters
+        cameras, telescopes = load_equipment(db_service, cameras, telescopes)
         filter_mappings = load_filters(db_service, config.equipment)
         logger.info("✓ Equipment tables initialized")
         
@@ -365,7 +365,7 @@ from web.routes import (
     login,
     passkeys,
     sky,
-    quality, filters, final_images,
+    quality, filters, final_images, planner, acquisition, wish_list, sites as site_routes,
 )
 
 # Register all routers
@@ -391,5 +391,9 @@ app.include_router(sky.router)
 app.include_router(quality.router)
 app.include_router(filters.router)
 app.include_router(final_images.router)
+app.include_router(planner.router)
+app.include_router(acquisition.router)
+app.include_router(wish_list.router)
+app.include_router(site_routes.router)
 
 logger.info("✓ All routes registered")

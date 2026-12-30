@@ -46,34 +46,35 @@
 }
 
 .header-title {
-    @apply flex items-center text-xs font-medium text-gray-500 uppercase tracking-wider;
+    display: flex;
+    align-items: center;
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #4b5563;
 }
 
 /* Table Body Cells - Base with better spacing */
 .table-cell-left {
-    @apply whitespace-nowrap text-sm text-gray-900;
+    padding: 0.5rem 1rem;
+    font-size: 0.875rem;
     text-align: left;
-    padding-left: 1rem;
-    padding-right: 1rem;
+    white-space: nowrap;
 }
 
 .table-cell-right {
-    @apply whitespace-nowrap text-sm text-gray-900;
+    padding: 0.5rem 1rem;
+    font-size: 0.875rem;
     text-align: right;
-    padding-left: 1rem;
-    padding-right: 1rem;
+    white-space: nowrap;
 }
 
 .table-cell-center {
-    @apply whitespace-nowrap text-sm text-gray-900;
+    padding: 0.5rem 1rem;
+    font-size: 0.875rem;
     text-align: center;
-    padding-left: 1rem;
-    padding-right: 1rem;
-}
-
-/* Deprecated - kept for backwards compatibility */
-.table-cell {
-    @apply px-4 py-3 whitespace-nowrap text-sm text-gray-900;
+    white-space: nowrap;
 }
 
 /* Filename Cell */
@@ -141,13 +142,26 @@
 
 /* Pagination */
 .pagination-container {
-    @apply bg-gray-50 px-4 py-3 border-t border-gray-200 sm:px-6;
+    padding: 0.75rem 1rem;
+    border-top: 1px solid #e5e7eb;
+    background: #f9fafb;
 }
 
 .pagination-button {
-    @apply px-3 py-1 border border-gray-300 rounded text-sm disabled:bg-gray-100 disabled:text-gray-400;
+    min-height: 2.25rem;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid #d1d5db;
+    border-radius: 0.5rem;
+    background: #fff;
+    font-size: 0.875rem;
+}
+
+.pagination-button:disabled {
+    background: #f3f4f6;
+    color: #9ca3af;
+    cursor: default;
 }
 
 .pagination-button:not(:disabled):hover {
-    @apply bg-gray-50;
+    background: #f3f4f6;
 }

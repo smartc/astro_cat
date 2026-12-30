@@ -57,7 +57,7 @@ def register_commands(cli):
         click.echo("\nNext steps:")
         click.echo("  1. Edit the configuration file with your specific paths")
         click.echo("  2. Configure database connection string")
-        click.echo("  3. Set up equipment files (cameras.json, telescopes.json, filters.json)")
+        click.echo("  3. Add your cameras, telescopes and filters on the Equipment page of the web interface")
         click.echo("  4. Test the configuration with: python -m main config test-db")
 
     @config_group.command('test-db')

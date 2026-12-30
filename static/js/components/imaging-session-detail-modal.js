@@ -217,6 +217,7 @@ window.ImagingSessionDetailModal = {
                                         </tfoot>
                                     </table>
                                 </div>
+                                <session-sky v-if="sky[obj.name]" :key="selectedSessionId + obj.name" class="mt-6" kind="imaging-session" :id="selectedSessionId" :target="obj.name"></session-sky>
                                 <frame-quality v-if="quality?.targets[obj.name]" class="mt-6" :quality="quality.targets[obj.name]" :limits="quality.limits"></frame-quality>
                             </div>
                         </div>
@@ -254,6 +255,7 @@ window.ImagingSessionDetailModal = {
                                                        class="text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
                                                         {{ ps.name }}
                                                     </a>
+                                                    <span v-if="!ps.lights" class="text-gray-500"> (calibration only)</span>
                                                 </td>
                                                 <td class="py-2 px-3">
                                                     <span :class="getStatusBadgeClass(ps.status)" 
@@ -371,9 +373,9 @@ window.ImagingSessionDetailModal = {
 
                 <!-- Modal Footer with Navigation -->
                 <div class="bg-gray-50 p-4 border-t border-gray-200">
-                    <div class="flex justify-between items-center">
+                    <div class="flex flex-wrap gap-2 justify-between items-center">
                         <!-- Navigation Buttons -->
-                        <div class="flex space-x-2">
+                        <div class="flex flex-wrap gap-2">
                             <button data-dialog-prev @click="navigateToPrevSession"
                                     :disabled="!hasPreviousSession"
                                     :class="hasPreviousSession ? 'btn btn-blue' : 'btn btn-gray cursor-not-allowed'"
@@ -389,7 +391,7 @@ window.ImagingSessionDetailModal = {
                         </div>
 
                         <!-- Action Buttons -->
-                        <div class="flex space-x-3">
+                        <div class="flex flex-wrap gap-2">
                             <button @click="toggleDeleteConfirm"
                                     v-if="!showDeleteConfirm && sessionDetails"
                                     class="btn btn-red text-sm">
@@ -442,7 +444,8 @@ window.ImagingSessionDetailModal = {
         'starfield-background': StarfieldBackground,
         'dash-picture': DashPicture,
         'sky-picture': SkyPicture,
-        'frame-quality': FrameQuality
+        'frame-quality': FrameQuality,
+        'session-sky': SessionSky
     },
     
     computed: {

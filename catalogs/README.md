@@ -8,6 +8,7 @@
 | Sharpless (1959), VizieR VII/20 | Sh2 nebulae | Cite the catalog |
 | Barnard (1927), VizieR VII/220A | Barnard dark nebulae | Cite the catalog |
 | Lynds (1962), VizieR VII/7A | LDN dark nebulae | Cite the catalog |
+| Lynds (1965), VizieR VII/9 | Brightness of nebulae | Cite the catalog |
 | IAU Catalog of Star Names | Named stars down to magnitude 6.5 | |
 
 The names were rewritten (`NGC0224` became `NGC 224`), and stars and duplicates in OpenNGC were left out.
@@ -18,3 +19,6 @@ This research has made use of the VizieR catalogue access tool, CDS, Strasbourg,
 
 Positions and sizes: `ra` and `dec` are J2000 degrees, `major` and `minor` are arcminutes, and `angle` runs
 from north to east in degrees.
+
+`level` says how easy a nebula is to see: 1 is easy, 2 is in between and 3 is faint. It is from the brightness that Lynds (1965)
+or else Sharpless gave, and for dark nebulae from the opacity in LDN. It is empty where neither catalog has the object.

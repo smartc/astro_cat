@@ -101,6 +101,11 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `quality_worker.py` | Runs `star_quality.py` as a low-priority program for new light frames, after an import. The figures are in `frame_quality` |
 | `frame_quality.py` | Compares light frames by those figures and flags the ones past the limits, which are `quality.*` in the system settings. Flags are only shown |
 | `sky_catalog.py` | Which objects of `catalogs/deep_sky.csv` are in a solved frame, and where |
+| `sites.py` | The places to plan for (`observing_sites`). The first is made from the latest light frames' headers |
+| `planner.py` | When a target can be imaged from a place: hours for each night of a year, and one night in detail. Limits are `planner.*` in the system settings. Times are written by the clock at the site, because browsers can have old time zone rules |
+| `suggestions.py` | Targets to try, from the catalog, the frame of a camera and telescope, the time of the year, and what the earlier frames show. The order is a score of fit, brightness, hours and how well known it is |
+| `sky_survey.py` | Pictures of the sky around a position, from the CDS in Strasbourg. Each is asked for once and kept in `thumbnail_cache/sky/`. Also Aladin Lite for the planner's framing, pinned by version and hash: change both together |
+| `star_field.py` | Synthetic FITS files of a frame, to plate solve. Reads the stars from astrometry.net's index files on this computer. The first row is at the top, as in the files of N.I.N.A. |
 | `xisf.py` | Reads the header of PixInsight's XISF files, and the solution of images solved there. `save_solution` adds a solution, only when the user asks |
 | `file_monitor.py` | Interval-based quarantine scanning for auto-intake; waits while `.upload_token.*` files are present |
 | `filter_catalog.py` | The filters. The name in the FITS header decides which filter a frame has: `fits_files.filter_raw` is that name, `filter_id` the filter (`filters`, `filter_names`), and `filter` its plain name to show, which filters can share. Compare filters with `same_filter()` or `identity()`, not by name |
@@ -108,7 +113,8 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `final_images.py` | The final images of a processing set (`final_images` table): keeps their histories, writes them into the set's notes between two markers, and makes AstroBin's acquisition CSV on demand. Raise `VERSION` when the wording or tracing changes |
 | `flat_grouping.py` | Groups a session's lights with their flats in `raw/FLATSET_<date>` |
 | `validation.py` | Scores files for metadata completeness |
-| `equipment_manager.py` | Loads camera/telescope/filter definitions from JSON files |
+| `equipment_catalog.py` | The cameras and telescopes in the database. `load_config()` and `web.app` use its lists for matching; call `use_equipment()` after a change in the web app |
+| `equipment_manager.py` | The form that matching uses for cameras and telescopes, and reading the old JSON files |
 | `auth.py` | Users, password hashing and login sessions; `web/login_gate.py` requires a login for every request except its `PUBLIC_PATHS` |
 | `s3_backup/` | S3 backups. All AWS clients come from `aws.py`, which picks the access key; `bucket_setup.py` creates and checks buckets |
 | `processing_session_manager.py` | Manages processing workflows end-to-end |
@@ -132,10 +138,10 @@ Each file corresponds to a logical API group mounted in `web/app.py`. All routes
 - `paths` — quarantine_dir, image_dir, database_path, processing_dir, notes_dir
 - `database` — connection string, table name overrides
 - `file_monitoring` — extensions, scan interval, auto_process flag
-- `equipment` — paths to cameras.json, telescopes.json, filters.json (only read to fill an empty list of filters)
+- `equipment` — paths to cameras.json, telescopes.json and filters.json, which are only read to fill a catalog that has no equipment yet
 - `logging` — level, file, rotation
 
-Cameras and telescopes are defined in separate JSON files (`cameras.json`, `telescopes.json`). Filters are in the database.
+Cameras, telescopes and filters are in the database. The setting `equipment.in_database` says that cameras and telescopes were taken over from the JSON files.
 
 ## Important Naming Conventions (Phase 4)
 

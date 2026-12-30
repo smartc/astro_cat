@@ -370,7 +370,7 @@ def register_commands(cli):
 
             click.echo(f"\nConfigured telescopes ({len(telescopes)}):\n")
             for tel in telescopes:
-                click.echo(f"  {tel.scope}: {tel.focal}mm focal length")
+                click.echo(f"  {tel.scope}: {tel.focal:g}mm focal length")
 
         except Exception as e:
             handle_error(e, verbose)

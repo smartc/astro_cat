@@ -2,8 +2,6 @@
 Review Queue routes — surface quarantine files that need manual attention and
 provide one-click fixes for common issues.
 """
-import json
-import os
 import shutil
 import sys
 import logging
@@ -13,11 +11,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import func
 
+import equipment_catalog
 import filter_catalog
-from models import Filter, FitsFile
+from models import Camera, Filter, FitsFile, Telescope
 from review_service import get_review_state
 from validation import FitsValidator, quarantine_filter, record_from_fits_file
 from web.dependencies import get_config, get_db_service
+from web.routes.equipment import use_equipment
 from web.routes.filters import use_changes
 
 logger = logging.getLogger(__name__)
@@ -74,33 +74,6 @@ def _assign_camera_and_learn_fingerprints(session, db_service, file_ids: list[in
                 source="review",
             )
     session.commit()
-
-
-# ── equipment reload helper ───────────────────────────────────────────────────
-
-def _reload_equipment(config):
-    """Reload equipment JSON into app globals and re-sync DB equipment tables."""
-    from equipment_manager import EquipmentManager
-    from cli.utils import convert_equipment_for_db
-
-    app_module = sys.modules["web.app"]
-    em = EquipmentManager(config.equipment)
-    app_module.cameras, app_module.telescopes, _ = em.load_equipment()
-    app_module.db_service.initialize_equipment(
-        *convert_equipment_for_db(app_module.cameras, app_module.telescopes)
-    )
-
-
-def _write_json_atomic(path: Path, data):
-    """Write JSON atomically: write to .tmp then os.replace."""
-    tmp = path.with_suffix(".tmp")
-    try:
-        tmp.write_text(json.dumps(data, indent=2))
-        os.replace(tmp, path)
-    except Exception:
-        if tmp.exists():
-            tmp.unlink()
-        raise
 
 
 # ── GET /api/review-queue ─────────────────────────────────────────────────────
@@ -192,7 +165,8 @@ def _fix_add_filter(session, params, file_ids, db_service):
     elif not name or len(name) > 50:
         raise HTTPException(status_code=422, detail="Enter the name to show")
     else:
-        chosen = Filter(name=name, product=(params.get("product") or "").strip()[:120] or None)
+        product = (params.get("product") or "").strip()[:120]
+        chosen = Filter(name=name, product=product or None, brand=filter_catalog.brand_in(product))
         session.add(chosen)
         session.flush()
     filter_catalog.give_name(session, raw_name, chosen)
@@ -218,28 +192,17 @@ def _fix_add_camera(session, params, file_ids, db_service, config):
             status_code=422, detail="camera, brand, x, and y are required"
         )
 
-    cameras_path = Path(config.equipment.cameras_file)
-    with open(cameras_path) as fh:
-        cameras = json.load(fh)
-
-    if any(c["camera"] == camera_name for c in cameras):
+    added = equipment_catalog.put(session, Camera, camera_name, {
+        "brand": brand[:50], "camera_type": params.get("type", "CMOS"), "x_pixels": x, "y_pixels": y,
+        "pixel_size": params.get("pixel") or None, "rgb": params.get("rgb", True),
+        "notes": params.get("comments", ""),
+    })
+    if not added:
         raise HTTPException(
             status_code=409, detail=f"Camera '{camera_name}' is already in the camera list"
         )
-
-    cameras.append({
-        "camera": camera_name,
-        "bin": params.get("bin", 1),
-        "x": x,
-        "y": y,
-        "type": params.get("type", "CMOS"),
-        "brand": brand,
-        "pixel": params.get("pixel"),
-        "rgb": params.get("rgb", True),
-        "comments": params.get("comments", ""),
-    })
-    _write_json_atomic(cameras_path, cameras)
-    _reload_equipment(config)
+    session.commit()
+    use_equipment(session)
 
     # Explicitly assign the selected files (they may currently be "UNKNOWN",
     # not the raw camera_val, if they came via the camera_unresolved group)
@@ -286,33 +249,24 @@ def _fix_add_telescope(session, params, file_ids, db_service, config):
     if not scope_name:
         raise HTTPException(status_code=422, detail="scope is required")
 
-    telescopes_path = Path(config.equipment.telescopes_file)
-    with open(telescopes_path) as fh:
-        telescopes = json.load(fh)
+    try:
+        focal = float(params.get("focal"))
+    except (TypeError, ValueError):
+        focal = 0
+    if focal <= 0:
+        raise HTTPException(status_code=422, detail="Enter the focal length")
 
-    if any(t["scope"] == scope_name for t in telescopes):
+    added = equipment_catalog.put(session, Telescope, scope_name, {
+        "make": params.get("make", ""), "telescope_type": params.get("type", "Refractor"),
+        "subtype": params.get("subtype", ""), "focal_length": focal,
+        "aperture": params.get("aperture") or None, "notes": params.get("comments", ""),
+    })
+    if not added:
         raise HTTPException(
             status_code=409, detail=f"Telescope '{scope_name}' is already in the telescope list"
         )
-
-    focal = params.get("focal")
-    if focal is not None:
-        try:
-            focal = int(focal)
-        except (TypeError, ValueError):
-            focal = None
-
-    telescopes.append({
-        "scope": scope_name,
-        "focal": focal,
-        "aperture": params.get("aperture"),
-        "make": params.get("make", ""),
-        "type": params.get("type", "Refractor"),
-        "subtype": params.get("subtype", ""),
-        "comments": params.get("comments", ""),
-    })
-    _write_json_atomic(telescopes_path, telescopes)
-    _reload_equipment(config)
+    session.commit()
+    use_equipment(session)
 
     all_with_scope = session.query(FitsFile).filter(FitsFile.telescope == scope_name).all()
     all_ids = [f.id for f in all_with_scope]

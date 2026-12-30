@@ -260,6 +260,7 @@ const SkyMapTab = {
                 <p><strong>{{ selected.hours }} h</strong> over {{ nights }}</p>
                 <p class="text-sm text-gray-600">{{ dates }}</p>
                 <p v-if="selected.used_hours" class="text-sm text-gray-600">{{ usedText(selected) }}</p>
+                <button v-if="selected.ra !== null" type="button" class="dash-button w-full mt-3" @click="$root.openPlanner(selected)">When can I image it?</button>
 
                 <h3 class="text-sm font-semibold mt-4 mb-1">Hours by filter</h3>
                 <div v-for="filter in selected.filters" :key="filter.name" class="flex items-center text-sm py-1">

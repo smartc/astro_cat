@@ -1,5 +1,42 @@
 # Changelog
 
+## v1.13.0
+
+Changes since v1.12.0.
+
+### Before you update
+
+- Run `pip install -r requirements.txt`. astropy moves to 8.0.3, because parts of the old version don't load with the current numpy.
+
+### Added
+
+- **Cameras and telescopes are kept in the catalog.** What you change, add or delete on the Equipment page now applies to the next import and stays. The first start takes over what is in `cameras.json` and `telescopes.json`. After that the two files are no longer used, and a later version will leave them out. A camera or telescope that files were taken with can't be deleted.
+- The Imaging Sessions and Processing Sets pages can be searched by ID, or by part of one.
+- **Planner**: choose a target and see the usable hours in each night of the year, when it is in season, and the altitudes of the target and the moon in any night. It uses your location, and your own limits for altitude, darkness, hours and the moon. The Sky Map opens it for a target with **When can I image it?**
+- **Suggestions** in the planner: targets you haven't imaged yet that fit the frame of your camera and telescope, are up for long enough in the next 30 nights or a month you choose, and aren't too faint. You can also choose the catalogs: Messier, NGC, IC, Sharpless, Barnard or Lynds. Each has a picture from the Digitized Sky Survey with your frame, and a link to search AstroBin. AstroCat gets the pictures from the CDS in Strasbourg, which sees only the position and size, and keeps them.
+- **Frame it** in the planner shows the frame of a telescope and camera on the sky survey. Turn it, drag it into place, and click the coordinates or the angle to copy them for N.I.N.A. For a **mosaic**, choose the panels across and down and how much they overlap, and it lists the center and rotation of each panel. It uses Aladin Lite by the CDS, which AstroCat downloads the first time. AstroCat also gets the parts of the survey you look at, and keeps them.
+- **Locations** in the planner: choose where to plan for, and add, name and change places. The first one, and the default, comes from the headers of your latest light frames.
+- **Wish lists** in the planner, for example one for each rig: add suggestions or targets you framed, open them again later, and export a list as a CSV file for the bulk import of Target Scheduler in N.I.N.A. The framing view exports a single target. Each panel of a mosaic is a target of its own, with its rotation.
+- **Star fields** in the framing view: a synthetic FITS file of the frame, or of each panel of a mosaic, to plate solve and point the telescope with. They are drawn from the Tycho-2 and 5200 index files of an astrometry.net server on the same computer, and the links only show if it has them.
+- The windows of imaging sessions and processing sets show the frame on the sky survey, the target's altitude during the night with the light frames marked, and the nights within the target's season.
+- A target's frames in the processing set window are now in a table, with how many of each filter and exposure are flagged, how many were **used in the final image**, and the hours. The used columns appear when the PixInsight project or the image lists its frames.
+
+### Changed
+
+- The list of flagged frames in the Quality section is folded until you open it.
+- The Equipment page shows cameras, telescopes and filters in the same kind of table, which can be sorted by any column. Click the first column to edit. **Delete** is now in the form and asks again, and a small arrow icon opens the AstroBin page.
+- The tables have a column for the manufacturer, and filters have a field of their own for it. The first start fills it in from the filters' names for the usual brands.
+- Cameras, telescopes and filters show their light frames and hours in the table. The form also shows the imaging sessions, targets, dates, the targets with the most hours, and the calibration frames.
+- An imaging session's details say "(calibration only)" beside a processing set that uses none of its light frames.
+- Frames are flagged for a weak signal below 50% of the best quarter instead of 40%, which is closer to what WBPP leaves out. Limits that you saved yourself stay as they are.
+
+### Fixed
+
+- A target is only shown as Finished or Processing when its own light frames are in a processing set. Before, a set without files counted if it was named after the target.
+- Buttons in the older dialogs and on the Files, Operations and Configuration pages looked like plain text. They now match the rest of the site, and so do the page buttons under the lists.
+- The frames used in a final image weren't found when its exposures were combined with HDRComposition or from masters saved under another name. AstroCat now follows those images back through the project, and the notes include their steps.
+- On a phone, the Files page and its dialogs ran off the right side, and the buttons at the bottom of the session and set windows were squeezed.
+
 ## v1.12.0
 
 Changes since v1.11.0.

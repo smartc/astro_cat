@@ -26,7 +26,7 @@ const ProcessingSessionModals = {
                     </div>
                     <div class="flex space-x-3 mt-6">
                         <button @click="createProcessingSession" class="btn btn-green flex-1">Create</button>
-                        <button data-dialog-close @click="showCreateModal = false" class="btn btn-red flex-1">Cancel</button>
+                        <button data-dialog-close @click="showCreateModal = false" class="btn btn-gray flex-1">Cancel</button>
                     </div>
                 </div>
             </div>
@@ -52,7 +52,7 @@ const ProcessingSessionModals = {
                     </div>
                     <div class="flex space-x-3 mt-6">
                         <button @click="createSessionFromSelectedFiles" class="btn btn-green flex-1">Create Set</button>
-                        <button data-dialog-close @click="showAddToNewModal = false" class="btn btn-red flex-1">Cancel</button>
+                        <button data-dialog-close @click="showAddToNewModal = false" class="btn btn-gray flex-1">Cancel</button>
                     </div>
                 </div>
             </div>
@@ -79,7 +79,7 @@ const ProcessingSessionModals = {
                     </div>
                     <div class="flex space-x-3 mt-6">
                         <button @click="addToExistingSession" :disabled="!selectedExistingSession" class="btn btn-green flex-1">Add Files</button>
-                        <button data-dialog-close @click="showAddToExistingSessionModal = false" class="btn btn-red flex-1">Cancel</button>
+                        <button data-dialog-close @click="showAddToExistingSessionModal = false" class="btn btn-gray flex-1">Cancel</button>
                     </div>
                 </div>
             </div>

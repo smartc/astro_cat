@@ -41,7 +41,7 @@ const ImagingSessionsTab = {
                 </div>
 
                 <!-- Session Filters (faceted: each list narrows to values valid for the other selections) -->
-                <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+                <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
                     <facet-select v-for="facet in facetDefs" :key="facet.key"
                         :label="facet.label" :all-text="facet.all"
                         :options="imagingSessionFacets[facet.key] || []"
@@ -54,6 +54,11 @@ const ImagingSessionsTab = {
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">Date To</label>
                         <input v-model="imagingSessionFilters.date_end" type="date" :min="imagingSessionDateRange.min" :max="imagingSessionDateRange.max" class="filter-input" @change="$root.applyImagingSessionFilters">
+                    </div>
+                    <div>
+                        <label for="imaging-session-id" class="block text-xs font-medium text-gray-700 mb-1">Session ID</label>
+                        <input id="imaging-session-id" v-model="imagingSessionFilters.id" type="search" placeholder="All or part" autocomplete="off" spellcheck="false"
+                               class="filter-input" @input="searchId">
                     </div>
                 </div>
                 <div class="mt-2 text-xs text-gray-600">
@@ -74,7 +79,7 @@ const ImagingSessionsTab = {
                     <div v-if="imagingSessions.length === 0" class="text-center py-8 text-gray-500">
                         <div class="text-6xl mb-4">📅</div>
                         <p class="text-lg">No imaging sessions found</p>
-                        <p class="text-sm">Import or scan your FITS files to see sessions</p>
+                        <p class="text-sm">{{ $root.hasActiveImagingSessionFilters ? 'Try other filters' : 'Import or scan your FITS files to see sessions' }}</p>
                     </div>
                     <div v-else class="space-y-4">
                         <div v-for="session in imagingSessions" :key="session.session_id" @click="$root.viewSessionDetails(session.session_id)"
@@ -156,6 +161,12 @@ const ImagingSessionsTab = {
     
     methods: {
         ...ImagingSessionsComponent.methods,
+
+        // Waits for a pause in the typing
+        searchId() {
+            clearTimeout(this.idTimer);
+            this.idTimer = setTimeout(() => this.$root.applyImagingSessionFilters(), 300);
+        },
 
         pick(sessions, on) {
             const picked = { ...this.picked };

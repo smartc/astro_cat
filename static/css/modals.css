@@ -23,18 +23,6 @@
     overflow-y: auto;
 }
 
-.modal-header {
-    @apply text-lg font-bold mb-4 text-gray-900;
-}
-
-.modal-body {
-    @apply space-y-4;
-}
-
-.modal-footer {
-    @apply flex space-x-3 mt-6;
-}
-
 .modal-backdrop {
     backdrop-filter: blur(2px);
 }

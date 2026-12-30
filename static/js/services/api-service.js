@@ -41,6 +41,22 @@ const ApiService = {
         remove: (id) => axios.delete(`/api/filters/${id}`),
     },
 
+    planner: {
+        get: () => axios.get('/api/planner'),
+        saveLimits: (limits) => axios.put('/api/planner/limits', limits),
+        saveSite: (site, id) => id ? axios.put(`/api/planner/sites/${id}`, site) : axios.post('/api/planner/sites', site),
+        removeSite: (id) => axios.delete(`/api/planner/sites/${id}`),
+        findObjects: (q) => axios.get('/api/planner/objects', { params: { q } }),
+        getSuggestions: (wish) => axios.get('/api/planner/suggestions', { params: wish }),
+        getWishes: () => axios.get('/api/planner/wishes'),
+        saveWish: (wish, id) => id ? axios.put(`/api/planner/wishes/${id}`, wish) : axios.post('/api/planner/wishes', wish),
+        saveWishList: (list, id) => id ? axios.put(`/api/planner/wishes/lists/${id}`, list) : axios.post('/api/planner/wishes/lists', list),
+        removeWishList: (id) => axios.delete(`/api/planner/wishes/lists/${id}`),
+        removeWish: (id) => axios.delete(`/api/planner/wishes/${id}`),
+        getSeason: (question) => axios.get('/api/planner/season', { params: question }),
+        getNight: (when, question) => axios.get(`/api/planner/night/${when}`, { params: question }),
+    },
+
     finalImages: {
         getAll: (setId) => axios.get(`/api/final-images/${encodeURIComponent(setId)}`),
         acquisition: (setId, name) => axios.get(`/api/final-images/${encodeURIComponent(setId)}/${encodeURIComponent(name)}/acquisition.csv`, { responseType: 'text' }),

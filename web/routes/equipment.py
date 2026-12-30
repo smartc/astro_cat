@@ -1,246 +1,163 @@
 """
-Equipment management API routes - Using Database.
+Cameras and telescopes, which are kept in the database. See equipment_catalog.py.
 """
 
-import logging
 import sys
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from models import Camera, Telescope
+import equipment_catalog
+from models import Camera, FitsFile, Telescope
 from web.astrobin import read_id
 from web.dependencies import get_db_session
-
-logger = logging.getLogger(__name__)
+from web.equipment_stats import stats
 
 router = APIRouter(prefix="/api/equipment")
 
 
-# Pydantic models for request/response
 class CameraModel(BaseModel):
-    camera: str
-    brand: str = ""
-    type: str = "CMOS"
-    x: int
-    y: int
-    pixel: float
-    bin: int = 1
+    camera: str = Field(min_length=1, max_length=50)
+    brand: str = Field("", max_length=50)
+    type: str = Field("CMOS", max_length=20)
+    x: int = Field(gt=0)
+    y: int = Field(gt=0)
+    pixel: Optional[float] = Field(None, gt=0)
     rgb: bool = False
-    comments: str = ""
-    astrobin: Optional[str] = None  # AstroBin's number or page address; None leaves it as it is
+    comments: str = Field("", max_length=2000)
+    instrument_match: Optional[str] = Field(None, max_length=1000)  # None leaves it as it is
+    astrobin: Optional[str] = Field(None, max_length=300)  # AstroBin's number or page address; None leaves it as it is
+
+    def values(self) -> dict:
+        values = {'brand': self.brand.strip(), 'camera_type': self.type, 'x_pixels': self.x, 'y_pixels': self.y,
+                  'pixel_size': self.pixel, 'rgb': self.rgb, 'notes': self.comments.strip()}
+        if self.instrument_match is not None:
+            values['instrument_match'] = '\n'.join(equipment_catalog.lines(self.instrument_match)) or None
+        if self.astrobin is not None:
+            values['astrobin_id'] = read_id(self.astrobin, 'camera')
+        return values
 
 
 class TelescopeModel(BaseModel):
-    scope: str
-    make: str = ""
-    type: str = ""
-    focal: int
-    aperture: float = 0
-    subtype: str = ""
-    comments: str = ""
-    astrobin: Optional[str] = None  # AstroBin's number or page address; None leaves it as it is
+    scope: str = Field(min_length=1, max_length=50)
+    make: str = Field("", max_length=50)
+    type: str = Field("", max_length=20)
+    focal: float = Field(gt=0)
+    aperture: Optional[float] = Field(None, ge=0)
+    subtype: str = Field("", max_length=50)
+    comments: str = Field("", max_length=2000)
+    astrobin: Optional[str] = Field(None, max_length=300)  # AstroBin's number or page address; None leaves it as it is
+
+    def values(self) -> dict:
+        values = {'make': self.make.strip(), 'telescope_type': self.type.strip(), 'subtype': self.subtype.strip(),
+                  'focal_length': self.focal, 'aperture': self.aperture or None, 'notes': self.comments.strip()}
+        if self.astrobin is not None:
+            values['astrobin_id'] = read_id(self.astrobin, 'telescope')
+        return values
 
 
-def _cameras(cameras) -> list:
-    """The cameras as the page shows them. The database doesn't have all details, so the rest is from cameras.json."""
-    from_file = {c.camera: c for c in sys.modules['web.app'].cameras}
-    result = []
-    for cam in cameras:
-        known = from_file.get(cam.name)
-        result.append({
-            "camera": cam.name,
-            "brand": known.brand if known else '',
-            "type": (known.type if known else None) or '',
-            "x": cam.x_pixels,
-            "y": cam.y_pixels,
-            "pixel": cam.pixel_size,
-            "bin": known.bin if known else 1,
-            "rgb": bool(cam.rgb),
-            "comments": cam.notes or '',
-            "astrobin_id": cam.astrobin_id
-        })
-    return result
+def use_equipment(db: Session) -> None:
+    """Let the next import use the changed equipment."""
+    app_module = sys.modules['web.app']
+    app_module.cameras, app_module.telescopes = equipment_catalog.load(db)
 
 
-def _telescopes(telescopes) -> list:
-    """The telescopes as the page shows them, with the rest of the details from telescopes.json."""
-    from_file = {t.scope: t for t in sys.modules['web.app'].telescopes}
-    result = []
-    for tel in telescopes:
-        known = from_file.get(tel.name)
-        result.append({
-            "scope": tel.name,
-            "make": (known.make if known else None) or '',
-            "type": tel.telescope_type or (known.type if known else None) or '',
-            "focal": int(tel.focal_length),
-            "aperture": tel.aperture or 0,
-            "subtype": (known.subtype if known else None) or '',
-            "comments": tel.notes or '',
-            "astrobin_id": tel.astrobin_id
-        })
-    return result
+def _camera(c: Camera) -> dict:
+    return {'camera': c.name, 'brand': c.brand or '', 'type': c.camera_type or '', 'x': c.x_pixels, 'y': c.y_pixels,
+            'pixel': c.pixel_size, 'rgb': bool(c.rgb), 'comments': c.notes or '',
+            'instrument_match': c.instrument_match or '', 'astrobin_id': c.astrobin_id}
 
 
-# ============================================================================
-# GET ALL EQUIPMENT
-# ============================================================================
+def _telescope(t: Telescope) -> dict:
+    return {'scope': t.name, 'make': t.make or '', 'type': t.telescope_type or '', 'subtype': t.subtype or '',
+            'focal': t.focal_length, 'aperture': t.aperture, 'comments': t.notes or '', 'astrobin_id': t.astrobin_id}
+
+
+def _active(db: Session, table) -> list:
+    return db.query(table).filter_by(active=True).order_by(table.id).all()
+
+
+def _get(db: Session, table, name: str):
+    row = db.query(table).filter_by(name=name, active=True).first()
+    if not row:
+        raise HTTPException(status_code=404, detail=f"{name} was not found")
+    return row
+
+
+def _add(db: Session, table, name: str, values: dict):
+    if not name.strip():
+        raise HTTPException(status_code=422, detail="Enter a name")
+    row = equipment_catalog.put(db, table, name.strip(), values)
+    if not row:
+        raise HTTPException(status_code=409, detail=f"There is already one with the name {name.strip()}")
+    db.commit()
+    use_equipment(db)
+    return row
+
+
+def _change(db: Session, table, name: str, values: dict):
+    row = _get(db, table, name)
+    for key, value in values.items():
+        setattr(row, key, value)
+    db.commit()
+    use_equipment(db)
+    return row
+
+
+def _delete(db: Session, table, name: str, used) -> dict:
+    row = _get(db, table, name)
+    if db.query(FitsFile.id).filter(used == name).first():
+        raise HTTPException(status_code=409, detail=f"{name} can't be deleted, because files in the catalog were taken with it")
+    row.active = False
+    db.commit()
+    use_equipment(db)
+    return {'deleted': name}
+
 
 @router.get("/all")
-async def get_all_equipment(db: Session = Depends(get_db_session)):
-    """Get all equipment data from database."""
-    try:
-        cameras = db.query(Camera).filter_by(active=True).all()
-        telescopes = db.query(Telescope).filter_by(active=True).all()
-        
-        # Convert to dict format expected by frontend
-        cameras_data = _cameras(cameras)
-        
-        telescopes_data = _telescopes(telescopes)
-        
-        return {
-            "cameras": cameras_data,
-            "telescopes": telescopes_data
-        }
-    except Exception as e:
-        logger.error(f"Error loading equipment: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+def get_all_equipment(db: Session = Depends(get_db_session)) -> dict:
+    return {'cameras': get_cameras(db), 'telescopes': get_telescopes(db)}
 
-
-# ============================================================================
-# CAMERA ROUTES
-# ============================================================================
 
 @router.get("/cameras")
-async def get_cameras(db: Session = Depends(get_db_session)):
-    """Get all cameras from database."""
-    cameras = db.query(Camera).filter_by(active=True).all()
-    return _cameras(cameras)
+def get_cameras(db: Session = Depends(get_db_session)) -> list:
+    used = stats(db, FitsFile.camera)
+    return [{**_camera(c), 'stats': used[c.name]} for c in _active(db, Camera)]
 
 
 @router.post("/cameras")
-async def add_camera(camera: CameraModel, db: Session = Depends(get_db_session)):
-    """Add a new camera to database."""
-    # Check if camera already exists
-    existing = db.query(Camera).filter_by(name=camera.camera).first()
-    if existing:
-        raise HTTPException(status_code=400, detail=f"Camera '{camera.camera}' already exists")
-    
-    new_camera = Camera(
-        name=camera.camera,
-        x_pixels=camera.x,
-        y_pixels=camera.y,
-        pixel_size=camera.pixel,
-        rgb=camera.rgb,
-        notes=camera.comments,
-        astrobin_id=read_id(camera.astrobin or '', 'camera'),
-        active=True
-    )
-    
-    db.add(new_camera)
-    db.commit()
-    db.refresh(new_camera)
-    
-    return {"message": "Camera added successfully", "camera": camera.dict()}
+def add_camera(camera: CameraModel, db: Session = Depends(get_db_session)) -> dict:
+    return _camera(_add(db, Camera, camera.camera, camera.values()))
 
 
 @router.put("/cameras")
-async def update_camera(camera: CameraModel, db: Session = Depends(get_db_session)):
-    """Update an existing camera."""
-    existing = db.query(Camera).filter_by(name=camera.camera).first()
-    if not existing:
-        raise HTTPException(status_code=404, detail=f"Camera '{camera.camera}' not found")
-    
-    existing.x_pixels = camera.x
-    existing.y_pixels = camera.y
-    existing.pixel_size = camera.pixel
-    existing.rgb = camera.rgb
-    existing.notes = camera.comments
-    if camera.astrobin is not None:
-        existing.astrobin_id = read_id(camera.astrobin, 'camera')
-    
-    db.commit()
-    
-    return {"message": "Camera updated successfully", "camera": camera.dict()}
+def update_camera(camera: CameraModel, db: Session = Depends(get_db_session)) -> dict:
+    return _camera(_change(db, Camera, camera.camera, camera.values()))
 
 
-@router.delete("/cameras/{camera_name}")
-async def delete_camera(camera_name: str, db: Session = Depends(get_db_session)):
-    """Delete a camera (soft delete by setting active=False)."""
-    camera = db.query(Camera).filter_by(name=camera_name).first()
-    if not camera:
-        raise HTTPException(status_code=404, detail=f"Camera '{camera_name}' not found")
-    
-    camera.active = False
-    db.commit()
-    
-    return {"message": f"Camera '{camera_name}' deleted successfully"}
+@router.delete("/cameras/{name}")
+def delete_camera(name: str, db: Session = Depends(get_db_session)) -> dict:
+    return _delete(db, Camera, name, FitsFile.camera)
 
-
-# ============================================================================
-# TELESCOPE ROUTES
-# ============================================================================
 
 @router.get("/telescopes")
-async def get_telescopes(db: Session = Depends(get_db_session)):
-    """Get all telescopes from database."""
-    telescopes = db.query(Telescope).filter_by(active=True).all()
-    return _telescopes(telescopes)
+def get_telescopes(db: Session = Depends(get_db_session)) -> list:
+    used = stats(db, FitsFile.telescope)
+    return [{**_telescope(t), 'stats': used[t.name]} for t in _active(db, Telescope)]
 
 
 @router.post("/telescopes")
-async def add_telescope(telescope: TelescopeModel, db: Session = Depends(get_db_session)):
-    """Add a new telescope to database."""
-    existing = db.query(Telescope).filter_by(name=telescope.scope).first()
-    if existing:
-        raise HTTPException(status_code=400, detail=f"Telescope '{telescope.scope}' already exists")
-    
-    new_telescope = Telescope(
-        name=telescope.scope,
-        focal_length=telescope.focal,
-        aperture=telescope.aperture,
-        telescope_type=telescope.type,
-        notes=telescope.comments,
-        astrobin_id=read_id(telescope.astrobin or '', 'telescope'),
-        active=True
-    )
-    
-    db.add(new_telescope)
-    db.commit()
-    db.refresh(new_telescope)
-    
-    return {"message": "Telescope added successfully", "telescope": telescope.dict()}
+def add_telescope(telescope: TelescopeModel, db: Session = Depends(get_db_session)) -> dict:
+    return _telescope(_add(db, Telescope, telescope.scope, telescope.values()))
 
 
 @router.put("/telescopes")
-async def update_telescope(telescope: TelescopeModel, db: Session = Depends(get_db_session)):
-    """Update an existing telescope."""
-    existing = db.query(Telescope).filter_by(name=telescope.scope).first()
-    if not existing:
-        raise HTTPException(status_code=404, detail=f"Telescope '{telescope.scope}' not found")
-    
-    existing.focal_length = telescope.focal
-    existing.aperture = telescope.aperture
-    existing.telescope_type = telescope.type
-    existing.notes = telescope.comments
-    if telescope.astrobin is not None:
-        existing.astrobin_id = read_id(telescope.astrobin, 'telescope')
-    
-    db.commit()
-    
-    return {"message": "Telescope updated successfully", "telescope": telescope.dict()}
+def update_telescope(telescope: TelescopeModel, db: Session = Depends(get_db_session)) -> dict:
+    return _telescope(_change(db, Telescope, telescope.scope, telescope.values()))
 
 
-@router.delete("/telescopes/{telescope_name}")
-async def delete_telescope(telescope_name: str, db: Session = Depends(get_db_session)):
-    """Delete a telescope (soft delete)."""
-    telescope = db.query(Telescope).filter_by(name=telescope_name).first()
-    if not telescope:
-        raise HTTPException(status_code=404, detail=f"Telescope '{telescope_name}' not found")
-    
-    telescope.active = False
-    db.commit()
-    
-    return {"message": f"Telescope '{telescope_name}' deleted successfully"}
+@router.delete("/telescopes/{name}")
+def delete_telescope(name: str, db: Session = Depends(get_db_session)) -> dict:
+    return _delete(db, Telescope, name, FitsFile.telescope)

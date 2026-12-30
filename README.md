@@ -55,12 +55,12 @@ Set these in the `paths` section of `config.json`. `~` and environment variables
 
 ### Equipment
 
-Cameras and telescopes are matched using two JSON files. Edit them directly or use the **Equipment** page.
+Cameras, telescopes and filters are kept in the catalog. Add and change them on the **Equipment** page. Changes apply to the next import.
 
-| File | Main fields |
-|------|-------------|
-| `cameras.json` | `camera` (name), `x` and `y` (pixels), `bin`, `pixel` (µm), `rgb`, `instrument_match` (text to look for in the `INSTRUME` header) |
-| `telescopes.json` | `scope` (name), `focal` and `aperture` (mm) |
+- **Cameras** are recognized by their width and height in pixels, and by the text in the `INSTRUME` header if that has one of the names you entered.
+- **Telescopes** are recognized by their focal length, which has to be the same as `FOCALLEN` in the header. Add a telescope with a reducer as a telescope of its own.
+
+The first start fills the catalog from `cameras.json` and `telescopes.json`. After that the two files are not used.
 
 Filters are kept in the catalog, on the **Filters** page under Equipment. AstroCat knows a filter by the name your capture program writes in the header, so give each filter a name of its own there, such as `L_touptek` and `L_antlia`. Both can be shown as `L`. A new catalog starts with the names in `filters.json`. Files with an unknown name wait in the review queue until you choose the filter.
 
@@ -137,8 +137,9 @@ ssh user@server "rm -f /path/to/quarantine/.upload_token.$(hostname)"
 | Overview | Sky map, imaging hours and nights by year, new sessions, backup health, collection totals and storage use |
 | Sky Map | Every target you have imaged on a star chart. Click one for its hours, dates and sessions |
 | Targets | Every target with a picture. Search, sort, or show only some of them, such as **Unused** or **New data** (sessions from the last 30 days that you haven't used yet). A bar shows how many of the hours are used in processing |
+| Planner | When you can image a target from your site. Search by name, or type RA and Dec. The first chart shows the usable hours in each night of the year, and the second one the altitudes of the target and the moon in the night you choose. You set the lowest altitude, the darkness, the hours you need and how far away the moon must be. The first location is read from the headers of your light frames, and you can name it, add others and choose your default. Trees and buildings aren't taken into account. Before you choose a target, it suggests some that you haven't imaged: they fill the frame of your camera and telescope, are up at that time of the year and aren't too faint. You can keep to some kinds of target or catalogs. **Frame it** shows the frame of a telescope and camera on the sky survey, and you can turn and move it, or plan a mosaic. Targets can go on wish lists, for example one for each rig, which are exported as a CSV file for Target Scheduler's bulk import in N.I.N.A. With astrometry.net's index files on the same computer (`index-tycho2-07*.fits`, and the 5200 series for fainter stars), each frame can be downloaded as a synthetic star field to plate solve. `ASTROCAT_STAR_INDEXES` names their folders if they aren't in the usual place |
 | Files | Search and filter every cataloged file; add files to processing sets |
-| Imaging Sessions | Browse capture sessions, edit their notes, and search by target, camera, telescope, filter, frame type and date. **Used in processing** finds the ones you haven't processed yet |
+| Imaging Sessions | Browse capture sessions, edit their notes, and search by target, camera, telescope, filter, frame type, date and session ID. **Used in processing** finds the ones you haven't processed yet |
 | Processing Sets | Create and manage processing sets |
 | Operations | Import, review queue and cleanup |
 | Equipment | Cameras, telescopes and filters, with links to their AstroBin pages. Filters also have their header names |
