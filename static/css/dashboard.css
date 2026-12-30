@@ -388,20 +388,11 @@ td.planner-stars a:first-child { margin-left: 0; }
     .planner-panels tr { padding: 6px 18px; }
     .planner-panels th, .planner-panels td { padding: 2px 0; font-size: 14px; }
 }
-.planner-site-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; width: 100%; padding: 14px 16px; border: 1px solid #d1d5db; border-radius: 8px; background: #f9fafb; }
-.planner .planner-site-form input[type="number"] { width: 120px; }
-.planner-site-form .dash-button { height: auto; min-height: 40px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.planner-site-form label.check { flex-direction: row; align-items: center; gap: 8px; height: 40px; }
 /* The forecast is as wide as the choice of location and horizon above it */
 .planner-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 32px; align-items: start; }
 .planner-top .places label { flex: 2 1 130px; min-width: 0; }
 .planner-top .places label:first-child { flex: 3 1 200px; }
 .planner-top .places select { width: 100%; }
-.place-list li + li, .place-list ul { border-top: 1px solid #e5e7eb; }
-.place-list ul { margin-left: 24px; }
-.place { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 0; }
-.place small { font-size: 13px; color: #4b5563; }
-.place-list .planner-site-form { margin-bottom: 12px; }
 @media (min-width: 1024px) {
     .planner-top { grid-template: "title places" auto "limits sky" auto / minmax(0, 1fr) 480px; }
     .planner-top .title { grid-area: title; } .planner-top .places { grid-area: places; } .planner-top .limits { grid-area: limits; } .planner-top .sky { grid-area: sky; }
@@ -440,6 +431,32 @@ td.planner-stars a:first-child { margin-left: 0; }
 .planner-nights .maybe strong, .planner-nights .fair strong { color: #854d0e; }
 .planner-nights .no::before { background: #dc2626; }
 .planner-nights .no strong { color: #b91c1c; }
-.planner-site-form label { max-width: 100%; }
-.planner .planner-site-form input[type="file"] { height: auto; width: 340px; max-width: 100%; padding: 6px 10px; }
-.planner .planner-site-form input[type="checkbox"] { width: 18px; height: 18px; }
+.places-card .link { color: #1f3a5f; font-size: 14px; text-decoration: underline; cursor: pointer; }
+.places-card .link:focus-within { outline: 3px solid #5aa5f5; outline-offset: 2px; }
+.places-card input[type="checkbox"] { width: 18px; height: 18px; }
+.places-card input:disabled { background: #f3f4f6; }
+.place { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid #e5e7eb; }
+.place ul { margin: 12px 0 0 2px; padding-left: 16px; border-left: 2px solid #e5e7eb; }
+.place li { padding: 4px 0; }
+.horizon-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.horizon-row strong { min-width: 120px; font-weight: 600; }
+.horizon-profile { width: 200px; height: 34px; border-bottom: 1px solid #6b7280; background: #f9fafb; }
+.horizon-profile svg { display: block; width: 100%; height: 100%; }
+.place small { font-size: 13px; color: #4b5563; overflow-wrap: anywhere; }
+.place-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; }
+.place-fields .name { width: 260px; max-width: 100%; }
+.places-card .place-fields input[type="number"] { width: 110px; }
+.place-fields span input[type="text"] { width: 130px; }
+.place-fields .only { height: 40px; }
+.places-card .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.place-fields .actions { min-height: 40px; }
+.horizon-form { margin: 8px 0 12px; padding: 14px 16px; border: 1px solid #d1d5db; border-radius: 8px; }
+.horizon-parts { display: grid; gap: 12px 20px; margin: 14px 0 8px; }
+@media (min-width: 768px) { .horizon-parts { grid-template-columns: minmax(0, 1fr) 170px; } }
+.horizon-parts textarea { width: 100%; height: 250px; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 8px; color: #1f2937; font: 13px/1.5 ui-monospace, monospace; resize: vertical; }
+.horizon-point { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: #4b5563; }
+.planner-chart.horizon-chart svg { cursor: crosshair; user-select: none; }
+.horizon-chart .point { cursor: grab; touch-action: none; }
+.horizon-chart .point circle { touch-action: none; }
+.horizon-chart .dot { fill: #fff; stroke: #1f3a5f; stroke-width: 2; }
+.horizon-chart .chosen .dot { fill: #1f3a5f; }
