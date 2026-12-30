@@ -190,19 +190,20 @@ def season(site: Site, ra: float, dec: float, start: date, limits: Limits) -> Di
             'dark': round(float(dark[i]), 2), 'highest': None if np.isnan(highest[i]) else round(float(highest[i])),
             'moon': round(float(lit[i])),
         } for i in range(NIGHTS)],
-        'season': _in_season(clear + moonlit, limits, day),
+        'season': in_season(clear + moonlit, limits, start),
         'good_nights': int(((clear >= limits.hours) & (clear > 0)).sum()),
         # The highest it ever gets, to explain an empty year
         'highest': round(90 - abs(site.latitude - dec), 1),
     }
 
 
-def _in_season(possible: np.ndarray, limits: Limits, day) -> Optional[Dict]:
+def in_season(possible: np.ndarray, limits: Limits, start: date) -> Optional[Dict]:
     """The nights around the best one that have enough hours, apart from the moon.
 
     Seasons repeat each year, so one that is under way continues at the end of the year.
     Its first night is then later than its last one.
     """
+    day = lambda i: (start + timedelta(days=int(i))).isoformat()
     enough = (possible >= limits.hours) & (possible > 0)
     if not enough.any():
         return None

@@ -7,11 +7,16 @@ from typing import List, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import planner
 import sky_catalog
+import sky_solver
+import suggestions
+from models import Camera, FitsFile, Telescope
 from web.dependencies import get_db_service, get_db_session
+from web.routes.overview import display_name, light_frames
 
 router = APIRouter(prefix="/api/planner")
 
@@ -26,6 +31,18 @@ class LimitValues(BaseModel):
 
     def limits(self) -> planner.Limits:
         return planner.Limits(**self.model_dump(include=set(planner.Limits._fields)))
+
+
+class Wish(LimitValues):
+    """What to suggest targets for."""
+    camera: str
+    telescope: str
+    start: date  # of the year that the planner shows
+    first: int = Field(0, ge=0, lt=planner.NIGHTS)  # night of it
+    nights: int = Field(30, ge=1, le=62)
+    kinds: str = 'galaxies,nebulae'
+    shot: bool = False  # also those that were imaged
+    faintest: int = Field(suggestions.FAINT, ge=1, le=3)
 
 
 class Question(LimitValues):
@@ -48,7 +65,52 @@ def get_planner(db: Session = Depends(get_db_session), db_service=Depends(get_db
     site = planner.find_site(db)
     return {'site': site and {**site._asdict(), 'time_zone': planner.time_zone(site)},
             'night': site and planner.current_night(site),
-            'limits': planner.load_limits(db_service)._asdict()}
+            'limits': planner.load_limits(db_service)._asdict(), 'gear': _gear(db)}
+
+
+def _gear(db: Session) -> dict:
+    """The cameras and telescopes to choose from, and the pair that was used last."""
+    cameras = [c for c in db.query(Camera).order_by(Camera.name) if c.active is not False and c.pixel_size]
+    telescopes = [t for t in db.query(Telescope).order_by(Telescope.name) if t.active is not False and t.focal_length]
+    last = db.query(FitsFile.camera, FitsFile.telescope).filter(
+        *light_frames(), FitsFile.camera.in_([c.name for c in cameras]), FitsFile.telescope.in_([t.name for t in telescopes])
+    ).order_by(FitsFile.obs_timestamp.desc()).first()
+    return {'cameras': [c.name for c in cameras], 'telescopes': [t.name for t in telescopes],
+            'camera': last and last[0], 'telescope': last and last[1]}
+
+
+def _shots(db: Session) -> List[suggestions.Shot]:
+    """What was framed before: the solved frames, and the headers of what isn't solved."""
+    shots, solved = [], set()
+    for (session, target), (row, frame) in sky_solver.solutions(db, light_frames()).items():
+        shots.append(suggestions.Shot(display_name(target), sky_solver.as_solution(row), True))
+        solved.add((session, target))
+    cameras = {c.name: c for c in db.query(Camera)}
+    for f in db.query(FitsFile.imaging_session_id, FitsFile.object, FitsFile.camera, FitsFile.focal_length,
+                      func.max(FitsFile.ra).label('ra'), func.max(FitsFile.dec).label('dec')).filter(
+            *light_frames(), FitsFile.ra.isnot(None), FitsFile.dec.isnot(None)).group_by(
+            FitsFile.imaging_session_id, FitsFile.object, FitsFile.camera, FitsFile.focal_length):
+        camera = cameras.get(f.camera)
+        if (f.imaging_session_id, f.object) in solved or not camera or not camera.pixel_size or not f.focal_length:
+            continue
+        shots.append(suggestions.Shot(display_name(f.object), sky_catalog.Solution(
+            float(f.ra), float(f.dec), 206.265 * camera.pixel_size / f.focal_length, 0, 1, camera.x_pixels, camera.y_pixels), False))
+    return shots
+
+
+@router.get("/suggestions")
+def get_suggestions(wish: Wish = Query(), site: planner.Site = Depends(_site), db: Session = Depends(get_db_session)) -> dict:
+    """Targets that fit this camera and telescope at that time of the year."""
+    camera = db.query(Camera).filter(Camera.name == wish.camera).first()
+    telescope = db.query(Telescope).filter(Telescope.name == wish.telescope).first()
+    if not camera or not telescope or not camera.pixel_size or not telescope.focal_length:
+        raise HTTPException(status_code=404, detail="The size of the frame isn't known for this camera and telescope")
+    kinds = [k for k in wish.kinds.split(',') if k]
+    if not set(kinds) <= set(suggestions.KINDS):
+        raise HTTPException(status_code=422, detail="Unknown kind of target")
+    frame = suggestions.frame_of(camera.x_pixels, camera.y_pixels, camera.pixel_size, telescope.focal_length)
+    return {'frame': {'long': round(frame.long, 1), 'short': round(frame.short, 1)}, 'targets': suggestions.suggest(
+        site, wish.limits(), frame, kinds, _shots(db), wish.start, wish.first, wish.nights, wish.shot, wish.faintest)}
 
 
 @router.put("/limits")

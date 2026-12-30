@@ -3,11 +3,11 @@
  */
 
 const PlannerTab = {
-    components: { 'season-chart': SeasonChart, 'night-chart': NightChart },
+    components: { 'season-chart': SeasonChart, 'night-chart': NightChart, 'planner-suggestions': PlannerSuggestions },
 
     data: () => ({
         PLANNER, plannerHours,
-        site: null, missing: false, limits: null, saved: null,
+        site: null, gear: null, first: '', missing: false, limits: null, saved: null,
         text: '', matches: [], open: false, marked: 0,
         target: null, start: '', date: '', season: null, night: null, error: '',
     }),
@@ -16,13 +16,13 @@ const PlannerTab = {
         active() { return this.$root.activeTab === 'planner'; },
         changed() { return this.limits && JSON.stringify(this.limits) !== JSON.stringify(this.saved); },
         // The browser marks what is wrong, and nothing is asked until it is right
-        question() {
+        valid() {
             const l = this.limits;
             const within = (value, low, high) => typeof value === 'number' && value >= low && value <= high;
-            if (!this.target || !this.site || !l || !within(l.altitude, 0, 85) || !within(l.hours, 0, 16)
-                || !within(l.moon_distance, 0, 180) || !within(l.moon_width, 1, 15)) return null;
-            return { ra: this.target.ra, dec: this.target.dec, start: this.start, ...l };
+            return this.site && l && within(l.altitude, 0, 85) && within(l.hours, 0, 16)
+                && within(l.moon_distance, 0, 180) && within(l.moon_width, 1, 15) ? { start: this.start, ...l } : null;
         },
+        question() { return this.target && this.valid ? { ra: this.target.ra, dec: this.target.dec, ...this.valid } : null; },
         // What is already in the catalog of this target
         imaged() { return this.target && this.$root.targets.find(t => t.key === this.target.key); },
         details() {
@@ -89,13 +89,14 @@ const PlannerTab = {
 
         async load() {
             try {
-                const { site, limits, night } = (await ApiService.planner.get()).data;
+                const { site, limits, night, gear } = (await ApiService.planner.get()).data;
                 this.site = site;
                 this.missing = !site;
                 this.saved = { ...limits };
                 this.limits = { ...limits };
                 if (!site) return;
-                this.start = this.date = night;
+                this.start = this.date = this.first = night;
+                this.gear = gear;
             } catch (error) {
                 this.error = this.message(error);
             }
@@ -153,6 +154,19 @@ const PlannerTab = {
             this.open = false;
             this.target = match;
             this.text = match.name === 'Position' ? this.text : match.name;
+        },
+
+        // Back to the suggestions
+        clear() {
+            this.target = this.season = this.night = null;
+            this.text = '';
+            this.error = '';
+        },
+
+        suggest(target, date) {
+            this.choose(target);
+            this.date = date;
+            window.scrollTo(0, 0);
         },
 
         async calculate() {
@@ -224,7 +238,7 @@ const PlannerTab = {
                         <label>Hours needed<span><input v-model.number="limits.hours" type="number" min="0" max="16" step="0.5" required>h</span></label>
                         <label title="How far away the moon must be when it is full">Moon distance<span><input v-model.number="limits.moon_distance" type="number" min="0" max="180" step="5" required>°</span></label>
                         <label title="Days before and after full moon when half that distance is enough">Moon width<span><input v-model.number="limits.moon_width" type="number" min="1" max="15" step="1" required>days</span></label>
-                        <button v-if="changed" type="button" class="dash-button" :disabled="!question && !!target" @click="saveLimits">Save as my limits</button>
+                        <button v-if="changed" type="button" class="dash-button" :disabled="!valid" @click="saveLimits">Save as my limits</button>
                     </template>
                 </div>
                 <p v-if="limits" class="text-sm text-gray-600 mt-3">Moon distance and width work like moon avoidance in Target Scheduler. When the moon is below the horizon, it doesn't count.</p>
@@ -232,10 +246,11 @@ const PlannerTab = {
                 <p v-if="error" class="text-red-700 mt-3" role="alert">{{ error }}</p>
             </section>
 
-            <p v-if="!target && !missing" class="text-center text-gray-500 py-8">Choose a target to see when you can image it.</p>
+            <planner-suggestions v-if="gear" v-show="!target" :gear="gear" :limits="valid" :start="first" @pick="suggest" @error="error = message($event)"></planner-suggestions>
 
             <template v-if="target && season">
                 <section class="bg-white rounded-lg shadow-md p-5 mb-5" aria-label="The year">
+                    <button v-if="gear" type="button" class="dash-button small float-right" @click="clear">‹ Suggestions</button>
                     <h3 class="text-lg font-bold text-gray-800">{{ target.name === 'Position' ? 'This position' : target.name }}</h3>
                     <p class="text-sm text-gray-600">{{ details }}</p>
                     <p v-if="imaged" class="text-sm text-gray-600">You have {{ imaged.hours }} h: {{ imaged.filters.map(f => f.name + ' ' + f.hours + ' h').join(', ') }}</p>
