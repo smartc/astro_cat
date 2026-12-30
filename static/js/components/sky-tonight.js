@@ -143,12 +143,15 @@ const ForecastTiles = {
     `,
 };
 
+const FORECAST_CREDITS = 'https://test.cleardarksky.com/about.html';
+
 const ForecastCredit = {
+    data: () => ({ FORECAST_CREDITS }),
     props: { forecast: Object },
     methods: { plannerDay, plannerTime },
     template: `
         <p class="text-xs text-gray-600"><a :href="forecast.page" target="_blank" rel="noopener" class="underline">Clear Sky Chart</a> by <a href="https://darkdragonsastro.com" target="_blank" rel="noopener" class="underline">Dark Dragons Astronomy</a>,
-            created by Attilla Danko. Forecasts by Allan Rahill and the Canadian Meteorological Centre, ECMWF and NOAA. This chart is from {{ plannerDay(forecast.updated.slice(0, 10)) }}, {{ plannerTime(forecast.updated) }}.</p>
+            created by Attilla Danko. Forecasts by Allan Rahill and the Canadian Meteorological Centre, ECMWF and NOAA. <a :href="FORECAST_CREDITS" target="_blank" rel="noopener" class="underline">Full credits</a>. This chart is from {{ plannerDay(forecast.updated.slice(0, 10)) }}, {{ plannerTime(forecast.updated) }}.</p>
     `,
 };
 

@@ -19,6 +19,15 @@ function readHorizon(text) {
 }
 
 const horizonText = (points) => points.map(p => p.join(', ')).join('\n');
+
+// As in the files of N.I.N.A.
+function downloadHorizon(name, points) {
+    const url = URL.createObjectURL(new Blob([`# ${name.trim()}\n# Azimuth\tAltitude\n`, points.map(p => p.join('\t') + '\n').join('')], { type: 'text/plain' }));
+    const link = Object.assign(document.createElement('a'), { href: url, download: `${name.trim().replace(/[^\p{L}\p{N}-]+/gu, '_') || 'Horizon'}.hrz` });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 const samePoints = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // The points with the line past north, which goes from the last one to the first one
@@ -196,10 +205,10 @@ const SiteForm = {
                 <input v-model="values.chart" type="text" maxlength="200" autocomplete="off" :disabled="!values.forecast" :placeholder="site?.chart_here || 'The one here'"></span></label>
             <label v-if="sites.length > 1 || sites.length && !site">Default<span class="only"><input v-model="values.is_default" type="checkbox" :disabled="site?.is_default" :title="site?.is_default ? 'To change it, choose another one' : null"></span></label>
             <span class="actions">
-                <button v-if="changed || !site" type="submit" class="dash-button small primary" :disabled="busy">Save</button>
+                <button type="submit" class="dash-button small primary" :disabled="busy || site && !changed">Save</button>
                 <button v-if="site && changed" type="button" class="link" @click="reset">Undo</button>
                 <button v-if="!site && sites.length" type="button" class="link" @click="$emit('close')">Cancel</button>
-                <button v-if="site && !changed && sites.length > 1" type="button" class="link" :disabled="busy" @click="remove" @blur="deleting = false">{{ deleting ? question : 'Delete' }}</button>
+                <button v-if="site && sites.length > 1" type="button" class="link" :disabled="busy" @click="remove" @blur="deleting = false">{{ deleting ? question : 'Delete' }}</button>
             </span>
             <p v-if="error" class="w-full text-red-700" role="alert">{{ error }}</p>
         </form>
@@ -288,6 +297,7 @@ const HorizonForm = {
             const points = !file && samePoints(this.points, this.horizon?.points) ? {} : { file, text: horizonText(this.points) };
             this.send(() => ApiService.planner.saveHorizon(this.site.id, { ...this.values, ...points }, this.horizon?.id));
         },
+        download() { downloadHorizon(this.values.name, this.points); },
         remove() {
             if (this.deleting) this.send(() => ApiService.planner.removeHorizon(this.site.id, this.horizon.id));
             this.deleting = !this.deleting;
@@ -317,6 +327,7 @@ const HorizonForm = {
                 <button type="submit" class="dash-button small primary" :disabled="busy || !!mistake">Save</button>
                 <button type="button" class="link" @click="$emit('close')">Cancel</button>
                 <label class="link">Read a file<input type="file" class="sr-only" accept=".hrz,.txt,.csv" @change="read"></label>
+                <button v-if="points.length > 1 && !mistake" type="button" class="link" @click="download">Export</button>
                 <button v-if="horizon" type="button" class="link" :disabled="busy" @click="remove" @blur="deleting = false">{{ deleting ? 'Delete ' + horizon.name + '?' : 'Delete' }}</button>
             </p>
             <p class="text-sm text-gray-600 mt-2">You can also paste the points, or read a custom horizon file of N.I.N.A. Each line has an azimuth and an altitude in degrees. North is 0 and east is 90.</p>
@@ -328,7 +339,7 @@ const LocationSettings = {
     components: { 'site-form': SiteForm, 'horizon-form': HorizonForm, 'horizon-profile': HorizonProfile },
 
     // Open is the form that is shown: 'horizon 5', 'add 3' for a new horizon at a location, or 'add' for a new location
-    data: () => ({ sites: null, open: '', error: '' }),
+    data: () => ({ sites: null, open: '', error: '', FORECAST_CREDITS }),
 
     watch: {
         '$root.activeTab': { immediate: true, handler(tab) { if (tab === 'configuration' && !this.sites) this.load(); } },
@@ -343,6 +354,8 @@ const LocationSettings = {
                 this.error = 'The locations could not be loaded.';
             }
         },
+
+        downloadHorizon,
 
         toggle(form) { this.open = this.open === form ? '' : form; },
 
@@ -376,6 +389,7 @@ const LocationSettings = {
                             <horizon-profile :points="h.points" :aria-label="'Open ' + h.name" @click="toggle('horizon ' + h.id)"></horizon-profile>
                             <small>{{ about(h) }}</small>
                             <button type="button" class="link" :aria-label="'Edit ' + h.name" :aria-expanded="open === 'horizon ' + h.id" @click="toggle('horizon ' + h.id)">Edit</button>
+                            <button type="button" class="link" :aria-label="'Export ' + h.name" title="Download a horizon file for N.I.N.A." @click="downloadHorizon(h.name, h.points)">Export</button>
                             </div>
                             <horizon-form v-if="open === 'horizon ' + h.id" :site="s" :horizon="h" @saved="useSites" @close="open = ''"></horizon-form>
                         </li>
@@ -387,7 +401,7 @@ const LocationSettings = {
                 </div>
                 <site-form v-if="open === 'add' || !sites.length" class="place" :sites="sites" @saved="useSites" @close="open = ''"></site-form>
                 <button v-else type="button" class="link" @click="toggle('add')">Add a location</button>
-                <p class="text-sm text-gray-600 mt-4">Clear Sky Charts are forecasts for North America by <a href="https://darkdragonsastro.com" target="_blank" rel="noopener" class="underline">Dark Dragons Astronomy</a>. AstroCat gets the chart from them while you use the Overview or the Planner.</p>
+                <p class="text-sm text-gray-600 mt-4">Clear Sky Charts are forecasts for North America by <a href="https://darkdragonsastro.com" target="_blank" rel="noopener" class="underline">Dark Dragons Astronomy</a>, created by Attilla Danko. Forecasts by Allan Rahill and the Canadian Meteorological Centre, ECMWF and NOAA. <a :href="FORECAST_CREDITS" target="_blank" rel="noopener" class="underline">Full credits</a>. AstroCat gets the chart from them while you use the Overview or the Planner.</p>
             </template>
         </section>
     `,
