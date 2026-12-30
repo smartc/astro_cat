@@ -8,6 +8,10 @@ Changes since v1.13.0.
 
 - Before noon the planner started with yesterday's date. It now starts with today's.
 
+### Changed
+
+- The planner can also show earlier nights. Use the arrow or the date above the night chart.
+
 ## v1.13.0
 
 Changes since v1.12.0.
