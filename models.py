@@ -585,6 +585,17 @@ class ProcessedFile(Base):
         return f"<ProcessedFile(id={self.id}, filename='{self.filename}', type='{self.file_type}')>"
 
 
+class ObservingSite(Base):
+    """A place that the user images from. One of them is the default."""
+    __tablename__ = 'observing_sites'
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(50), nullable=False)
+    latitude = Column(Float, nullable=False)
+    longitude = Column(Float, nullable=False)  # east is positive
+    is_default = Column(Boolean, nullable=False, default=False)
+
+
 class PlannerWishList(Base):
     """One of the planner's wish lists, for example for one telescope."""
     __tablename__ = 'planner_wish_lists'

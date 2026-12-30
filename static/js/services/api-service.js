@@ -44,6 +44,8 @@ const ApiService = {
     planner: {
         get: () => axios.get('/api/planner'),
         saveLimits: (limits) => axios.put('/api/planner/limits', limits),
+        saveSite: (site, id) => id ? axios.put(`/api/planner/sites/${id}`, site) : axios.post('/api/planner/sites', site),
+        removeSite: (id) => axios.delete(`/api/planner/sites/${id}`),
         findObjects: (q) => axios.get('/api/planner/objects', { params: { q } }),
         getSuggestions: (wish) => axios.get('/api/planner/suggestions', { params: wish }),
         getWishes: () => axios.get('/api/planner/wishes'),

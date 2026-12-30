@@ -6,12 +6,12 @@ const PLANNER_LIST = 'fitscat_planner_list';  // the list that was open last
 const PLANNER_RIG = 'fitscat_planner_rig';  // the telescope and camera that were chosen last
 
 const PlannerTab = {
-    components: { 'season-chart': SeasonChart, 'night-chart': NightChart, 'planner-suggestions': PlannerSuggestions, 'dash-picture': DashPicture, 'planner-framing': PlannerFraming, 'planner-wishes': PlannerWishes },
+    components: { 'season-chart': SeasonChart, 'night-chart': NightChart, 'planner-suggestions': PlannerSuggestions, 'dash-picture': DashPicture, 'planner-framing': PlannerFraming, 'planner-wishes': PlannerWishes, 'planner-sites': PlannerSites },
 
     data: () => ({
         lists: [], listId: null, rig: null,
         PLANNER, plannerHours, AstroBin,
-        site: null, gear: null, first: '', missing: false, limits: null, saved: null,
+        site: null, sites: null, gear: null, first: '', limits: null, saved: null,
         text: '', matches: [], open: false, marked: 0,
         target: null, start: '', date: '', season: null, night: null, framing: false, wishes: [], wish: null, saving: false, error: '',
     }),
@@ -26,7 +26,7 @@ const PlannerTab = {
             const l = this.limits;
             const within = (value, low, high) => typeof value === 'number' && value >= low && value <= high;
             return this.site && l && within(l.altitude, 0, 85) && within(l.hours, 0, 16)
-                && within(l.moon_distance, 0, 180) && within(l.moon_width, 1, 15) ? { start: this.start, ...l } : null;
+                && within(l.moon_distance, 0, 180) && within(l.moon_width, 1, 15) ? { site: this.site.id, start: this.start, ...l } : null;
         },
         question() { return this.target && this.valid ? { ra: this.target.ra, dec: this.target.dec, ...this.valid } : null; },
         // What is already in the catalog of this target
@@ -108,13 +108,11 @@ const PlannerTab = {
 
         async load() {
             try {
-                const { site, limits, night, gear } = (await ApiService.planner.get()).data;
-                this.site = site;
-                this.missing = !site;
+                const { limits, gear, ...places } = (await ApiService.planner.get()).data;
                 this.saved = { ...limits };
                 this.limits = { ...limits };
-                if (!site) return;
-                this.start = this.date = this.first = night;
+                this.useSites(places);
+                if (!this.site) return;
                 Object.assign(this, (await ApiService.planner.getWishes()).data);
                 this.listId = Number(localStorage.getItem(PLANNER_LIST));
                 const { telescope, camera } = JSON.parse(localStorage.getItem(PLANNER_RIG) || '{}');
@@ -123,6 +121,19 @@ const PlannerTab = {
             } catch (error) {
                 this.error = this.message(error);
             }
+        },
+
+        // The sites come with the one that was just saved, if there is one
+        useSites({ sites, chosen }) {
+            this.sites = sites;
+            this.useSite(sites.find(s => s.id === (chosen ?? this.site?.id)) || sites[0] || null);
+            // The rest wasn't loaded without a place
+            if (this.site && chosen && !this.gear) this.load();
+        },
+
+        useSite(site) {
+            this.site = site;
+            if (site) this.start = this.date = this.first = site.night;
         },
 
         message(error) { return error.response?.data?.detail?.toString() || error.message; },
@@ -315,8 +326,10 @@ const PlannerTab = {
         <div class="planner">
             <section class="bg-white rounded-lg shadow-md p-5 mb-5">
                 <div class="flex flex-wrap items-end gap-4">
-                    <h2 class="text-xl font-bold text-gray-800 w-full">Planner</h2>
-                    <div class="planner-search">
+                    <h2 class="text-xl font-bold text-gray-800 mr-auto self-center">Planner</h2>
+                    <planner-sites v-if="sites" :sites="sites" :site="site" @choose="useSite" @saved="useSites"></planner-sites>
+                    <div class="w-full"></div>
+                    <div v-if="site" class="planner-search">
                         <label for="planner-target">Target</label>
                         <input id="planner-target" v-model="text" type="search" autocomplete="off" placeholder="Name, or RA and Dec" role="combobox"
                                aria-controls="planner-matches" :aria-expanded="open && matches.length > 0" :aria-activedescendant="open && matches.length ? 'planner-match-' + marked : null"
@@ -330,7 +343,7 @@ const PlannerTab = {
                         </ul>
                         <p v-else-if="open && text.trim().length > 2 && !matches.length" class="planner-none">Nothing found with this name</p>
                     </div>
-                    <template v-if="limits">
+                    <template v-if="limits && site">
                         <label>Lowest altitude<span><input v-model.number="limits.altitude" type="number" min="0" max="85" step="5" required>°</span></label>
                         <label>Darkness<select v-model="limits.twilight">
                             <option value="astronomical">Astronomical</option><option value="nautical">Nautical</option><option value="civil">Civil</option>
@@ -341,8 +354,7 @@ const PlannerTab = {
                         <button v-if="changed" type="button" class="dash-button" :disabled="!valid" @click="saveLimits">Save as my limits</button>
                     </template>
                 </div>
-                <p v-if="limits" class="text-sm text-gray-600 mt-3">Moon distance and width work like moon avoidance in Target Scheduler. When the moon is below the horizon, it doesn't count.</p>
-                <p v-if="missing" class="text-gray-700 mt-3">The planner needs your site, but none of your light frames has its latitude and longitude in the header.</p>
+                <p v-if="limits && site" class="text-sm text-gray-600 mt-3">Moon distance and width work like moon avoidance in Target Scheduler. When the moon is below the horizon, it doesn't count.</p>
                 <p v-if="error" class="text-red-700 mt-3" role="alert">{{ error }}</p>
             </section>
 
@@ -404,7 +416,7 @@ const PlannerTab = {
                         <span v-if="limits.altitude"><i class="dashes"></i>Lowest altitude ({{ limits.altitude }}°)</span>
                     </div>
                     <dl class="planner-facts"><template v-for="[name, value] in tonight" :key="name"><dt>{{ name }}</dt><dd>{{ value }}</dd></template></dl>
-                    <p class="text-sm text-gray-600 mt-3">Times are for {{ site.time_zone.replace(/_/g, ' ') }}. Trees and buildings aren't taken into account.</p>
+                    <p class="text-sm text-gray-600 mt-3">Times are for {{ site.name }}, in the time zone {{ site.time_zone.replace(/_/g, ' ') }}. Trees and buildings aren't taken into account.</p>
                 </section>
             </template>
         </div>

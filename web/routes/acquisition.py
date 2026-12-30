@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 import planner
+import sites
 from models import FitsFile, ProcessingSessionFile
 from sky_catalog import map_of
 from sky_solver import as_solution, solutions
@@ -65,7 +66,7 @@ def _acquisition(db: Session, db_service, conditions) -> Optional[dict]:
 
     lights = [f for f in lights if (f.imaging_session_id, f.object) in order and f.obs_timestamp]
     places = Counter((round(f.latitude, 2), round(f.longitude, 2)) for f in lights if f.latitude and f.longitude)
-    site = planner.Site(*places.most_common(1)[0][0]) if places else planner.find_site(db)
+    site = planner.Site(*places.most_common(1)[0][0]) if places else sites.default_site(db)
     if site and lights:
         result.update(_times(site, main, lights, planner.load_limits(db_service)))
     return result
