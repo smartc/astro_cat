@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- In the morning the planner still started with last night. It now moves on to the coming night at dawn instead of at noon.
+- Before noon the planner started with yesterday's date. It now starts with today's.
 
 ## v1.13.0
 

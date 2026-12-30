@@ -9,7 +9,7 @@ by the mean sun at the site. Altitudes leave out refraction, which is less than
 import math
 import threading
 from collections import Counter
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from typing import Dict, List, NamedTuple, Optional
 from zoneinfo import ZoneInfo
@@ -77,17 +77,9 @@ def time_zone(site: Site) -> str:
         return 'UTC'
 
 
-def current_night(site: Site, now: Optional[datetime] = None) -> date:
-    """The night that is on now or comes next. After midnight it is last night's date until dawn."""
-    now = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo(time_zone(site)))
-    evening = (now - timedelta(hours=12)).date()
-    if evening == now.date():
-        return evening
-    sun = _sky(site, evening, 1)
-    step = int(np.abs(sun.mjd - MJD_1970 - now.timestamp() / 86400).argmin())
-    # In a summer night far north the sun may never get this low, so it must also be on its way up
-    dawn = step > sun.sun_altitude.argmin() and sun.sun_altitude[step] > TWILIGHTS['nautical']
-    return now.date() if dawn else evening
+def current_night(site: Site) -> date:
+    """The night to start with: today's date at the site."""
+    return datetime.now(ZoneInfo(time_zone(site))).date()
 
 
 # ----------------------------------------------------------------------------
