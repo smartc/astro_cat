@@ -377,3 +377,4 @@
 .planner-list { max-width: 900px; }
 .planner-list th button { margin-top: 0; font-weight: 700; }
 .planner-list small { font-size: 13px; font-weight: 400; color: #4b5563; }
+@media (max-width: 640px) { .planner-list td:nth-child(2) { white-space: normal; } }
