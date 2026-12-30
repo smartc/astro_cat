@@ -24,7 +24,7 @@ const PlannerSites = {
 
     methods: {
         start(site = {}) {
-            this.editing = { id: null, name: '', latitude: null, longitude: null, is_default: !this.sites.length, ...site };
+            this.editing = { id: null, name: '', latitude: null, longitude: null, is_default: !this.sites.length, forecast: false, chart: '', ...site };
             this.deleting = false;
             this.error = '';
         },
@@ -46,8 +46,8 @@ const PlannerSites = {
             }
         },
         save() {
-            const { id, name, latitude, longitude, is_default } = this.editing;
-            this.send(() => ApiService.planner.saveSite({ name, latitude, longitude, is_default }, id));
+            const { id, name, latitude, longitude, is_default, forecast, chart } = this.editing;
+            this.send(() => ApiService.planner.saveSite({ name, latitude, longitude, is_default, forecast, chart }, id));
         },
         // A second click deletes it
         remove() {
@@ -70,10 +70,13 @@ const PlannerSites = {
             <label title="North is positive">Latitude<span><input v-model.number="editing.latitude" type="number" min="-90" max="90" step="any" required>°</span></label>
             <label title="East is positive, west is negative">Longitude<span><input v-model.number="editing.longitude" type="number" min="-180" max="180" step="any" required>°</span></label>
             <label v-if="sites.length && !site?.is_default || sites.length && !editing.id" class="check"><input v-model="editing.is_default" type="checkbox">My default</label>
+            <label class="check"><input v-model="editing.forecast" type="checkbox">Show the Clear Sky Chart</label>
+            <label v-if="editing.forecast" title="Name or address of another chart. Without one, it is the chart at this position">Another chart<input v-model="editing.chart" type="text" maxlength="200" autocomplete="off" :placeholder="editing.chart_here || 'The one here'"></label>
             <button type="submit" class="dash-button" :disabled="busy">Save</button>
             <button v-if="sites.length" type="button" class="dash-button" @click="close">Cancel</button>
             <button v-if="editing.id && sites.length > 1" type="button" class="dash-button" :disabled="busy" @click="remove" @blur="deleting = false">{{ deleting ? question : 'Delete' }}</button>
             <p class="w-full text-sm text-gray-600">Latitudes south of the equator and longitudes west of Greenwich are negative.</p>
+            <p v-if="editing.forecast" class="w-full text-sm text-gray-600">Clear Sky Charts are forecasts for North America by <a href="https://darkdragonsastro.com" target="_blank" rel="noopener" class="underline">Dark Dragons Astronomy</a>. AstroCat gets the chart from them while you use the planner.</p>
             <p v-if="error" class="w-full text-red-700" role="alert">{{ error }}</p>
         </form>
     `,

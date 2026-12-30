@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 import horizons
 import planner
+import sky_forecast
 import sites
 from models import ObservingHorizon, ObservingSite
 from web.dependencies import get_db_session
@@ -23,6 +24,8 @@ class SiteValues(BaseModel):
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
     is_default: bool = False
+    forecast: bool = False
+    chart: str = Field('', max_length=200)
 
 
 class HorizonValues(BaseModel):
@@ -39,6 +42,7 @@ def show_sites(db: Session, chosen: Optional[int] = None, horizon: Optional[int]
     for s in sites.all_sites(db):
         place = planner.Site(s.latitude, s.longitude)
         shown.append({'id': s.id, 'name': s.name, 'latitude': s.latitude, 'longitude': s.longitude, 'is_default': bool(s.is_default),
+                      'forecast': bool(s.forecast), 'chart': s.chart or '', 'chart_here': sky_forecast.chart_at(s.latitude, s.longitude),
                       'horizons': [{'id': h.id, 'name': h.name, 'file': h.file, 'points': horizons.points_of(h),
                                     'offset': h.offset or 0, 'with_lowest': bool(h.with_lowest)} for h in horizons.of_site(db, s.id)],
                       'time_zone': planner.time_zone(place), 'night': planner.current_night(place)})
@@ -66,6 +70,12 @@ def _save(site: ObservingSite, values: SiteValues, db: Session) -> dict:
         raise HTTPException(status_code=400, detail="The location needs a name")
     if any(s.name.lower() == name.lower() for s in others):
         raise HTTPException(status_code=400, detail=f"There is already a location named {name}")
+    try:
+        chart = sky_forecast.chart_name(values.chart) if values.chart.strip() else None
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    # The one at the position follows it when it changes
+    site.forecast, site.chart = values.forecast, chart if chart != sky_forecast.chart_at(values.latitude, values.longitude) else None
     site.name, site.latitude, site.longitude = name, values.latitude, values.longitude
     # There is always one default
     site.is_default = bool(values.is_default or site.is_default or not others)

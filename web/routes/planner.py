@@ -7,6 +7,7 @@ import logging
 import re
 from datetime import date
 from typing import List, Literal, Optional, Union
+from zoneinfo import ZoneInfo
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -19,11 +20,12 @@ from sqlalchemy.orm import Session
 import horizons
 import planner
 import sky_catalog
+import sky_forecast
 import sky_solver
 import sky_survey
 import star_field
 import suggestions
-from models import Camera, FitsFile, Telescope
+from models import Camera, FitsFile, ObservingSite, Telescope
 from web.dependencies import get_db_service, get_db_session
 from web.routes.overview import display_name, light_frames
 from web.routes.sites import find_horizon, find_site, show_sites
@@ -61,6 +63,17 @@ class Wish(LimitValues):
     catalogs: str = ''  # all, if there are none
     shot: bool = False  # also those that were imaged
     faintest: int = Field(suggestions.FAINT, ge=1, le=3)
+
+
+class ScoringValues(BaseModel):
+    """See sky_forecast.Scoring."""
+    cloud: float = Field(ge=0, le=100)
+    transparency: int = Field(ge=1, le=5)
+    hours: int = Field(ge=1, le=16)
+    alone: int = Field(ge=0, le=12)
+    rdps: int = Field(ge=0, le=10)
+    ecmwf: int = Field(ge=0, le=10)
+    hrrr: int = Field(ge=0, le=10)
 
 
 class Question(LimitValues):
@@ -142,6 +155,42 @@ def get_suggestions(wish: Wish = Query(), db: Session = Depends(get_db_session))
 @router.put("/limits")
 def set_limits(values: LimitValues, db_service=Depends(get_db_service)) -> dict:
     planner.save_limits(db_service, values.limits())
+    return values.model_dump()
+
+
+def _chart_of(site: ObservingSite) -> str:
+    return site.chart or sky_forecast.chart_at(site.latitude, site.longitude)
+
+
+@router.get("/forecast/{site_id}")
+def get_forecast(site: ObservingSite = Depends(find_site), db_service=Depends(get_db_service)) -> dict:
+    """The Clear Sky Chart of a location, if the user turned it on."""
+    if not site.forecast:
+        raise HTTPException(status_code=404, detail="The forecast is off for this location")
+    chart = _chart_of(site)
+    try:
+        kept = sky_forecast.load(chart)
+    except sky_forecast.ChartError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    if kept['problem']:
+        logger.warning("Clear Sky Chart %s: %s", chart, kept.get('reason') or kept['problem'])
+    scoring = sky_forecast.load_scoring(db_service)
+    zone = ZoneInfo(planner.time_zone(planner.Site(site.latitude, site.longitude)))
+    picture = f"/api/planner/forecast/{site.id}/chart.gif?{chart}-{int(kept['updated'])}" if sky_forecast.small_picture(chart) else None
+    return {**sky_forecast.show(kept, scoring, zone), 'page': sky_forecast.page_of(chart), 'picture': picture, 'scoring': scoring._asdict()}
+
+
+@router.get("/forecast/{site_id}/chart.gif")
+def get_small_chart(site: ObservingSite = Depends(find_site)) -> FileResponse:
+    path = sky_forecast.small_picture(_chart_of(site)) if site.forecast else None
+    if not path:
+        raise HTTPException(status_code=404, detail="There is no small chart for this location")
+    return FileResponse(path, media_type='image/gif', headers={'Cache-Control': 'private, max-age=86400'})
+
+
+@router.put("/forecast/scoring")
+def set_scoring(values: ScoringValues, db_service=Depends(get_db_service)) -> dict:
+    sky_forecast.save_scoring(db_service, sky_forecast.Scoring(**values.model_dump()))
     return values.model_dump()
 
 

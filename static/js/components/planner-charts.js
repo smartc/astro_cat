@@ -124,11 +124,21 @@ const SeasonChart = {
 
 const NightChart = {
     mixins: [plannerWidth],
-    props: { night: Object, limit: Number, name: String },
+    props: { night: Object, limit: Number, name: String, forecast: Object },
 
-    data: () => ({ PLANNER, pointed: null, height: 280, left: 34, right: 10, top: 12, bottom: 24 }),
+    data: () => ({ PLANNER, pointed: null, height: 280, right: 10, top: 12, bottom: 24 }),
 
     computed: {
+        left() { return this.strip.length ? 58 : 34; },
+        // The hours of the forecast in this night, in a row for each value below the chart
+        strip() {
+            if (!this.forecast) return [];
+            const hours = this.forecast.hours.filter(h => Date.parse(h.time) + 18e5 > this.span[0] && Date.parse(h.time) - 18e5 < this.span[1]);
+            if (!hours.length) return [];
+            return [['Score', h => h.dark ? FORECAST_SCORE[h.quality] : null], ['Cloud', h => h.cloud === null ? null : FORECAST_CLOUD[Math.round((100 - h.cloud) / 10)]], ['Transp.', h => FORECAST_FIVE[h.transparency]], ['Seeing', h => FORECAST_FIVE[h.seeing]]]
+                .map(([name, color], row) => ({ name, y: this.height + 6 + row * 19, cells: hours.map(h => ({ time: Date.parse(h.time), color: color(h) || 'none' })) }));
+        },
+        full() { return this.height + (this.strip.length ? 83 : 0); },
         times() { return this.night.times.map(t => Date.parse(t)); },
         span() { return [this.times[0], this.times[this.times.length - 1]]; },
         // Dusk to dawn, a little darker for each stage
@@ -150,7 +160,7 @@ const NightChart = {
         },
         lowest() { return this.night.lowest && this.line(this.night.lowest); },
         usable() { return this.spans(this.night.clear); },
-        shown() { return this.pointed === null ? null : { time: plannerTime(this.night.times[this.pointed]), target: this.night.target[this.pointed], direction: plannerDirection(this.night.azimuth[this.pointed]), horizon: this.night.horizon?.[this.pointed], moon: this.night.moon[this.pointed] }; },
+        shown() { return this.pointed === null ? null : { time: plannerTime(this.night.times[this.pointed]), target: this.night.target[this.pointed], direction: plannerDirection(this.night.azimuth[this.pointed]), horizon: this.night.horizon?.[this.pointed], moon: this.night.moon[this.pointed], hour: this.strip.length ? forecastAt(this.forecast, this.times[this.pointed]) : null }; },
         tip() { return plannerTip(this.x(this.times[this.pointed]), this.width); },
     },
 
@@ -161,6 +171,11 @@ const NightChart = {
             const from = this.x(Math.max(this.span[0], Date.parse(a))), to = this.x(Math.min(this.span[1], Date.parse(b)));
             return { x: from, width: Math.max(0, to - from) };
         },
+        cell(time) {
+            const from = this.x(Math.max(this.span[0], time - 18e5)), to = this.x(Math.min(this.span[1], time + 18e5));
+            return { x: from, width: Math.max(0, to - from - 1) };
+        },
+        level(value) { return FORECAST_LEVELS[value] ?? 'unknown'; },
         // Only what is above the horizon
         line(altitudes) {
             let path = '', down = true;
@@ -182,8 +197,8 @@ const NightChart = {
     },
 
     template: `
-        <div class="planner-chart" :style="{ height: height + 'px' }" role="img" :aria-label="'Altitude of ' + name + ' and the moon from sunset to sunrise'">
-            <svg v-if="width && times.length > 1" :width="width" :height="height" @pointermove="point" @pointerleave="pointed = null">
+        <div class="planner-chart" :style="{ height: full + 'px' }" role="img" :aria-label="'Altitude of ' + name + ' and the moon from sunset to sunrise'">
+            <svg v-if="width && times.length > 1" :width="width" :height="full" @pointermove="point" @pointerleave="pointed = null">
                 <rect v-for="(shade, i) in shades" :key="i" :x="shade.x" :width="shade.width" :y="top" :height="height - top - bottom" fill="#1f3a5f" fill-opacity="0.05"/>
                 <path v-if="ground" :d="ground" :fill="PLANNER.ground"/>
                 <g v-for="tick in [0, 30, 60, 90]" :key="tick">
@@ -199,13 +214,23 @@ const NightChart = {
                 <path :d="moon" fill="none" :stroke="PLANNER.moon" stroke-width="2" stroke-linejoin="round"/>
                 <path :d="target" fill="none" :stroke="PLANNER.clear" stroke-width="2" stroke-linejoin="round"/>
                 <path :d="usable" fill="none" :stroke="PLANNER.clear" stroke-width="7" stroke-linejoin="round"/>
-                <line v-if="shown" :x1="x(times[pointed])" :x2="x(times[pointed])" :y1="top" :y2="height - bottom" :stroke="PLANNER.axis"/>
+                <g v-for="row in strip" :key="row.name">
+                    <text :x="left - 6" :y="row.y + 13" text-anchor="end">{{ row.name }}</text>
+                    <rect v-for="c in row.cells" :key="c.time" v-bind="cell(c.time)" :y="row.y" height="17" :fill="c.color" stroke="#d1d5db" stroke-width="0.5"/>
+                </g>
+                <line v-if="shown" :x1="x(times[pointed])" :x2="x(times[pointed])" :y1="top" :y2="strip.length ? full : height - bottom" :stroke="PLANNER.axis"/>
             </svg>
             <div v-if="shown" class="planner-tip" :style="tip">
                 <strong>{{ shown.time }}</strong>
                 <span><i :style="{ background: PLANNER.clear }"></i>{{ name }} {{ shown.target < 0 ? 'is down' : Math.round(shown.target) + '° in the ' + shown.direction }}</span>
                 <span v-if="shown.horizon !== undefined"><i :style="{ background: PLANNER.ground }"></i>Horizon {{ Math.round(shown.horizon) }}° there</span>
                 <span><i :style="{ background: PLANNER.moon }"></i>Moon {{ shown.moon < 0 ? 'is down' : Math.round(shown.moon) + '°' }}</span>
+                <template v-if="shown.hour">
+                    <span v-if="shown.hour.dark && shown.hour.quality !== null">{{ ['A bad', 'A fair', 'A good'][shown.hour.quality] }} hour in the forecast</span>
+                    <span>Cloud {{ shown.hour.cloud === null ? 'unknown' : shown.hour.cloud + '%' }}</span>
+                    <span>Transparency {{ level(shown.hour.transparency) }}</span>
+                    <span>Seeing {{ level(shown.hour.seeing) }}</span>
+                </template>
             </div>
         </div>
     `,

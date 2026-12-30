@@ -9,6 +9,7 @@
 ### Added
 
 - Final Images shows how many frames WBPP left out and why, if its log is in the set's `intermediate/logs` folder.
+- Clear Sky Charts in the planner, by Dark Dragons Astronomy (https://darkdragonsastro.com). They are off, and can be turned on for each location in North America under **Edit**. The small chart and the verdicts for now, tonight and tomorrow (GO, MAYBE or NO) are under the location, by the same rules as in SkyDisplay, the night chart has cloud, transparency and seeing for each hour, and for a target it says how much of the usable time is clear.
 - Horizons in the planner. Upload N.I.N.A.'s custom horizon files, as many as you like for each location, for example one for each pier. The hours, seasons and suggestions then leave out the times when trees or buildings are in the way, and the night chart shows them. Each horizon can have an offset, for targets that must be some degrees above it, and can be used together with the lowest altitude or in its place. Without a horizon, the lowest altitude is the same all around, as before.
 
 ## v1.13.1

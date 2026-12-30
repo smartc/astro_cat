@@ -597,6 +597,8 @@ class ObservingSite(Base):
     latitude = Column(Float, nullable=False)
     longitude = Column(Float, nullable=False)  # east is positive
     is_default = Column(Boolean, nullable=False, default=False)
+    forecast = Column(Boolean)  # show its Clear Sky Chart. See sky_forecast.py
+    chart = Column(String(40))  # name of the chart, if it isn't the one at this position
 
 
 class ObservingHorizon(Base):
