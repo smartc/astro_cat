@@ -2,10 +2,13 @@
  * Planner: when a target can be imaged, over a year and in one night.
  */
 
+const PLANNER_LIST = 'fitscat_planner_list';  // the list that was open last
+
 const PlannerTab = {
     components: { 'season-chart': SeasonChart, 'night-chart': NightChart, 'planner-suggestions': PlannerSuggestions, 'dash-picture': DashPicture, 'planner-framing': PlannerFraming, 'planner-wishes': PlannerWishes },
 
     data: () => ({
+        lists: [], listId: null, rig: null,
         PLANNER, plannerHours, AstroBin,
         site: null, gear: null, first: '', missing: false, limits: null, saved: null,
         text: '', matches: [], open: false, marked: 0,
@@ -13,6 +16,8 @@ const PlannerTab = {
     }),
 
     computed: {
+        list() { return this.lists.find(l => l.id === this.listId) || this.lists[0]; },
+        listed() { return this.wishes.filter(w => w.list_id === this.list?.id); },
         active() { return this.$root.activeTab === 'planner'; },
         changed() { return this.limits && JSON.stringify(this.limits) !== JSON.stringify(this.saved); },
         // The browser marks what is wrong, and nothing is asked until it is right
@@ -83,6 +88,7 @@ const PlannerTab = {
     },
 
     watch: {
+        listId(id) { localStorage.setItem(PLANNER_LIST, id); },
         active: { immediate: true, handler(active) { if (active && !this.limits) this.load(); } },
         '$root.plannerTarget'(target) { if (target) this.choose(this.own(target)); },
         question(question, before) { if (question && JSON.stringify(question) !== JSON.stringify(before)) this.later('calculate', this.calculate, before?.ra === question.ra ? 300 : 0); },
@@ -108,8 +114,9 @@ const PlannerTab = {
                 this.limits = { ...limits };
                 if (!site) return;
                 this.start = this.date = this.first = night;
+                Object.assign(this, (await ApiService.planner.getWishes()).data);
+                this.listId = Number(localStorage.getItem(PLANNER_LIST));
                 this.gear = gear;
-                this.wishes = (await ApiService.planner.getWishes()).data;
             } catch (error) {
                 this.error = this.message(error);
             }
@@ -204,7 +211,37 @@ const PlannerTab = {
         // The framing that is open belongs to the wish list from now on
         async saveFraming(values) {
             const { target } = this, saved = await this.saveWish(values, this.wish);
+            if (saved) this.listId = saved.list_id;
             if (saved && target === this.target) this.wish = saved;
+        },
+
+        // The suggestions change to the equipment of the list, if it has targets
+        openList(list) {
+            this.listId = list.id;
+            this.rig = this.listed[this.listed.length - 1] || this.rig;
+        },
+
+        async saveList(name, list = null) {
+            try {
+                this.error = '';
+                const saved = (await ApiService.planner.saveWishList({ name }, list?.id)).data;
+                this.lists = list ? this.lists.map(l => l.id === saved.id ? saved : l) : [...this.lists, saved];
+                this.listId = saved.id;
+            } catch (error) {
+                this.error = this.message(error);
+            }
+        },
+
+        async removeList(list) {
+            try {
+                this.error = '';
+                await ApiService.planner.removeWishList(list.id);
+                this.lists = this.lists.filter(l => l.id !== list.id);
+                this.wishes = this.wishes.filter(w => w.list_id !== list.id);
+                this.listId = this.lists[0].id;
+            } catch (error) {
+                this.error = this.message(error);
+            }
         },
 
         async removeWish(wish) {
@@ -300,9 +337,10 @@ const PlannerTab = {
                 <p v-if="error" class="text-red-700 mt-3" role="alert">{{ error }}</p>
             </section>
 
-            <planner-wishes v-if="wishes.length" v-show="!target" :wishes="wishes" @open="openWish" @remove="removeWish"></planner-wishes>
+            <planner-wishes v-if="gear && list" v-show="!target" :wishes="wishes" :lists="lists" :list="list" @open="openWish" @remove="removeWish"
+                            @open-list="openList" @save-list="saveList" @remove-list="removeList"></planner-wishes>
 
-            <planner-suggestions v-if="gear" v-show="!target" :wishes="wishes" @wish="saveWish($event)" :gear="gear" :limits="valid" :start="first" @pick="suggest" @error="error = message($event)"></planner-suggestions>
+            <planner-suggestions v-if="gear" v-show="!target" :wishes="listed" :list="list" :rig="rig" @wish="saveWish($event)" :gear="gear" :limits="valid" :start="first" @pick="suggest" @error="error = message($event)"></planner-suggestions>
 
             <template v-if="target && season">
                 <section class="bg-white rounded-lg shadow-md p-5 mb-5" aria-label="The year">
@@ -341,7 +379,7 @@ const PlannerTab = {
                     </details>
                 </section>
 
-                <planner-framing v-if="framing" :target="target" :gear="gear" :wish="wish" @save="saveFraming"></planner-framing>
+                <planner-framing v-if="framing" :target="target" :gear="gear" :wish="wish" :lists="lists" :list="list" @save="saveFraming"></planner-framing>
 
                 <section v-if="night" class="bg-white rounded-lg shadow-md p-5" aria-label="One night">
                     <div class="flex flex-wrap items-center gap-2 mb-3">

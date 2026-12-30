@@ -8,7 +8,7 @@ const PLANNER_CONTRAST = { 1: 'High contrast', 2: 'Medium contrast', 3: 'Low con
 
 const PlannerSuggestions = {
     components: { 'facet-select': FacetSelect },
-    props: { gear: Object, limits: Object, start: String, wishes: Array },
+    props: { gear: Object, limits: Object, start: String, wishes: Array, list: Object, rig: Object },
     emits: ['pick', 'wish', 'error'],
 
     data() {
@@ -48,6 +48,10 @@ const PlannerSuggestions = {
     },
 
     watch: {
+        // The equipment of the wish list that was opened
+        rig({ telescope, camera }) {
+            if (this.gear.telescopes.includes(telescope) && this.gear.cameras.includes(camera)) Object.assign(this, { telescope, camera });
+        },
         wish: { immediate: true, handler(wish, before) {
             if (JSON.stringify(wish) === JSON.stringify(before)) return;
             clearTimeout(this.timer);
@@ -112,7 +116,7 @@ const PlannerSuggestions = {
         add(idea) {
             const target = this.target(idea), field = plannerField(this.gear, this.telescope, this.camera);
             this.$emit('wish', { name: TargetScheduler.name(target), target, ra: idea.ra, dec: idea.dec, rotation: target.frame.width < target.frame.height ? 90 : 0,
-                                 telescope: this.telescope, camera: this.camera, width: field[0], height: field[1] });
+                                 list_id: this.list.id, telescope: this.telescope, camera: this.camera, width: field[0], height: field[1] });
         },
     },
 
@@ -154,8 +158,8 @@ const PlannerSuggestions = {
                             <small v-else-if="idea.background_of">Small in your frames of {{ idea.background_of }}</small>
                             <small v-if="idea.near.length">With {{ idea.near.slice(0, 3).join(', ') }}{{ idea.near.length > 3 ? ' and more' : '' }}</small>
                             <a :href="AstroBin.search(idea.name)" target="_blank" rel="noopener" @click.stop>Search AstroBin</a>
-                            <em v-if="wished(idea)">On your wish list</em>
-                            <button v-else type="button" class="link" @click.stop="add(idea)">Add to wish list</button>
+                            <em v-if="wished(idea)">On {{ list.name }}</em>
+                            <button v-else type="button" class="link" @click.stop="add(idea)">Add to {{ list.name }}</button>
                         </div>
                     </div>
                 </div>

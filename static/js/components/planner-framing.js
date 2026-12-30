@@ -56,12 +56,12 @@ const EDGE_SPEED = 450;  // pixels in a second, right at the side
 
 const PlannerFraming = {
     components: { 'sky-place': SkyPlace },
-    // The wish is what the wish list has of this target
-    props: { target: Object, gear: Object, wish: Object },
+    // The wish is what a wish list has of this target, and the list is the one that is open
+    props: { target: Object, gear: Object, wish: Object, lists: Array, list: Object },
     emits: ['save'],
 
     data() {
-        return { name: '', telescope: '', camera: '', rotation: 0, columns: 1, rows: 1, overlap: 20, ra: this.target.ra, dec: this.target.dec, state: 'loading', hovered: false, held: null };
+        return { name: '', listId: this.wish?.list_id ?? this.list.id, telescope: '', camera: '', rotation: 0, columns: 1, rows: 1, overlap: 20, ra: this.target.ra, dec: this.target.dec, state: 'loading', hovered: false, held: null };
     },
 
     computed: {
@@ -90,7 +90,7 @@ const PlannerFraming = {
         framed() {
             if (!this.field || !this.name.trim()) return null;
             const { key, name, common, kind, size, mag, ra, dec } = this.target;
-            return { name: this.name.trim(), target: { key, name, common, kind, size, mag, ra, dec }, ra: this.ra, dec: this.dec, rotation: this.angle,
+            return { list_id: this.listId, name: this.name.trim(), target: { key, name, common, kind, size, mag, ra, dec }, ra: this.ra, dec: this.dec, rotation: this.angle,
                      telescope: this.telescope, camera: this.camera, width: this.field[0], height: this.field[1], ...this.grid };
         },
         changed() { return !this.wish || Object.entries(this.framed || {}).some(([key, value]) =>
@@ -218,6 +218,7 @@ const PlannerFraming = {
             this.rotation = frame && frame.width < frame.height ? 90 : 0;
             this.columns = this.rows = 1;
             this.name = TargetScheduler.name(this.target);
+            this.listId = this.wish?.list_id ?? this.list.id;
             if (this.wish) {
                 const { name, telescope, camera, rotation, columns, rows, overlap, ra, dec } = this.wish;
                 Object.assign(this, { name, telescope, camera, rotation, columns, rows, overlap });
@@ -299,6 +300,7 @@ const PlannerFraming = {
             <div class="planner-wish">
                 <label title="N.I.N.A. writes this name in the headers of the frames">Name in N.I.N.A.<input v-model="name" type="text" maxlength="100" autocomplete="off" spellcheck="false"></label>
                 <button type="button" class="dash-button" :disabled="!framed || !changed" @click="$emit('save', framed)">{{ !wish ? 'Add to wish list' : changed ? 'Save changes' : 'On your wish list' }}</button>
+                <label v-if="lists.length > 1">Wish list<select v-model="listId"><option v-for="each in lists" :key="each.id" :value="each.id">{{ each.name }}</option></select></label>
                 <button type="button" class="dash-button" title="A CSV file for the bulk import of targets" :disabled="!framed" @click="download">Export for Target Scheduler</button>
             </div>
             <p class="text-sm text-gray-600 mt-2">Drag the frame to move it, or drag beside it to move the sky. At the side of the view, the sky moves along. Zoom with the buttons, or hold Ctrl and scroll. The thick blue side is the top of the picture. Survey: DSS2, colored by the CDS, Strasbourg.<template v-if="starFields"> Star fields are drawn from a catalog, to plate solve and point the telescope with.</template></p>

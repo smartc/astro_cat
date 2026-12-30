@@ -585,11 +585,20 @@ class ProcessedFile(Base):
         return f"<ProcessedFile(id={self.id}, filename='{self.filename}', type='{self.file_type}')>"
 
 
+class PlannerWishList(Base):
+    """One of the planner's wish lists, for example for one telescope."""
+    __tablename__ = 'planner_wish_lists'
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(50), nullable=False)
+
+
 class PlannerWish(Base):
-    """A target on the planner's wish list, as the user framed it."""
+    """A target on one of the planner's wish lists, as the user framed it."""
     __tablename__ = 'planner_wishes'
 
     id = Column(Integer, primary_key=True)
+    list_id = Column(Integer)  # without one, it belongs to the first list
     name = Column(String(100), nullable=False)  # in N.I.N.A.
     target = Column(Text, nullable=False)  # JSON object of what the planner shows about it
 
