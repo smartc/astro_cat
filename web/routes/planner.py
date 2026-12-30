@@ -2,12 +2,14 @@
 Target planner: when a target can be imaged from the user's site.
 """
 
+import asyncio
 import logging
 from datetime import date
 from typing import List, Literal
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func
@@ -25,6 +27,9 @@ from web.routes.overview import display_name, light_frames
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/planner")
+
+# A view has dozens of tiles, and other requests need threads too
+_tiles = asyncio.Semaphore(8)
 
 
 class LimitValues(BaseModel):
@@ -161,6 +166,20 @@ def get_aladin() -> FileResponse:
         logger.warning("Could not get Aladin Lite: %s", e)
         raise HTTPException(status_code=502, detail="Aladin Lite could not be downloaded")
     return FileResponse(path, media_type='text/javascript', headers={'Cache-Control': 'private, max-age=2592000'})
+
+
+@router.get("/survey/{name:path}")
+async def get_survey_tile(name: str) -> FileResponse:
+    """A file of the sky survey, for Aladin Lite."""
+    try:
+        async with _tiles:
+            path = await run_in_threadpool(sky_survey.tile, name)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Not part of the sky survey")
+    except (requests.RequestException, OSError, ValueError) as e:
+        logger.warning("Could not get %s of the sky survey: %s", name, e)
+        raise HTTPException(status_code=502, detail="The sky survey didn't answer")
+    return FileResponse(path, headers={'Cache-Control': 'private, max-age=2592000'})
 
 
 @router.get("/season")

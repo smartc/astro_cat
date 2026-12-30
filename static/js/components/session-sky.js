@@ -1,13 +1,13 @@
 /**
- * On the card of an imaging session or processing set: its frame on the sky survey, its night, and its place in the season.
+ * In the window of an imaging session or processing set: its frame on the sky survey, its night, and its place in the season.
  */
 
 const SessionSky = {
-    props: { kind: String, id: String },
+    props: { kind: String, id: String, target: String },
 
     data: () => ({ PLANNER, shot: null, state: 'waiting', failed: false }),
 
-    // Only the cards that are looked at are worked out
+    // Worked out when it comes into view
     mounted() {
         this.observer = new IntersectionObserver(([box]) => { if (box.isIntersecting) this.load(); }, { rootMargin: '200px' });
         this.observer.observe(this.$el);
@@ -59,7 +59,7 @@ const SessionSky = {
             return {
                 area: `M0 45${hours.map((h, i) => `L${(i * step).toFixed(1)} ${y(h)}`).join('')}L200 ${y(hours[0])}V45Z`,
                 // A night is thinner than a line, and a short one must still be seen
-                taken: taken.map(i => ({ x: +Math.min(198, i * step).toFixed(1), y: Math.min(35, y(hours[i])) })),
+                taken: taken.map(i => ({ x: +Math.min(199, i * step).toFixed(1), y: Math.min(35, y(hours[i])) })),
             };
         },
         yearText() {
@@ -73,7 +73,7 @@ const SessionSky = {
         async load() {
             this.observer.disconnect();
             try {
-                this.shot = (await axios.get(`/api/acquisition/${this.kind}/${encodeURIComponent(this.id)}`)).data;
+                this.shot = (await axios.get(`/api/acquisition/${this.kind}/${encodeURIComponent(this.id)}`, { params: { target: this.target } })).data;
                 this.state = this.shot ? 'ready' : 'none';
             } catch (error) {
                 console.error('Error loading the framing:', error);
@@ -84,6 +84,7 @@ const SessionSky = {
 
     template: `
         <div class="session-sky" :class="{ none: state === 'none' }">
+            <h4 class="font-semibold text-gray-800">Framing and season</h4>
             <template v-if="shot">
                 <div class="framing" :title="'The frame around ' + shot.target + ' on the sky survey (DSS2, CDS)'">
                     <img v-if="picture && !failed" :src="picture" alt="" @error="failed = true">
@@ -108,7 +109,7 @@ const SessionSky = {
                         <figcaption>{{ yearText }}</figcaption>
                         <svg viewBox="0 0 200 46" preserveAspectRatio="none" role="img" aria-label="Hours in each night of the year. The dark lines are the nights with light frames">
                             <path :d="year.area" :fill="PLANNER.pale" stroke="none"/>
-                            <rect v-for="(n, i) in year.taken" :key="i" :x="n.x" :y="n.y" width="2" :height="45 - n.y" :fill="PLANNER.clear"/>
+                            <rect v-for="(n, i) in year.taken" :key="i" :x="n.x" :y="n.y" width="1" :height="45 - n.y" :fill="PLANNER.clear"/>
                             <line x1="0" x2="200" y1="45" y2="45" :stroke="PLANNER.dark"/>
                         </svg>
                         <div class="ends months" aria-hidden="true"><span v-for="(m, i) in 'JFMAMJJASOND'" :key="i">{{ m }}</span></div>

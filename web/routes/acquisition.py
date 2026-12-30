@@ -1,5 +1,5 @@
 """
-Where and when the light frames of an imaging session or a processing set were taken, for its card.
+Where and when the light frames of an imaging session or a processing set were taken, for its window.
 """
 
 from collections import Counter
@@ -25,8 +25,10 @@ PAUSE = timedelta(minutes=15)  # shorter ones, such as for focusing, aren't show
 
 
 @router.get("/imaging-session/{session_id}")
-def of_imaging_session(session_id: str, db: Session = Depends(get_db_session), db_service=Depends(get_db_service)) -> Optional[dict]:
-    return _acquisition(db, db_service, [FitsFile.imaging_session_id == session_id])
+def of_imaging_session(session_id: str, target: Optional[str] = None, db: Session = Depends(get_db_session),
+                       db_service=Depends(get_db_service)) -> Optional[dict]:
+    only = [FitsFile.object == target] if target else []
+    return _acquisition(db, db_service, [FitsFile.imaging_session_id == session_id, *only])
 
 
 @router.get("/processing-set/{set_id}")
@@ -77,7 +79,7 @@ def _times(site: planner.Site, main, lights, limits: planner.Limits) -> dict:
         nights.setdefault((f.obs_timestamp - noon).date(), []).append(f)
     longest = max(nights, key=lambda n: sum(f.exposure or 0 for f in nights[n]))
 
-    # Seasons are the same each year, so all cards show this year
+    # Seasons are the same each year, so this year is always shown
     start = date(date.today().year, 1, 1)
     hours = planner.possible_hours(site, main.ra, main.dec, start, limits)
     of_year = lambda n: min((date(start.year, n.month, min(n.day, 28) if n.month == 2 else n.day) - start).days, planner.NIGHTS - 1)

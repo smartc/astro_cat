@@ -39,10 +39,6 @@ const PlannerFraming = {
         },
         angle() { return typeof this.rotation === 'number' ? (this.rotation % 360 + 360) % 360 : 0; },
         moved() { return Math.abs(this.ra - this.target.ra) > 1e-4 || Math.abs(this.dec - this.target.dec) > 1e-4; },
-        link() {
-            return 'https://aladin.cds.unistra.fr/AladinLite/?' + new URLSearchParams({
-                target: `${this.ra.toFixed(5)} ${this.dec < 0 ? '' : '+'}${this.dec.toFixed(5)}`, fov: this.view().toFixed(2), survey: 'P/DSS2/color' });
-        },
     },
 
     watch: {
@@ -57,8 +53,8 @@ const PlannerFraming = {
             if (!this.$refs.sky) return;
             // Not in data(), because Vue would wrap all of it
             this.aladin = A.aladin(this.$refs.sky, {
-                survey: 'P/DSS2/color', target: `${this.ra} ${this.dec < 0 ? '' : '+'}${this.dec}`, fov: this.view(), projection: 'TAN', cooFrame: 'ICRS',
-                showReticle: false, showProjectionControl: false, showFullscreenControl: false, showCooLocation: false, showFrame: false, log: false,
+                survey: `${location.origin}/api/planner/survey`, target: `${this.ra} ${this.dec < 0 ? '' : '+'}${this.dec}`, fov: this.view(), projection: 'TAN', cooFrame: 'ICRS',
+                showReticle: false, showProjectionControl: false, showFullscreenControl: false, showCooLocation: false, showFrame: false, showLayersControl: false, log: false,
             });
             this.overlay = A.graphicOverlay({ color: '#c9d6e6', lineWidth: 2, name: 'Frame' });
             this.aladin.addOverlay(this.overlay);
@@ -84,6 +80,9 @@ const PlannerFraming = {
             const box = this.$refs?.sky, wide = box?.clientHeight ? Math.max(1, box.clientWidth / box.clientHeight) : 1.5;
             return Math.min(60, (this.field ? Math.hypot(...this.field) : 90) / 60 * 1.25 * wide);
         },
+
+        // The page scrolls, unless zooming is asked for
+        onWheel(event) { if (!event.ctrlKey && !event.metaKey) event.stopPropagation(); },
 
         reset() {
             const { frame, telescope, camera } = this.target;
@@ -121,16 +120,15 @@ const PlannerFraming = {
                     <input v-model.number="rotation" type="range" min="0" max="360" step="1" aria-label="Rotation"></span></label>
                 <button v-if="moved" type="button" class="dash-button" @click="center">Back to the target</button>
             </div>
-            <div class="planner-sky">
+            <div class="planner-sky" @wheel.capture="onWheel">
                 <div ref="sky"></div>
-                <p v-if="state !== 'ready'" role="status">{{ state === 'failed' ? "The sky survey couldn't be shown. It needs the internet and a browser with WebGL 2." : 'Loading the sky survey…' }}</p>
+                <p v-if="state !== 'ready'" role="status">{{ state === 'failed' ? "The sky survey couldn't be shown. It needs a browser with WebGL 2, and the server needs the internet." : 'Loading the sky survey…' }}</p>
             </div>
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3 planner-links">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3">
                 <sky-place :ra="ra" :dec="dec" :rotation="angle"></sky-place>
                 <span v-if="field" class="text-sm text-gray-600">Frame {{ field.map(side => Math.round(side) + '′').join(' × ') }}</span>
-                <a :href="link" class="text-sm" target="_blank" rel="noopener">Open in Aladin</a>
             </div>
-            <p class="text-sm text-gray-600 mt-2">Drag the sky to move the frame. The thick blue side is the top of the picture. Survey: DSS2, colored by the CDS, Strasbourg.</p>
+            <p class="text-sm text-gray-600 mt-2">Drag the sky to move the frame. Zoom with the buttons, or hold Ctrl and scroll. The thick blue side is the top of the picture. Survey: DSS2, colored by the CDS, Strasbourg.</p>
         </section>
     `,
 };

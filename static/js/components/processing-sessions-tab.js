@@ -3,7 +3,7 @@
  */
 
 const ProcessingSessionsTab = {
-    components: { 'dash-switch': DashSwitch, 'dash-picture': DashPicture, 'session-sky': SessionSky },
+    components: { 'dash-switch': DashSwitch, 'dash-picture': DashPicture },
 
     data: () => ({ statuses: [['', 'All'], ...Object.entries(SESSION_STATUS).map(([value, { label }]) => [value, label])] }),
 
@@ -64,8 +64,6 @@ const ProcessingSessionsTab = {
                                 <p class="text-sm text-gray-600">{{ about(session) }}</p>
                                 <p v-if="session.notes" class="mt-2 text-sm text-gray-700 bg-gray-50 p-2 rounded">{{ session.notes }}</p>
                             </div>
-
-                            <session-sky v-if="session.lights" kind="processing-set" :id="session.id"></session-sky>
 
                             <div class="session-buttons">
                                 <button type="button" @click="openEditor(session.id, session.name, $event)" class="dash-button small">Edit Notes</button>
