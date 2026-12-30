@@ -68,6 +68,7 @@ class History:
     masters: List[str]  # file names of the images it started from
     project: str = ''
     unknown: List[str] = field(default_factory=list)  # images that were used, but aren't in the project
+    images: List[str] = field(default_factory=list)  # files that were combined like frames, but are images themselves
     stacked: List[Step] = field(default_factory=list)  # steps of the project's masters, if its own steps don't lead to any
 
     @property
@@ -77,7 +78,8 @@ class History:
     @property
     def frames(self) -> List[str]:
         """Names of the light frames that were stacked, with what PixInsight added at the end."""
-        return list(dict.fromkeys(name for s in (*self.steps, *self.stacked) for name in s.values.get('frames', '').split('\n') if name))
+        return list(dict.fromkeys(name for s in (*self.steps, *self.stacked) for name in _files(s)
+                                  if s.process != 'HDRComposition' and name not in self.images))
 
 
 # ----------------------------------------------------------------------------
@@ -227,23 +229,16 @@ def trace(views: List[View], view: View, until: str = '9', project: str = '') ->
     history = History([], [], project)
     done = set()
 
-    def find(name, time):
-        now = next((v for v in views if v.id == name), None)
-        return now or next((v for v in views if name in v.names and v.created <= time), None)
-
     def follow(v: View, until: str, name: str, path: tuple):
         steps = [s for s in v.steps if not s.time or s.time <= until]
         if not steps or not _sources(steps[0], v):
             if _master(v.file):
                 history.masters.append(v.file)
         for s in steps:
-            sources = []
-            for other in _sources(s, v):
-                source = find(other, s.time or until)
-                if source is None:
-                    history.unknown.append(other)
-                elif source.id not in path and source not in sources:
-                    sources.append(source)
+            origins, unknown = _origins(views, s, v, s.time or until)
+            history.unknown += unknown
+            history.images += [name for name in _files(s) if any(_stem(o.file) == name for o in origins)]
+            sources = [o for o in origins if o.id not in path]
             _branches(sources, s, path, name)
             if s.key is None or s.key not in done:
                 done.add(s.key)
@@ -253,8 +248,8 @@ def trace(views: List[View], view: View, until: str = '9', project: str = '') ->
 
     def weight(v, time, path=()):
         steps = [s for s in v.steps if not s.time or s.time <= time]
-        others = [find(n, s.time or time) for s in steps for n in _sources(s, v)]
-        return len(steps) + sum(weight(o, time, (*path, v.id)) for o in others if o and o.id not in (*path, v.id))
+        others = [o for s in steps for o in _origins(views, s, v, s.time or time)[0]]
+        return len(steps) + sum(weight(o, time, (*path, v.id)) for o in others if o.id not in (*path, v.id))
 
     def _branches(sources, step, path, name):
         time = step.time or '9'
@@ -285,8 +280,41 @@ def _master(file: str) -> bool:
     return bool(re.search(r'EXPOSURE-|^master', file, re.IGNORECASE))
 
 
+def _files(step: Step) -> List[str]:
+    """Names of the files that a step combined."""
+    return [name for name in step.values.get('frames', '').split('\n') if name]
+
+
+def _origins(views: List[View], step: Step, view: View, time: str) -> Tuple[List[View], List[str]]:
+    """The project's images that a step used, and the names of those that aren't in the project."""
+    found, unknown = [], []
+
+    def add(source, name=''):
+        if source is None:
+            unknown.extend([name] if name else [])
+        elif source not in found:
+            found.append(source)
+
+    def named(name):
+        now = next((v for v in views if v.id == name), None)
+        return now or next((v for v in views if name in v.names and v.created <= time), None)
+
+    for name in _sources(step, view):
+        add(named(name), name)
+    for name in _files(step):
+        # The latest image that was saved with this name by then
+        saved = [v for v in views if v.file and _stem(v.file) == name and v.id != view.id and v.created <= time]
+        add(max(saved, key=lambda v: v.created, default=None), name if step.process == 'HDRComposition' else '')
+    # The corrected image is a new one, and only its name says what it was made from
+    corrected = re.fullmatch(r'(.+)_[AD]BE\d*', view.id)
+    if corrected and view.steps and step is view.steps[0] and step.process in (
+            'AutomaticBackgroundExtractor', 'DynamicBackgroundExtraction'):
+        add(named(corrected[1]))
+    return found, unknown
+
+
 def _sources(step: Step, view: View) -> List[str]:
-    """The other images that a step used."""
+    """The other images that a step names."""
     if step.process == 'PixelMath':
         expressions = [step.values.get(k, '') for k in ('expression', 'expression1', 'expression2', 'expression3')]
         if step.values.get('useSingleExpression') == 'true':
@@ -495,6 +523,8 @@ def astrobin(history: History) -> str:
     drizzle = did(before, 'DrizzleIntegration')
     if drizzle:
         text.append(f"Drizzled at {_plain(drizzle[0].values.get('scale', ''))}×.")
+    if did(before, 'HDRComposition'):
+        text.append('Exposures combined with HDRComposition.')
     palette = next((_palette(s) for s in before if _palette(s)), None)
     if palette:
         text.append(f"{palette[0]}, {palette[1]} and {palette[2]} mapped to red, green and blue.")
@@ -600,7 +630,7 @@ def results(projects: List[Path]) -> List[str]:
             views = read_project(project)
         except (OSError, ET.ParseError):
             continue
-        used = {name for v in views for s in v.steps for name in _sources(s, v)}
+        used = {o.id for v in views for s in v.steps for o in _origins(views, s, v, s.time or '9')[0]}
         found += [(max(s.time or '' for s in v.steps), f'{project.stem}/{v.id}')
                   for v in views if v.steps and v.id not in used]
     return [name for _, name in sorted(found, reverse=True)]

@@ -21,6 +21,7 @@
 
 - A target is only shown as Finished or Processing when its own light frames are in a processing set. Before, a set without files counted if it was named after the target.
 - Buttons in the older dialogs and on the Files, Operations and Configuration pages looked like plain text. They now match the rest of the site, and so do the page buttons under the lists.
+- The frames used in a final image weren't found when its exposures were combined with HDRComposition or from masters saved under another name. AstroCat now follows those images back through the project, and the notes include their steps.
 - On a phone, the Files page and its dialogs ran off the right side, and the buttons at the bottom of the session and set windows were squeezed.
 
 ## v1.12.0

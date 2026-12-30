@@ -25,7 +25,7 @@ from models import Camera, Filter, FinalImage, FitsFile, FrameQuality, Processin
 
 logger = logging.getLogger(__name__)
 
-VERSION = 2  # raise it to read all histories again
+VERSION = 3  # raise it to read all histories again
 
 _reading = threading.Lock()
 
