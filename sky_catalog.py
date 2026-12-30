@@ -10,7 +10,7 @@ import math
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Dict, List, NamedTuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 import numpy as np
 
@@ -167,6 +167,55 @@ def find(text: str):
         if row['name'] == name or name in row['also'].split(', '):
             return float(row['ra']), float(row['dec'])
     return None
+
+
+def _plain(name: str) -> str:
+    return re.sub(r'[\W_]', '', name).lower()
+
+
+def parse_position(text: str) -> Optional[Tuple[float, float]]:
+    """(ra, dec) in degrees from "05h 35m 17s -05d 23m 28s", "5:35:17 -5:23:28" or two numbers in degrees."""
+    text = text.replace('\u2212', '-')
+    if re.search(r'[^\d\s.,:+\-hmsd°º\'"′″]', text.lower()):
+        return None
+    numbers = re.findall(r'[+-]?\d+(?:\.\d+)?', text)
+    values = [abs(float(n)) for n in numbers]
+    if len(numbers) == 6:
+        parts = [values[0] + values[1] / 60 + values[2] / 3600, values[3] + values[4] / 60 + values[5] / 3600]
+        ra, dec = parts[0] * 15, math.copysign(parts[1], -1 if numbers[3].startswith('-') else 1)
+    elif len(numbers) == 2:
+        ra, dec = float(numbers[0]), float(numbers[1])
+    else:
+        return None
+    return (ra, dec) if 0 <= ra < 360 and -90 <= dec <= 90 else None
+
+
+def search(text: str, most: int = 12) -> List[Dict]:
+    """Objects whose name starts with the text or whose common name has it, best match first."""
+    position = parse_position(text)
+    if position:
+        return [{'name': 'Position', 'common': '', 'also': '', 'kind': '', 'size': None, 'mag': None,
+                 'ra': round(position[0], 5), 'dec': round(position[1], 5)}]
+    wanted = _plain(text)
+    if not wanted:
+        return []
+    rows, c = _catalog()
+    found = []
+    for i, row in enumerate(rows):
+        names = [_plain(n) for n in (row['name'], *row['also'].split(','), *row['common'].split(',')) if n.strip()]
+        if wanted in names:
+            match = 0
+        elif any(n.startswith(wanted) for n in names):
+            match = 1
+        elif len(wanted) > 2 and wanted in _plain(row['common']):
+            match = 2
+        else:
+            continue
+        major, mag = float(np.nan_to_num(c['major'][i])), float(np.nan_to_num(c['mag'][i], nan=99))
+        found.append(((match, _importance(row, major, mag)), {
+            'name': row['name'], 'common': row['common'], 'also': row['also'], 'kind': row['kind'],
+            'size': major or None, 'mag': None if mag == 99 else mag, 'ra': float(row['ra']), 'dec': float(row['dec'])}))
+    return [o for _, o in sorted(found, key=lambda f: f[0])[:most]]
 
 
 def directions(s: Solution) -> Dict[str, List[float]]:

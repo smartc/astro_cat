@@ -121,31 +121,36 @@ def _totals(groups: List[dict]) -> dict:
     }
 
 
+def same_framing(row: SkySolution, frame: FitsFile, other_row: SkySolution, other: FitsFile) -> bool:
+    field = row.width * row.scale / 3600
+    # Turned by half a circle it's the same framing, from the other side of the meridian
+    turned = abs((_rotation(other_row) - _rotation(row) + 90) % 180 - 90)
+    return (other.camera == frame.camera and other.telescope == frame.telescope
+            and apart(row, other_row) < field / 10 and turned < 5)
+
+
 def _framings(lights, groups: Dict[tuple, dict]) -> List[dict]:
     """The different ways that the light frames are framed, most lights first."""
     framings = []
     for _, row, frame in lights:
         group = groups[frame.imaging_session_id, frame.object]
         for f in framings:
-            field = row.width * row.scale / 3600
-            off = math.hypot(((f['ra'] - row.ra + 180) % 360 - 180) * math.cos(math.radians(row.dec)), f['dec'] - row.dec)
-            # Turned by half a circle it's the same framing, from the other side of the meridian
-            turned = abs((f['rotation'] - _rotation(row) + 90) % 180 - 90)
-            if f['camera'] == frame.camera and f['telescope'] == frame.telescope and off < field / 10 and turned < 5:
+            if same_framing(row, frame, *f['solved']):
                 f['groups'].append(group)
                 break
         else:
-            framings.append({'groups': [group], 'camera': frame.camera, 'telescope': frame.telescope,
+            framings.append({'groups': [group], 'solved': (row, frame), 'camera': frame.camera, 'telescope': frame.telescope,
                              'ra': row.ra, 'dec': row.dec, 'rotation': _rotation(row),
                              'solution': sky_solver.as_solution(row)})
     for f in framings:
         members = f.pop('groups')
+        del f['solved']
         f['targets'] = sorted({g['name'] for g in members})
         f.update(_totals(members))
     return sorted(framings, key=lambda f: -f['lights'])
 
 
-def _apart(a: Solution, b: Solution) -> float:
+def apart(a, b) -> float:
     """Degrees between the centers of two frames."""
     dec_a, dec_b, ra = math.radians(a.dec), math.radians(b.dec), math.radians(a.ra - b.ra)
     cosine = math.sin(dec_a) * math.sin(dec_b) + math.cos(dec_a) * math.cos(dec_b) * math.cos(ra)
@@ -158,7 +163,7 @@ def _map(framings: List[dict], final: Optional[Solution]) -> Optional[dict]:
     if len(frames) < 2:
         return None
     every = frames + ([final] if final else [])
-    if any(_apart(a, b) > MAP_LIMIT for a, b in combinations(every, 2)):
+    if any(apart(a, b) > MAP_LIMIT for a, b in combinations(every, 2)):
         return None
     chart, outlines = map_of(every)
     for f, outline in zip(framings, outlines):

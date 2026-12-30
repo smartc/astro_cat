@@ -217,6 +217,7 @@ window.ImagingSessionDetailModal = {
                                         </tfoot>
                                     </table>
                                 </div>
+                                <session-sky v-if="sky[obj.name]" :key="selectedSessionId + obj.name" class="mt-6" kind="imaging-session" :id="selectedSessionId" :target="obj.name"></session-sky>
                                 <frame-quality v-if="quality?.targets[obj.name]" class="mt-6" :quality="quality.targets[obj.name]" :limits="quality.limits"></frame-quality>
                             </div>
                         </div>
@@ -443,7 +444,8 @@ window.ImagingSessionDetailModal = {
         'starfield-background': StarfieldBackground,
         'dash-picture': DashPicture,
         'sky-picture': SkyPicture,
-        'frame-quality': FrameQuality
+        'frame-quality': FrameQuality,
+        'session-sky': SessionSky
     },
     
     computed: {

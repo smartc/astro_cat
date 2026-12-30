@@ -1,0 +1,192 @@
+"""
+Target planner: when a target can be imaged from the user's site.
+"""
+
+import asyncio
+import logging
+from datetime import date
+from typing import List, Literal
+
+import requests
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+import planner
+import sky_catalog
+import sky_solver
+import sky_survey
+import suggestions
+from models import Camera, FitsFile, Telescope
+from web.dependencies import get_db_service, get_db_session
+from web.routes.overview import display_name, light_frames
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/planner")
+
+# A view has dozens of tiles, and other requests need threads too
+_tiles = asyncio.Semaphore(8)
+
+
+class LimitValues(BaseModel):
+    """See planner.Limits."""
+    altitude: float = Field(ge=0, le=85)
+    twilight: Literal['civil', 'nautical', 'astronomical']
+    hours: float = Field(ge=0, le=16)
+    moon_distance: float = Field(ge=0, le=180)
+    moon_width: float = Field(ge=1, le=15)
+
+    def limits(self) -> planner.Limits:
+        return planner.Limits(**self.model_dump(include=set(planner.Limits._fields)))
+
+
+class Wish(LimitValues):
+    """What to suggest targets for."""
+    camera: str
+    telescope: str
+    start: date  # of the year that the planner shows
+    first: int = Field(0, ge=0, lt=planner.NIGHTS)  # night of it
+    nights: int = Field(30, ge=1, le=62)
+    kinds: str = 'galaxies,nebulae'
+    catalogs: str = ''  # all, if there are none
+    shot: bool = False  # also those that were imaged
+    faintest: int = Field(suggestions.FAINT, ge=1, le=3)
+
+
+class Question(LimitValues):
+    """A target, the first night of the year to look at, and the limits to try."""
+    ra: float = Field(ge=0, lt=360)
+    dec: float = Field(ge=-90, le=90)
+    start: date
+
+
+def _site(db: Session = Depends(get_db_session)) -> planner.Site:
+    site = planner.find_site(db)
+    if not site:
+        raise HTTPException(status_code=404, detail="None of your light frames has the site's latitude and longitude in its header")
+    return site
+
+
+@router.get("")
+def get_planner(db: Session = Depends(get_db_session), db_service=Depends(get_db_service)) -> dict:
+    """The site, the saved limits and the night to start with."""
+    site = planner.find_site(db)
+    return {'site': site and {**site._asdict(), 'time_zone': planner.time_zone(site)},
+            'night': site and planner.current_night(site),
+            'limits': planner.load_limits(db_service)._asdict(), 'gear': _gear(db)}
+
+
+def _gear(db: Session) -> dict:
+    """The cameras and telescopes to choose from, and the pair that was used last."""
+    cameras = [c for c in db.query(Camera).order_by(Camera.name) if c.active is not False and c.pixel_size]
+    telescopes = [t for t in db.query(Telescope).order_by(Telescope.name) if t.active is not False and t.focal_length]
+    last = db.query(FitsFile.camera, FitsFile.telescope).filter(
+        *light_frames(), FitsFile.camera.in_([c.name for c in cameras]), FitsFile.telescope.in_([t.name for t in telescopes])
+    ).order_by(FitsFile.obs_timestamp.desc()).first()
+    return {'cameras': [c.name for c in cameras], 'telescopes': [t.name for t in telescopes],
+            # In millimeters, for the size of the frame
+            'sensors': {c.name: [c.x_pixels * c.pixel_size / 1000, c.y_pixels * c.pixel_size / 1000] for c in cameras},
+            'focal_lengths': {t.name: t.focal_length for t in telescopes},
+            'camera': last and last[0], 'telescope': last and last[1]}
+
+
+def _shots(db: Session) -> List[suggestions.Shot]:
+    """What was framed before: the solved frames, and the headers of what isn't solved."""
+    shots, solved = [], set()
+    for (session, target), (row, frame) in sky_solver.solutions(db, light_frames()).items():
+        shots.append(suggestions.Shot(display_name(target), sky_solver.as_solution(row), True))
+        solved.add((session, target))
+    cameras = {c.name: c for c in db.query(Camera)}
+    for f in db.query(FitsFile.imaging_session_id, FitsFile.object, FitsFile.camera, FitsFile.focal_length,
+                      func.max(FitsFile.ra).label('ra'), func.max(FitsFile.dec).label('dec')).filter(
+            *light_frames(), FitsFile.ra.isnot(None), FitsFile.dec.isnot(None)).group_by(
+            FitsFile.imaging_session_id, FitsFile.object, FitsFile.camera, FitsFile.focal_length):
+        camera = cameras.get(f.camera)
+        if (f.imaging_session_id, f.object) in solved or not camera or not camera.pixel_size or not f.focal_length:
+            continue
+        shots.append(suggestions.Shot(display_name(f.object), sky_catalog.Solution(
+            float(f.ra), float(f.dec), 206.265 * camera.pixel_size / f.focal_length, 0, 1, camera.x_pixels, camera.y_pixels), False))
+    return shots
+
+
+@router.get("/suggestions")
+def get_suggestions(wish: Wish = Query(), site: planner.Site = Depends(_site), db: Session = Depends(get_db_session)) -> dict:
+    """Targets that fit this camera and telescope at that time of the year."""
+    camera = db.query(Camera).filter(Camera.name == wish.camera).first()
+    telescope = db.query(Telescope).filter(Telescope.name == wish.telescope).first()
+    if not camera or not telescope or not camera.pixel_size or not telescope.focal_length:
+        raise HTTPException(status_code=404, detail="The size of the frame isn't known for this camera and telescope")
+    kinds = [k for k in wish.kinds.split(',') if k]
+    if not set(kinds) <= set(suggestions.KINDS):
+        raise HTTPException(status_code=422, detail="Unknown kind of target")
+    catalogs = [c for c in wish.catalogs.split(',') if c]
+    if not set(catalogs) <= set(suggestions.CATALOGS):
+        raise HTTPException(status_code=422, detail="Unknown catalog")
+    frame = suggestions.frame_of(camera.x_pixels, camera.y_pixels, camera.pixel_size, telescope.focal_length)
+    targets, counts = suggestions.suggest(site, wish.limits(), frame, kinds, _shots(db), wish.start, wish.first,
+                                          wish.nights, wish.shot, wish.faintest, catalogs)
+    return {'frame': {'long': round(frame.long, 1), 'short': round(frame.short, 1)}, 'targets': targets,
+            'catalogs': [{'value': name, 'count': count} for name, count in counts.items()]}
+
+
+@router.put("/limits")
+def set_limits(values: LimitValues, db_service=Depends(get_db_service)) -> dict:
+    planner.save_limits(db_service, values.limits())
+    return values.model_dump()
+
+
+@router.get("/objects")
+def find_objects(q: str = Query(max_length=100)) -> List[dict]:
+    """Catalog objects for a name or part of one, or the position that was typed."""
+    return sky_catalog.search(q)
+
+
+@router.get("/picture")
+def get_picture(ra: float = Query(ge=0, lt=360), dec: float = Query(ge=-90, le=90),
+                width: float = Query(ge=1, le=1200), height: float = Query(ge=1, le=1200)) -> FileResponse:
+    """The sky survey around a position. The sides are in arcminutes."""
+    try:
+        path = sky_survey.picture(ra, dec, width, height)
+    except (requests.RequestException, OSError, ValueError) as e:
+        logger.warning("Could not get a picture from the sky survey: %s", e)
+        raise HTTPException(status_code=502, detail="The sky survey didn't send a picture")
+    return FileResponse(path, media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=2592000'})
+
+
+@router.get("/aladin.js")
+def get_aladin() -> FileResponse:
+    """The program that shows the sky survey in the browser."""
+    try:
+        path = sky_survey.aladin()
+    except (requests.RequestException, OSError, ValueError) as e:
+        logger.warning("Could not get Aladin Lite: %s", e)
+        raise HTTPException(status_code=502, detail="Aladin Lite could not be downloaded")
+    return FileResponse(path, media_type='text/javascript', headers={'Cache-Control': 'private, max-age=2592000'})
+
+
+@router.get("/survey/{name:path}")
+async def get_survey_tile(name: str) -> FileResponse:
+    """A file of the sky survey, for Aladin Lite."""
+    try:
+        async with _tiles:
+            path = await run_in_threadpool(sky_survey.tile, name)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Not part of the sky survey")
+    except (requests.RequestException, OSError, ValueError) as e:
+        logger.warning("Could not get %s of the sky survey: %s", name, e)
+        raise HTTPException(status_code=502, detail="The sky survey didn't answer")
+    return FileResponse(path, headers={'Cache-Control': 'private, max-age=2592000'})
+
+
+@router.get("/season")
+def get_season(question: Question = Query(), site: planner.Site = Depends(_site)) -> dict:
+    return planner.season(site, question.ra, question.dec, question.start, question.limits())
+
+
+@router.get("/night/{when}")
+def get_night(when: date, question: Question = Query(), site: planner.Site = Depends(_site)) -> dict:
+    return planner.night(site, question.ra, question.dec, when, question.start, question.limits())
