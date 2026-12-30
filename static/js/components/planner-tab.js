@@ -4,13 +4,14 @@
 
 const PLANNER_LIST = 'fitscat_planner_list';  // the list that was open last
 const PLANNER_RIG = 'fitscat_planner_rig';  // the telescope and camera that were chosen last
+const PLANNER_EARLIEST = '2000-01-01';  // night to look back at
 
 const PlannerTab = {
     components: { 'season-chart': SeasonChart, 'night-chart': NightChart, 'planner-suggestions': PlannerSuggestions, 'dash-picture': DashPicture, 'planner-framing': PlannerFraming, 'planner-wishes': PlannerWishes, 'planner-sites': PlannerSites },
 
     data: () => ({
         lists: [], listId: null, rig: null,
-        PLANNER, plannerHours, AstroBin,
+        PLANNER, PLANNER_EARLIEST, plannerHours, AstroBin,
         site: null, sites: null, gear: null, first: '', limits: null, saved: null,
         text: '', matches: [], open: false, marked: 0,
         target: null, start: '', date: '', season: null, night: null, framing: false, wishes: [], wish: null, saving: false, error: '',
@@ -309,7 +310,7 @@ const PlannerTab = {
             const day = new Date(`${this.date}T12:00:00Z`);
             day.setUTCDate(day.getUTCDate() + days);
             const date = day.toISOString().slice(0, 10);
-            if (date >= this.start && date <= this.lastDate) this.date = date;
+            if (date >= PLANNER_EARLIEST && date <= this.lastDate) this.date = date;
         },
 
         async saveLimits() {
@@ -405,8 +406,8 @@ const PlannerTab = {
                 <section v-if="night" class="bg-white rounded-lg shadow-md p-5" aria-label="One night">
                     <div class="flex flex-wrap items-center gap-2 mb-3">
                         <h3 class="text-lg font-bold text-gray-800 mr-auto">Night of {{ plannerDay(night.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) }}</h3>
-                        <button type="button" class="dash-button square small" aria-label="Previous night" :disabled="date <= start" @click="move(-1)">‹</button>
-                        <input :value="date" type="date" :min="start" :max="lastDate" aria-label="Night" @change="$event.target.value && $event.target.validity.valid ? date = $event.target.value : $event.target.value = date">
+                        <button type="button" class="dash-button square small" aria-label="Previous night" :disabled="date <= PLANNER_EARLIEST" @click="move(-1)">‹</button>
+                        <input :value="date" type="date" :min="PLANNER_EARLIEST" :max="lastDate" aria-label="Night" @change="$event.target.value && $event.target.validity.valid ? date = $event.target.value : $event.target.value = date">
                         <button type="button" class="dash-button square small" aria-label="Next night" :disabled="date >= lastDate" @click="move(1)">›</button>
                     </div>
                     <night-chart :night="night" :limit="limits.altitude || 0" :name="target.name === 'Position' ? 'Target' : target.name"></night-chart>

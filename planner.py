@@ -78,8 +78,8 @@ def time_zone(site: Site) -> str:
 
 
 def current_night(site: Site) -> date:
-    """The night that is on now or comes next. Until noon it is still last night's date."""
-    return (datetime.now(ZoneInfo(time_zone(site))) - timedelta(hours=12)).date()
+    """The night to start with: today's date at the site."""
+    return datetime.now(ZoneInfo(time_zone(site))).date()
 
 
 # ----------------------------------------------------------------------------
