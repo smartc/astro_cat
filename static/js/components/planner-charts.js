@@ -2,7 +2,7 @@
  * The two charts of the planner: hours in each night of a year, and altitudes in one night.
  */
 
-const PLANNER = { clear: '#257de0', moon: '#f47230', grid: '#e5e7eb', axis: '#6b7280', limit: '#4b5563', dark: '#9ca3af' };
+const PLANNER = { clear: '#4338a0', moon: '#c9a227', grid: '#e5e7eb', axis: '#6b7280', limit: '#4b5563', dark: '#9ca3af' };
 
 // Beside the pointed place, and never outside the chart
 const TIP_WIDTH = 230;
@@ -10,6 +10,9 @@ const plannerTip = (x, width) => {
     const left = x > width / 2 ? x - 12 - TIP_WIDTH : x + 12;
     return { width: `${TIP_WIDTH}px`, left: `${Math.max(0, Math.min(width - TIP_WIDTH, left))}px` };
 };
+
+// Sky survey picture around a position, with the sides in arcminutes
+const plannerPicture = ({ ra, dec }, width, height) => `/api/planner/picture?ra=${ra}&dec=${dec}&width=${width.toFixed(1)}&height=${height.toFixed(1)}`;
 
 const plannerHours = (hours) => {
     const minutes = Math.round(hours * 60);
@@ -172,7 +175,7 @@ const NightChart = {
     template: `
         <div class="planner-chart" :style="{ height: height + 'px' }" role="img" :aria-label="'Altitude of ' + name + ' and the moon from sunset to sunrise'">
             <svg v-if="width && times.length > 1" :width="width" :height="height" @pointermove="point" @pointerleave="pointed = null">
-                <rect v-for="(shade, i) in shades" :key="i" :x="shade.x" :width="shade.width" :y="top" :height="height - top - bottom" fill="#1e3a8a" fill-opacity="0.05"/>
+                <rect v-for="(shade, i) in shades" :key="i" :x="shade.x" :width="shade.width" :y="top" :height="height - top - bottom" fill="#312e81" fill-opacity="0.05"/>
                 <g v-for="tick in [0, 30, 60, 90]" :key="tick">
                     <line :x1="left" :x2="width - right" :y1="y(tick)" :y2="y(tick)" :stroke="tick ? '#d1d5db' : PLANNER.dark"/>
                     <text :x="left - 6" :y="y(tick) + 4" text-anchor="end">{{ tick }}°</text>

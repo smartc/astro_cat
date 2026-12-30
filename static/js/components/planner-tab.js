@@ -3,10 +3,10 @@
  */
 
 const PlannerTab = {
-    components: { 'season-chart': SeasonChart, 'night-chart': NightChart, 'planner-suggestions': PlannerSuggestions },
+    components: { 'season-chart': SeasonChart, 'night-chart': NightChart, 'planner-suggestions': PlannerSuggestions, 'dash-picture': DashPicture },
 
     data: () => ({
-        PLANNER, plannerHours,
+        PLANNER, plannerHours, AstroBin,
         site: null, gear: null, first: '', missing: false, limits: null, saved: null,
         text: '', matches: [], open: false, marked: 0,
         target: null, start: '', date: '', season: null, night: null, error: '',
@@ -25,6 +25,18 @@ const PlannerTab = {
         question() { return this.target && this.valid ? { ra: this.target.ra, dec: this.target.dec, ...this.valid } : null; },
         // What is already in the catalog of this target
         imaged() { return this.target && this.$root.targets.find(t => t.key === this.target.key); },
+        // One's own picture if there is one, or else the survey, with some sky around the target
+        picture() {
+            if (this.imaged) return this.$root.thumbnail.target(this.imaged.key);
+            const { frame, size } = this.target, long = Math.min(600, Math.max(30, (size || 0) * 1.6));
+            return plannerPicture(this.target, frame?.width || long, frame?.height || long * 2 / 3);
+        },
+        // AstroBin finds names, not positions
+        searched() { return this.target.name === 'Position' ? '' : AstroBin.search(this.target.name); },
+        aladin() {
+            const { ra, dec, size } = this.target;
+            return 'https://aladin.cds.unistra.fr/AladinLite/?' + new URLSearchParams({ target: `${ra.toFixed(5)} ${dec < 0 ? '' : '+'}${dec.toFixed(5)}`, fov: Math.max(0.5, (size || 0) / 60 * 1.6).toFixed(2), survey: 'P/DSS2/color' });
+        },
         details() {
             const { common, kind, size, mag, ra, dec } = this.target;
             return [common, kind, size && `${size}′`, mag && `magnitude ${mag}`, `RA ${this.sexagesimal(ra / 15, 'h')}, Dec ${this.sexagesimal(dec, '°')}`].filter(Boolean).join(' · ');
@@ -251,9 +263,17 @@ const PlannerTab = {
             <template v-if="target && season">
                 <section class="bg-white rounded-lg shadow-md p-5 mb-5" aria-label="The year">
                     <button v-if="gear" type="button" class="dash-button small float-right" @click="clear">‹ Suggestions</button>
+                    <div class="planner-head">
+                    <dash-picture :src="picture" :title="imaged ? 'Your picture' : 'Digitized Sky Survey (DSS2), CDS'" alt=""></dash-picture>
+                    <div>
                     <h3 class="text-lg font-bold text-gray-800">{{ target.name === 'Position' ? 'This position' : target.name }}</h3>
                     <p class="text-sm text-gray-600">{{ details }}</p>
                     <p v-if="imaged" class="text-sm text-gray-600">You have {{ imaged.hours }} h: {{ imaged.filters.map(f => f.name + ' ' + f.hours + ' h').join(', ') }}</p>
+                    <p class="flex flex-wrap gap-4 text-sm mt-1 planner-links">
+                        <a v-if="searched" :href="searched" target="_blank" rel="noopener">Search AstroBin</a>
+                        <a :href="aladin" target="_blank" rel="noopener">Open in Aladin</a>
+                    </p>
+                    </div></div>
                     <p class="mt-3 mb-3"><strong>{{ summary }}</strong> <template v-if="season.season">{{ season.good_nights }} nights have enough hours without the moon.</template></p>
                     <season-chart :nights="season.nights" :limit="limits.hours || 0" :selected="date" @pick="date = $event"></season-chart>
                     <div class="planner-legend">

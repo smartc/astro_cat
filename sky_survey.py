@@ -1,0 +1,55 @@
+"""
+Pictures of the sky from the Digitized Sky Survey, cut to the frame of a camera and telescope.
+
+They come from the HiPS cutout service of the CDS in Strasbourg. A request has only
+the position and the size, and each picture is asked for once and then kept.
+"""
+
+import hashlib
+import io
+import os
+import threading
+from pathlib import Path
+
+import requests
+from PIL import Image
+
+from thumbnails import CACHE_DIR
+
+SERVICE = 'https://alasky.cds.unistra.fr/hips-image-services/hips2fits'
+SURVEY = 'CDS/P/DSS2/color'
+LONG_SIDE = 480  # pixels
+MOST_BYTES = 4 << 20
+TIMEOUT = 25  # seconds
+FOLDER = CACHE_DIR / 'sky'
+
+_slots = threading.Semaphore(3)  # requests at the same time
+
+
+def picture(ra: float, dec: float, width: float, height: float) -> Path:
+    """Path of the picture around a position, with north up. The sides are in arcminutes."""
+    long = max(width, height)
+    question = {
+        'hips': SURVEY, 'ra': round(ra, 4), 'dec': round(dec, 4), 'fov': round(width / 60, 4),
+        'width': max(round(LONG_SIDE * width / long), 1), 'height': max(round(LONG_SIDE * height / long), 1),
+        'projection': 'TAN', 'coordsys': 'icrs', 'format': 'jpg',
+    }
+    target = FOLDER / f'{hashlib.sha256(repr(sorted(question.items())).encode()).hexdigest()[:32]}.jpg'
+    if target.exists():
+        return target
+    with _slots:
+        if target.exists():
+            return target
+        with requests.get(SERVICE, params=question, timeout=TIMEOUT, stream=True) as response:
+            response.raise_for_status()
+            data = response.raw.read(MOST_BYTES + 1, decode_content=True)
+        if len(data) > MOST_BYTES:
+            raise ValueError('The picture is too large')
+        image = Image.open(io.BytesIO(data), formats=['JPEG'])
+        if image.size != (question['width'], question['height']):
+            raise ValueError('The picture has another size than asked for')
+        FOLDER.mkdir(parents=True, exist_ok=True)
+        part = target.with_suffix(f'.{os.getpid()}-{threading.get_ident()}.part')
+        image.convert('RGB').save(part, 'JPEG', quality=88)
+        part.replace(target)
+    return target

@@ -325,15 +325,23 @@
 .planner-wish select { max-width: 100%; }
 .planner-wish label.check { flex-direction: row; align-items: center; gap: 8px; height: 40px; font-size: 14px; }
 .planner-wish label.check input { width: 18px; height: 18px; }
-.planner-ideas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; margin-top: 14px; }
+.planner-ideas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; margin-top: 14px; }
 .planner-idea {
-    display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 14px; padding: 12px; text-align: left; align-items: start;
+    display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 14px; padding: 12px; align-items: start; cursor: pointer;
     border: 1px solid #d1d5db; border-radius: 10px; background: #fff; font-size: 14px; color: #4b5563;
 }
-.planner-idea:hover { background: #f3f4f6; }
-.planner-idea:focus-visible { outline: 3px solid #5aa5f5; outline-offset: 2px; }
-.planner-idea svg { display: block; width: 108px; height: auto; border-radius: 4px; background: #0b1020; }
-.planner-idea strong { display: block; font-size: 16px; line-height: 1.3; color: #1f2937; }
+.planner-idea:hover { background: #f9fafb; border-color: #9ca3af; }
+.planner-idea .picture { position: relative; overflow: hidden; border-radius: 6px; background: #0b1020; }
+.planner-idea img, .planner-idea svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.planner-idea ellipse { fill: none; stroke: #e9c95c; stroke-opacity: 0.75; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.planner-idea button { font-size: 16px; font-weight: 700; line-height: 1.3; text-align: left; color: #1f2937; }
+.planner-idea button:hover { text-decoration: underline; }
 .planner-idea span { display: block; overflow-wrap: anywhere; }
 .planner-idea b { font-weight: 600; color: #1f2937; }
 .planner-idea small { display: block; margin-top: 4px; font-size: 13px; }
+.planner-idea a, .planner-links a { display: inline-block; margin-top: 4px; color: #4338a0; text-decoration: underline; }
+.planner-head { display: flex; flex-wrap: wrap; gap: 16px; }
+.planner-head > .dash-picture { flex: 0 0 220px; max-width: 100%; border-radius: 8px; }
+.planner-head > div { flex: 1 1 260px; min-width: 0; }
+@media (max-width: 400px) { .planner-idea { grid-template-columns: 116px minmax(0, 1fr); } }
+@media (max-width: 640px) { .planner-head { clear: both; padding-top: 12px; } }

@@ -84,6 +84,7 @@ def suggest(site: planner.Site, limits: planner.Limits, frame: Frame, kinds: Lis
             chosen.append({
                 'name': name, 'common': row['common'], 'also': row['also'], 'kind': row['kind'],
                 'ra': float(ra[k]), 'dec': float(dec[k]), 'size': float(major[i]), 'width': float(minor[i]),
+                'angle': None if np.isnan(c['angle'][i]) else float(c['angle'][i]),
                 'mag': None if np.isnan(c['mag'][i]) else float(c['mag'][i]), 'level': int(levels[k]) or None,
                 'fill': round(float(fill[i]), 2), 'hours': round(float(hours[k]), 1),
                 'near': [], 'shot': shot.get(k), 'background_of': small.get(k),

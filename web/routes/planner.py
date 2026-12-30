@@ -2,10 +2,13 @@
 Target planner: when a target can be imaged from the user's site.
 """
 
+import logging
 from datetime import date
 from typing import List, Literal
 
+import requests
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -13,10 +16,13 @@ from sqlalchemy.orm import Session
 import planner
 import sky_catalog
 import sky_solver
+import sky_survey
 import suggestions
 from models import Camera, FitsFile, Telescope
 from web.dependencies import get_db_service, get_db_session
 from web.routes.overview import display_name, light_frames
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/planner")
 
@@ -123,6 +129,18 @@ def set_limits(values: LimitValues, db_service=Depends(get_db_service)) -> dict:
 def find_objects(q: str = Query(max_length=100)) -> List[dict]:
     """Catalog objects for a name or part of one, or the position that was typed."""
     return sky_catalog.search(q)
+
+
+@router.get("/picture")
+def get_picture(ra: float = Query(ge=0, lt=360), dec: float = Query(ge=-90, le=90),
+                width: float = Query(ge=1, le=1200), height: float = Query(ge=1, le=1200)) -> FileResponse:
+    """The sky survey around a position. The sides are in arcminutes."""
+    try:
+        path = sky_survey.picture(ra, dec, width, height)
+    except (requests.RequestException, OSError, ValueError) as e:
+        logger.warning("Could not get a picture from the sky survey: %s", e)
+        raise HTTPException(status_code=502, detail="The sky survey didn't send a picture")
+    return FileResponse(path, media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=2592000'})
 
 
 @router.get("/season")

@@ -12,7 +12,7 @@ const PlannerSuggestions = {
 
     data() {
         return {
-            PLANNER_KINDS, plannerDay,
+            PLANNER_KINDS, plannerDay, AstroBin,
             camera: this.gear.camera || this.gear.cameras[0], telescope: this.gear.telescope || this.gear.telescopes[0],
             when: 'next', kinds: ['galaxies', 'nebulae'], faintest: 3, shot: false,
             found: null, shown: 12, loading: false,
@@ -77,10 +77,22 @@ const PlannerSuggestions = {
             this.kinds = this.kinds.includes(kind) ? this.kinds.filter(k => k !== kind) : [...this.kinds, kind];
         },
 
-        // The frame as a picture, 100 wide, with the long side of the object along it
-        shape(idea) {
-            const { long, short } = this.found.frame;
-            return { box: `0 0 100 ${short / long * 100}`, x: 50, y: short / long * 50, rx: idea.size / long * 50, ry: idea.width / long * 50 };
+        // The frame with north up. The camera is turned if the object only fits that way
+        framed(idea) {
+            const { long, short } = this.found.frame, a = idea.size / 2, b = idea.width / 2;
+            const turn = (idea.angle ?? 90) * Math.PI / 180;
+            const across = 2 * Math.hypot(a * Math.sin(turn), b * Math.cos(turn)), up = 2 * Math.hypot(a * Math.cos(turn), b * Math.sin(turn));
+            const lying = Math.max(across / long, up / short), standing = Math.max(across / short, up / long);
+            return lying <= 1 || lying <= standing ? { width: long, height: short } : { width: short, height: long };
+        },
+        // On the picture, angles from north to east go to the left
+        outline(idea) {
+            const { width, height } = this.framed(idea);
+            return { cx: width / 2, cy: height / 2, rx: idea.size / 2, ry: idea.width / 2, transform: `rotate(${90 - (idea.angle ?? 90)} ${width / 2} ${height / 2})` };
+        },
+        picture(idea) {
+            const { width, height } = this.framed(idea);
+            return plannerPicture(idea, width, height);
         },
         size({ size, width }) { return size === width ? `${Math.round(size)}′` : `${Math.round(size)}′ × ${Math.round(width)}′`; },
         brightness(idea) { return (idea.kind === 'dark nebula' ? PLANNER_CONTRAST : PLANNER_LEVELS)[idea.level] || 'Brightness unknown'; },
@@ -91,7 +103,7 @@ const PlannerSuggestions = {
         pick(idea) {
             // The hours so far are looked up by the target's own name
             const own = idea.shot && this.$root.targets.find(t => t.name === idea.shot);
-            this.$emit('pick', { key: own?.key, name: idea.name, common: idea.common, kind: idea.kind, size: idea.size, mag: idea.mag, ra: idea.ra, dec: idea.dec }, this.night);
+            this.$emit('pick', { key: own?.key, name: idea.name, common: idea.common, kind: idea.kind, size: idea.size, mag: idea.mag, ra: idea.ra, dec: idea.dec, frame: this.framed(idea) }, this.night);
         },
     },
 
@@ -118,20 +130,25 @@ const PlannerSuggestions = {
                 <p class="text-sm text-gray-600">Your frame is {{ Math.round(found.frame.long) }}′ × {{ Math.round(found.frame.short) }}′. Hours are for an average night above {{ limits?.altitude }}°, without looking at the moon.</p>
                 <p v-if="!found.targets.length" class="py-6 text-gray-700">Nothing fits. Nights may be too short at that time, so try fewer hours needed, a lower altitude or less darkness, or choose more kinds.</p>
                 <div class="planner-ideas">
-                    <button v-for="idea in found.targets.slice(0, shown)" :key="idea.name" type="button" class="planner-idea" @click="pick(idea)">
-                        <svg :viewBox="shape(idea).box" aria-hidden="true"><ellipse :cx="shape(idea).x" :cy="shape(idea).y" :rx="shape(idea).rx" :ry="shape(idea).ry" fill="#5aa5f5" fill-opacity="0.35" stroke="#9cc9fa"/></svg>
-                        <span>
-                            <strong>{{ idea.common || idea.name }}</strong>
+                    <div v-for="idea in found.targets.slice(0, shown)" :key="idea.name" class="planner-idea" @click="pick(idea)">
+                        <div class="picture" :style="{ aspectRatio: framed(idea).width + ' / ' + framed(idea).height }">
+                            <img :key="picture(idea)" :src="picture(idea)" alt="" loading="lazy" @error="$event.target.hidden = true">
+                            <svg :viewBox="'0 0 ' + framed(idea).width + ' ' + framed(idea).height" aria-hidden="true"><ellipse v-bind="outline(idea)"/></svg>
+                        </div>
+                        <div>
+                            <button type="button" @click.stop="pick(idea)">{{ idea.common || idea.name }}</button>
                             <span>{{ [idea.common && idea.name, idea.kind, size(idea)].filter(Boolean).join(' · ') }}</span>
                             <span><b>{{ plannerHours(idea.hours) }} a night</b>, {{ until(idea) }}</span>
                             <span>{{ brightness(idea) }}</span>
                             <small v-if="idea.shot">Imaged: {{ idea.shot }}</small>
                             <small v-else-if="idea.background_of">Small in your frames of {{ idea.background_of }}</small>
                             <small v-if="idea.near.length">With {{ idea.near.slice(0, 3).join(', ') }}{{ idea.near.length > 3 ? ' and more' : '' }}</small>
-                        </span>
-                    </button>
+                            <a :href="AstroBin.search(idea.name)" target="_blank" rel="noopener" @click.stop>Search AstroBin</a>
+                        </div>
+                    </div>
                 </div>
                 <button v-if="found.targets.length > shown" type="button" class="dash-button mt-4" @click="shown += 12">Show more</button>
+                <p class="text-sm text-gray-600 mt-4">Pictures: Digitized Sky Survey (DSS2), colored by the CDS, Strasbourg. They show your whole frame with north up, and the line is the size in the catalog.</p>
             </template>
         </section>
     `,
