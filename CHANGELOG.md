@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v1.13.0
+
+Changes since v1.12.0.
 
 ### Before you update
 
@@ -10,7 +12,7 @@
 
 - **Cameras and telescopes are kept in the catalog.** What you change, add or delete on the Equipment page now applies to the next import and stays. The first start takes over what is in `cameras.json` and `telescopes.json`. After that the two files are no longer used, and a later version will leave them out. A camera or telescope that files were taken with can't be deleted.
 - The Imaging Sessions and Processing Sets pages can be searched by ID, or by part of one.
-- **Planner**: choose a target and see the usable hours in each night of the year, when it is in season, and the altitudes of the target and the moon in any night. It uses your site from the FITS headers, and your own limits for altitude, darkness, hours and the moon. The Sky Map opens it for a target with **When can I image it?**
+- **Planner**: choose a target and see the usable hours in each night of the year, when it is in season, and the altitudes of the target and the moon in any night. It uses your location, and your own limits for altitude, darkness, hours and the moon. The Sky Map opens it for a target with **When can I image it?**
 - **Suggestions** in the planner: targets you haven't imaged yet that fit the frame of your camera and telescope, are up for long enough in the next 30 nights or a month you choose, and aren't too faint. You can also choose the catalogs: Messier, NGC, IC, Sharpless, Barnard or Lynds. Each has a picture from the Digitized Sky Survey with your frame, and a link to search AstroBin. AstroCat gets the pictures from the CDS in Strasbourg, which sees only the position and size, and keeps them.
 - **Frame it** in the planner shows the frame of a telescope and camera on the sky survey. Turn it, drag it into place, and click the coordinates or the angle to copy them for N.I.N.A. For a **mosaic**, choose the panels across and down and how much they overlap, and it lists the center and rotation of each panel. It uses Aladin Lite by the CDS, which AstroCat downloads the first time. AstroCat also gets the parts of the survey you look at, and keeps them.
 - **Locations** in the planner: choose where to plan for, and add, name and change places. The first one, and the default, comes from the headers of your latest light frames.
