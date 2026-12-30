@@ -35,6 +35,7 @@ _lock = threading.Lock()
 class Site(NamedTuple):
     latitude: float
     longitude: float  # east is positive
+    horizon: tuple = ()  # pairs of azimuth and altitude, from horizons.around(). Without them, nothing is in the way
 
 
 class Limits(NamedTuple):
@@ -45,6 +46,7 @@ class Limits(NamedTuple):
     # Target Scheduler in N.I.N.A. has the same two figures
     moon_distance: float = 60
     moon_width: float = 7
+    margin: float = 0  # degrees to stay above the horizon, if the site has one
 
 
 def load_limits(db_service) -> Limits:
@@ -114,10 +116,32 @@ def _up(turn, site: Site) -> np.ndarray:
                      np.full_like(turn, math.sin(latitude))], axis=-1)
 
 
+def _azimuth(vectors, turn, site: Site) -> np.ndarray:
+    """In degrees from north through east, for directions on the equator of the date.
+
+    For several directions there is a row for each of them.
+    """
+    latitude = math.radians(site.latitude)
+    east = np.stack([-np.sin(turn), np.cos(turn), np.zeros_like(turn)])
+    north = np.stack([-math.sin(latitude) * np.cos(turn), -math.sin(latitude) * np.sin(turn), np.full_like(turn, math.cos(latitude))])
+    return np.degrees(np.arctan2(vectors @ east, vectors @ north)) % 360
+
+
+def _horizon(azimuth: np.ndarray, site: Site) -> np.ndarray:
+    return np.interp(azimuth, *zip(*site.horizon))
+
+
+def lowest(vectors, turn, site: Site, limits: Limits):
+    """The altitude that is needed: the lowest one that the user wants, or above what is in the way there."""
+    if not site.horizon:
+        return limits.altitude
+    return np.maximum(limits.altitude, _horizon(_azimuth(vectors, turn, site), site) + limits.margin)
+
+
 def sky(site: Site, start: date) -> Sky:
     # Two requests at once would otherwise both work out the same year
     with _lock:
-        return _year(site, start)
+        return _year(site._replace(horizon=()), start)
 
 
 @lru_cache(maxsize=4)
@@ -149,6 +173,7 @@ def _sky(site: Site, start: date, nights: int) -> Sky:
 
 class Track(NamedTuple):
     altitude: np.ndarray
+    lowest: np.ndarray  # altitude that is needed in this direction. One number without a horizon
     moon_distance: np.ndarray  # degrees
     dark: np.ndarray
     clear: np.ndarray  # dark, high enough and without the moon
@@ -162,9 +187,10 @@ def track(s: Sky, site: Site, ra: float, dec: float, limits: Limits, steps=slice
     from_full = (180 - s.moon_from_sun[steps]) / 180 * HALF_MONTH
     needed = limits.moon_distance / (1 + (from_full / limits.moon_width) ** 2)
     dark = s.sun_altitude[steps] < TWILIGHTS[limits.twilight]
-    possible = dark & (altitude >= limits.altitude)
+    needed_altitude = lowest(target, s.turn[steps], site, limits)
+    possible = dark & (altitude >= needed_altitude)
     moon_ok = (s.moon_altitude[steps] < 0) | (distance >= needed)
-    return Track(altitude, distance, dark, possible & moon_ok, possible & ~moon_ok)
+    return Track(altitude, needed_altitude, distance, dark, possible & moon_ok, possible & ~moon_ok)
 
 
 def _lit(moon_from_sun) -> np.ndarray:
@@ -256,11 +282,17 @@ def night(site: Site, ra: float, dec: float, when: date, start: date, limits: Li
     use = np.flatnonzero(t.clear | t.moonlit)
     middle = int(use[len(use) // 2]) if len(use) else STEPS // 2
     top = int(dark[np.argmax(t.altitude[dark])]) if len(dark) else None
+    azimuth = _azimuth(s.to_date @ erfa.s2c(math.radians(ra), math.radians(dec)), s.turn[steps][shown], site)
+    tenths = lambda values: np.round(values, 1).tolist()
     return {
         'date': when.isoformat(),
         'times': [time(i) for i in range(*shown.indices(STEPS))],
-        'target': np.round(t.altitude[shown], 1).tolist(),
-        'moon': np.round(moon[shown], 1).tolist(),
+        'target': tenths(t.altitude[shown]),
+        'azimuth': tenths(azimuth),
+        # What is in the way where the target is, and the altitude it needs there
+        'horizon': tenths(_horizon(azimuth, site)) if site.horizon else None,
+        'lowest': tenths(t.lowest[shown]) if site.horizon else None,
+        'moon': tenths(moon[shown]),
         'twilight': {name: spans(sun < altitude) for name, altitude in TWILIGHTS.items()},
         'dark': spans(t.dark), 'clear': spans(t.clear), 'moonlit': spans(t.moonlit),
         'clear_hours': round(float(t.clear.sum()) * STEP / 60, 2),

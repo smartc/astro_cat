@@ -102,6 +102,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `frame_quality.py` | Compares light frames by those figures and flags the ones past the limits, which are `quality.*` in the system settings. Flags are only shown |
 | `sky_catalog.py` | Which objects of `catalogs/deep_sky.csv` are in a solved frame, and where |
 | `sites.py` | The places to plan for (`observing_sites`). The first is made from the latest light frames' headers |
+| `horizons.py` | What blocks the view at a location (`observing_horizons`), read from N.I.N.A.'s horizon files. `planner.Site` carries the points |
 | `planner.py` | When a target can be imaged from a place: hours for each night of a year, and one night in detail. Limits are `planner.*` in the system settings. Times are written by the clock at the site, because browsers can have old time zone rules |
 | `suggestions.py` | Targets to try, from the catalog, the frame of a camera and telescope, the time of the year, and what the earlier frames show. The order is a score of fit, brightness, hours and how well known it is |
 | `sky_survey.py` | Pictures of the sky around a position, from the CDS in Strasbourg. Each is asked for once and kept in `thumbnail_cache/sky/`. Also Aladin Lite for the planner's framing, pinned by version and hash: change both together |

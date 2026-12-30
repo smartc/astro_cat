@@ -6,7 +6,7 @@ import asyncio
 import logging
 import re
 from datetime import date
-from typing import List, Literal
+from typing import List, Literal, Optional, Union
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+import horizons
 import planner
 import sky_catalog
 import sky_solver
@@ -25,7 +26,7 @@ import suggestions
 from models import Camera, FitsFile, Telescope
 from web.dependencies import get_db_service, get_db_session
 from web.routes.overview import display_name, light_frames
-from web.routes.sites import find_site, show_sites
+from web.routes.sites import find_horizon, find_site, show_sites
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,7 @@ class LimitValues(BaseModel):
     hours: float = Field(ge=0, le=16)
     moon_distance: float = Field(ge=0, le=180)
     moon_width: float = Field(ge=1, le=15)
+    margin: float = Field(0, ge=0, le=45)
 
     def limits(self) -> planner.Limits:
         return planner.Limits(**self.model_dump(include=set(planner.Limits._fields)))
@@ -50,6 +52,7 @@ class LimitValues(BaseModel):
 class Wish(LimitValues):
     """What to suggest targets for."""
     site: int
+    horizon: Optional[int] = None
     camera: str
     telescope: str
     start: date  # of the year that the planner shows
@@ -64,14 +67,16 @@ class Wish(LimitValues):
 class Question(LimitValues):
     """A target, the first night of the year to look at, and the limits to try."""
     site: int
+    horizon: Optional[int] = None
     ra: float = Field(ge=0, lt=360)
     dec: float = Field(ge=-90, le=90)
     start: date
 
 
-def _site(site_id: int, db: Session) -> planner.Site:
-    site = find_site(site_id, db)
-    return planner.Site(site.latitude, site.longitude)
+def _site(asked: Union[Wish, Question], db: Session) -> planner.Site:
+    site = find_site(asked.site, db)
+    points = () if asked.horizon is None else horizons.around(horizons.points_of(find_horizon(asked.horizon, site, db)))
+    return planner.Site(site.latitude, site.longitude, points)
 
 
 @router.get("")
@@ -127,7 +132,7 @@ def get_suggestions(wish: Wish = Query(), db: Session = Depends(get_db_session))
     if not set(catalogs) <= set(suggestions.CATALOGS):
         raise HTTPException(status_code=422, detail="Unknown catalog")
     frame = suggestions.frame_of(camera.x_pixels, camera.y_pixels, camera.pixel_size, telescope.focal_length)
-    targets, counts = suggestions.suggest(_site(wish.site, db), wish.limits(), frame, kinds, _shots(db), wish.start, wish.first,
+    targets, counts = suggestions.suggest(_site(wish, db), wish.limits(), frame, kinds, _shots(db), wish.start, wish.first,
                                           wish.nights, wish.shot, wish.faintest, catalogs)
     return {'frame': {'long': round(frame.long, 1), 'short': round(frame.short, 1)}, 'targets': targets,
             'catalogs': [{'value': name, 'count': count} for name, count in counts.items()]}
@@ -205,9 +210,9 @@ async def get_survey_tile(name: str) -> FileResponse:
 
 @router.get("/season")
 def get_season(question: Question = Query(), db: Session = Depends(get_db_session)) -> dict:
-    return planner.season(_site(question.site, db), question.ra, question.dec, question.start, question.limits())
+    return planner.season(_site(question, db), question.ra, question.dec, question.start, question.limits())
 
 
 @router.get("/night/{when}")
 def get_night(when: date, question: Question = Query(), db: Session = Depends(get_db_session)) -> dict:
-    return planner.night(_site(question.site, db), question.ra, question.dec, when, question.start, question.limits())
+    return planner.night(_site(question, db), question.ra, question.dec, when, question.start, question.limits())

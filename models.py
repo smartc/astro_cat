@@ -599,6 +599,17 @@ class ObservingSite(Base):
     is_default = Column(Boolean, nullable=False, default=False)
 
 
+class ObservingHorizon(Base):
+    """What blocks the view at a location, for example from one of its piers."""
+    __tablename__ = 'observing_horizons'
+
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, nullable=False, index=True)
+    name = Column(String(50), nullable=False)
+    file = Column(String(100))  # the name of the file that it came from
+    points = Column(Text, nullable=False)  # JSON: pairs of azimuth and altitude in degrees. See horizons.py
+
+
 class PlannerWishList(Base):
     """One of the planner's wish lists, for example for one telescope."""
     __tablename__ = 'planner_wish_lists'

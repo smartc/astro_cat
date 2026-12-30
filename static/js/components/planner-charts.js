@@ -2,7 +2,7 @@
  * The two charts of the planner: hours in each night of a year, and altitudes in one night.
  */
 
-const PLANNER = { clear: '#1f3a5f', moon: '#8494a8', pale: '#c3cedc', grid: '#e5e7eb', axis: '#6b7280', limit: '#4b5563', dark: '#9ca3af' };
+const PLANNER = { clear: '#1f3a5f', moon: '#8494a8', pale: '#c3cedc', grid: '#e5e7eb', axis: '#6b7280', limit: '#4b5563', dark: '#9ca3af', ground: '#e0d8c8' };
 
 // Beside the pointed place, and never outside the chart
 const TIP_WIDTH = 230;
@@ -23,6 +23,8 @@ const plannerHours = (hours) => {
 const plannerDay = (iso, options = { month: 'short', day: 'numeric' }) => new Date(`${iso}T12:00:00`).toLocaleDateString('en', options);
 
 // The server writes times by the clock at the site, such as 2026-12-29T19:40:00-06:00
+const plannerDirection = (azimuth) => ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(azimuth / 45) % 8];
+
 const plannerTime = (iso) => iso.slice(11, 16);
 
 // Keeps the width of the chart in step with its box, so the text keeps its size
@@ -141,8 +143,14 @@ const NightChart = {
         },
         target() { return this.line(this.night.target); },
         moon() { return this.line(this.night.moon); },
+        // What is in the way in the direction of the target
+        ground() {
+            const { horizon } = this.night, last = this.times.length - 1;
+            return horizon && `M${this.x(this.times[0])} ${this.y(0)}${horizon.map((a, i) => `L${this.x(this.times[i])} ${this.y(Math.max(0, a))}`).join('')}L${this.x(this.times[last])} ${this.y(0)}Z`;
+        },
+        lowest() { return this.night.lowest && this.line(this.night.lowest); },
         usable() { return this.spans(this.night.clear); },
-        shown() { return this.pointed === null ? null : { time: plannerTime(this.night.times[this.pointed]), target: this.night.target[this.pointed], moon: this.night.moon[this.pointed] }; },
+        shown() { return this.pointed === null ? null : { time: plannerTime(this.night.times[this.pointed]), target: this.night.target[this.pointed], direction: plannerDirection(this.night.azimuth[this.pointed]), horizon: this.night.horizon?.[this.pointed], moon: this.night.moon[this.pointed] }; },
         tip() { return plannerTip(this.x(this.times[this.pointed]), this.width); },
     },
 
@@ -177,6 +185,7 @@ const NightChart = {
         <div class="planner-chart" :style="{ height: height + 'px' }" role="img" :aria-label="'Altitude of ' + name + ' and the moon from sunset to sunrise'">
             <svg v-if="width && times.length > 1" :width="width" :height="height" @pointermove="point" @pointerleave="pointed = null">
                 <rect v-for="(shade, i) in shades" :key="i" :x="shade.x" :width="shade.width" :y="top" :height="height - top - bottom" fill="#1f3a5f" fill-opacity="0.05"/>
+                <path v-if="ground" :d="ground" :fill="PLANNER.ground"/>
                 <g v-for="tick in [0, 30, 60, 90]" :key="tick">
                     <line :x1="left" :x2="width - right" :y1="y(tick)" :y2="y(tick)" :stroke="tick ? '#d1d5db' : PLANNER.dark"/>
                     <text :x="left - 6" :y="y(tick) + 4" text-anchor="end">{{ tick }}°</text>
@@ -185,7 +194,8 @@ const NightChart = {
                     <line :x1="x(hour.at)" :x2="x(hour.at)" :y1="height - bottom" :y2="height - bottom + 5" :stroke="PLANNER.dark"/>
                     <text :x="x(hour.at)" :y="height - 6" text-anchor="middle">{{ hour.text }}</text>
                 </g>
-                <line v-if="limit" :x1="left" :x2="width - right" :y1="y(limit)" :y2="y(limit)" :stroke="PLANNER.limit" stroke-width="1.5" stroke-dasharray="6 4"/>
+                <path v-if="lowest" :d="lowest" fill="none" :stroke="PLANNER.limit" stroke-width="1.5" stroke-dasharray="6 4"/>
+                <line v-else-if="limit" :x1="left" :x2="width - right" :y1="y(limit)" :y2="y(limit)" :stroke="PLANNER.limit" stroke-width="1.5" stroke-dasharray="6 4"/>
                 <path :d="moon" fill="none" :stroke="PLANNER.moon" stroke-width="2" stroke-linejoin="round"/>
                 <path :d="target" fill="none" :stroke="PLANNER.clear" stroke-width="2" stroke-linejoin="round"/>
                 <path :d="usable" fill="none" :stroke="PLANNER.clear" stroke-width="7" stroke-linejoin="round"/>
@@ -193,7 +203,8 @@ const NightChart = {
             </svg>
             <div v-if="shown" class="planner-tip" :style="tip">
                 <strong>{{ shown.time }}</strong>
-                <span><i :style="{ background: PLANNER.clear }"></i>{{ name }} {{ shown.target < 0 ? 'is down' : Math.round(shown.target) + '°' }}</span>
+                <span><i :style="{ background: PLANNER.clear }"></i>{{ name }} {{ shown.target < 0 ? 'is down' : Math.round(shown.target) + '° in the ' + shown.direction }}</span>
+                <span v-if="shown.horizon !== undefined"><i :style="{ background: PLANNER.ground }"></i>Horizon {{ Math.round(shown.horizon) }}° there</span>
                 <span><i :style="{ background: PLANNER.moon }"></i>Moon {{ shown.moon < 0 ? 'is down' : Math.round(shown.moon) + '°' }}</span>
             </div>
         </div>

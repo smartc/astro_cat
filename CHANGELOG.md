@@ -9,6 +9,7 @@
 ### Added
 
 - Final Images shows how many frames WBPP left out and why, if its log is in the set's `intermediate/logs` folder.
+- Horizons in the planner. Upload N.I.N.A.'s custom horizon files, as many as you like for each location, for example one for each pier. The hours, seasons and suggestions then leave out the times when trees or buildings are in the way, and the night chart shows them. Without one, the lowest altitude is the same all around, as before.
 
 ## v1.13.1
 
