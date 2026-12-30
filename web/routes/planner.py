@@ -4,13 +4,14 @@ Target planner: when a target can be imaged from the user's site.
 
 import asyncio
 import logging
+import re
 from datetime import date
 from typing import List, Literal
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -19,6 +20,7 @@ import planner
 import sky_catalog
 import sky_solver
 import sky_survey
+import star_field
 import suggestions
 from models import Camera, FitsFile, Telescope
 from web.dependencies import get_db_service, get_db_session
@@ -91,7 +93,7 @@ def _gear(db: Session) -> dict:
             # In millimeters, for the size of the frame
             'sensors': {c.name: [c.x_pixels * c.pixel_size / 1000, c.y_pixels * c.pixel_size / 1000] for c in cameras},
             'focal_lengths': {t.name: t.focal_length for t in telescopes},
-            'camera': last and last[0], 'telescope': last and last[1]}
+            'camera': last and last[0], 'telescope': last and last[1], 'star_fields': star_field.available()}
 
 
 def _shots(db: Session) -> List[suggestions.Shot]:
@@ -155,6 +157,27 @@ def get_picture(ra: float = Query(ge=0, lt=360), dec: float = Query(ge=-90, le=9
         logger.warning("Could not get a picture from the sky survey: %s", e)
         raise HTTPException(status_code=502, detail="The sky survey didn't send a picture")
     return FileResponse(path, media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=2592000'})
+
+
+@router.get("/stars")
+def get_star_field(ra: float = Query(ge=0, lt=360), dec: float = Query(ge=-90, le=90), rotation: float = Query(0, ge=0, le=360),
+                   camera: str = Query(max_length=100), telescope: str = Query(max_length=100), name: str = Query('Star field', max_length=120),
+                   picture: bool = False, db: Session = Depends(get_db_session)) -> Response:
+    """A frame drawn from a star catalog: a FITS file to plate solve, or a picture to look at."""
+    sensor = db.query(Camera).filter(Camera.name == camera).first()
+    tube = db.query(Telescope).filter(Telescope.name == telescope).first()
+    if not (sensor and sensor.pixel_size and tube and tube.focal_length):
+        raise HTTPException(status_code=404, detail="The pixel size or focal length of this equipment isn't known")
+    field = star_field.Field(ra, dec, rotation, sensor.x_pixels, sensor.y_pixels, sensor.pixel_size, tube.focal_length)
+    try:
+        if picture:
+            return Response(star_field.as_picture(field), media_type='image/png')
+        file = re.sub(r'[^A-Za-z0-9.+-]+', '_', name).strip('_') or 'stars'
+        return Response(star_field.as_fits(field, name), media_type='application/fits',
+                        headers={'Content-Disposition': f'attachment; filename="{file}.fits"'})
+    except (OSError, ValueError, KeyError) as e:
+        logger.warning("Could not draw a star field: %s", e)
+        raise HTTPException(status_code=503, detail="The star field couldn't be drawn")
 
 
 @router.get("/aladin.js")

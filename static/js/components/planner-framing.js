@@ -99,6 +99,7 @@ const PlannerFraming = {
             const own = (list, name) => list.includes(name) || !name ? list : [...list, name];
             return { telescopes: own(this.gear.telescopes, this.telescope), cameras: own(this.gear.cameras, this.camera) };
         },
+        starFields() { return !!(this.gear.star_fields && plannerField(this.gear, this.telescope, this.camera) && this.panels.length); },
         moved() { return Math.abs(this.ra - this.target.ra) > 1e-4 || Math.abs(this.dec - this.target.dec) > 1e-4; },
     },
 
@@ -240,6 +241,12 @@ const PlannerFraming = {
             this.draw();
         },
 
+        // The file is for plate solving, and the picture only to look at
+        stars(place, picture) {
+            const name = this.panels.length > 1 ? `${this.name.trim()} ${place.name}` : this.name.trim();
+            return `/api/planner/stars?${new URLSearchParams({ ra: place.ra, dec: place.dec, rotation: place.rotation, camera: this.camera, telescope: this.telescope, name, ...(picture && { picture }) })}`;
+        },
+
         download() { TargetScheduler.download([this.framed], this.framed.name); },
 
         draw() {
@@ -280,11 +287,13 @@ const PlannerFraming = {
             <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3">
                 <sky-place :ra="ra" :dec="dec" :rotation="angle"></sky-place>
                 <span v-if="field" class="text-sm text-gray-600">Frame {{ sides(field) }}<template v-if="panels.length > 1">, mosaic of {{ panels.length }} panels {{ sides(size) }}</template></span>
+                <span v-if="starFields && panels.length === 1" class="planner-stars text-sm text-gray-600">Star field <a :href="stars(panels[0])" download>FITS</a> <a :href="stars(panels[0], true)" target="_blank">View</a></span>
             </div>
             <div v-if="panels.length > 1" class="frame-table-box"><table class="frame-table planner-panels">
-                <thead><tr><th scope="col" class="total">Panel</th><th scope="col">Center and rotation</th></tr></thead>
+                <thead><tr><th scope="col" class="total">Panel</th><th scope="col">Center and rotation</th><th v-if="starFields" scope="col">Star field</th></tr></thead>
                 <tbody><tr v-for="panel in panels" :key="panel.name">
                     <th scope="row" class="total">{{ panel.name }}</th><td><sky-place :ra="panel.ra" :dec="panel.dec" :rotation="panel.rotation"></sky-place></td>
+                    <td v-if="starFields" class="planner-stars"><a :href="stars(panel)" download :aria-label="'Download the star field of ' + panel.name">FITS</a> <a :href="stars(panel, true)" target="_blank" :aria-label="'View the star field of ' + panel.name">View</a></td>
                 </tr></tbody>
             </table></div>
             <div class="planner-wish">
@@ -292,7 +301,7 @@ const PlannerFraming = {
                 <button type="button" class="dash-button" :disabled="!framed || !changed" @click="$emit('save', framed)">{{ !wish ? 'Add to wish list' : changed ? 'Save changes' : 'On your wish list' }}</button>
                 <button type="button" class="dash-button" title="A CSV file for the bulk import of targets" :disabled="!framed" @click="download">Export for Target Scheduler</button>
             </div>
-            <p class="text-sm text-gray-600 mt-2">Drag the frame to move it, or drag beside it to move the sky. At the side of the view, the sky moves along. Zoom with the buttons, or hold Ctrl and scroll. The thick blue side is the top of the picture. Survey: DSS2, colored by the CDS, Strasbourg.</p>
+            <p class="text-sm text-gray-600 mt-2">Drag the frame to move it, or drag beside it to move the sky. At the side of the view, the sky moves along. Zoom with the buttons, or hold Ctrl and scroll. The thick blue side is the top of the picture. Survey: DSS2, colored by the CDS, Strasbourg.<template v-if="starFields"> Star fields are drawn from a catalog, to plate solve and point the telescope with.</template></p>
         </section>
     `,
 };

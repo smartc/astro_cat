@@ -380,3 +380,11 @@
 @media (max-width: 640px) { .planner-list td:nth-child(2) { white-space: normal; } }
 .planner-sky canvas { touch-action: none; }
 .planner-sky.grab canvas { cursor: move !important; }
+.planner-stars a { margin-left: 8px; color: #1f3a5f; text-decoration: underline; }
+td.planner-stars a:first-child { margin-left: 0; }
+@media (max-width: 640px) {
+    .planner-panels thead { display: none; }
+    .planner-panels, .planner-panels tbody, .planner-panels tr, .planner-panels th, .planner-panels td { display: block; }
+    .planner-panels tr { padding: 6px 18px; }
+    .planner-panels th, .planner-panels td { padding: 2px 0; font-size: 14px; }
+}
