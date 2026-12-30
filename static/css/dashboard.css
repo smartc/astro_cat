@@ -395,23 +395,28 @@ td.planner-stars a:first-child { margin-left: 0; }
 .planner .planner-site-form input[type="number"] { width: 120px; }
 .planner-site-form .dash-button { height: auto; min-height: 40px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .planner-site-form label.check { flex-direction: row; align-items: center; gap: 8px; height: 40px; }
-.planner-top { display: grid; gap: 20px 32px; margin-top: 16px; }
-@media (min-width: 1100px) { .planner-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
-.overview-row { display: grid; gap: 1.5rem; }
+/* The forecast is as wide as the choice of location and horizon above it */
+.planner-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 32px; align-items: start; }
+.planner-top .planner-site { flex: 2 1 130px; min-width: 0; }
+.planner-top .planner-site:first-child { flex-grow: 3; flex-basis: 200px; }
+.planner-top .planner-site label, .planner-top .planner-site select { width: 100%; max-width: none; min-width: 0; }
 @media (min-width: 1024px) {
-    .overview-row { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); }
-    .overview-row .sky-card { grid-column: 1 / -1; order: 1; }
+    .planner-top { grid-template: "title places" auto "limits sky" auto / minmax(0, 1fr) 480px; }
+    .planner-top .title { grid-area: title; } .planner-top .places { grid-area: places; } .planner-top .limits { grid-area: limits; } .planner-top .sky { grid-area: sky; }
 }
-@media (min-width: 1536px) {
-    .overview-row:has(.sky-card) { grid-template-columns: minmax(0, 5fr) minmax(0, 5fr) minmax(0, 3fr); }
-    .overview-row .sky-card { grid-column: auto; order: 0; }
-}
+.overview-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+@media (min-width: 1400px) { .overview-row:has(.sky-card) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.overview-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+.backup-card ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px 24px; }
+@media (min-width: 768px) { .overview-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .backup-card { grid-column: 1 / -1; } }
+@media (min-width: 1280px) { .overview-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 1536px) { .overview-cards { grid-template-columns: repeat(5, minmax(0, 1fr)); } .backup-card { grid-column: auto; } }
 .sky-card { container-type: inline-size; }
 .sky-parts { display: grid; gap: 16px 32px; }
 .sky-parts > * { min-width: 0; }
 @container (min-width: 860px) {
     .sky-parts:has(.chart) { grid-template: "tiles chart" auto "facts chart" 1fr "facts credit" auto / minmax(0, 1fr) minmax(0, 1fr); }
-    .sky-parts .tiles { grid-area: tiles; } .sky-parts .chart { grid-area: chart; } .sky-parts .facts { grid-area: facts; } .sky-parts .credit { grid-area: credit; }
+    .sky-parts:has(.chart) .tiles { grid-area: tiles; } .sky-parts:has(.chart) .chart { grid-area: chart; } .sky-parts:has(.chart) .facts { grid-area: facts; } .sky-parts:has(.chart) .credit { grid-area: credit; }
 }
 .forecast-chart { padding: 0; border-radius: 8px; background: #0b1020; }
 .planner-chart.forecast-chart text { fill: #cbd5e1; }

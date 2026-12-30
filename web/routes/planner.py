@@ -173,6 +173,11 @@ def _chart_of(site: ObservingSite) -> str:
     return site.chart or sky_forecast.chart_at(site.latitude, site.longitude)
 
 
+@router.get("/forecast/scoring")
+def get_scoring(db_service=Depends(get_db_service)) -> dict:
+    return sky_forecast.load_scoring(db_service)._asdict()
+
+
 @router.get("/forecast/{site_id}")
 def get_forecast(site: ObservingSite = Depends(find_site), db_service=Depends(get_db_service)) -> dict:
     """The Clear Sky Chart of a location, if the user turned it on."""
@@ -187,7 +192,7 @@ def get_forecast(site: ObservingSite = Depends(find_site), db_service=Depends(ge
         logger.warning("Clear Sky Chart %s: %s", chart, kept.get('reason') or kept['problem'])
     scoring = sky_forecast.load_scoring(db_service)
     zone = ZoneInfo(planner.time_zone(planner.Site(site.latitude, site.longitude)))
-    return {**sky_forecast.show(kept, scoring, zone), 'page': sky_forecast.page_of(chart), 'scoring': scoring._asdict()}
+    return {**sky_forecast.show(kept, scoring, zone), 'page': sky_forecast.page_of(chart)}
 
 
 @router.put("/forecast/scoring")

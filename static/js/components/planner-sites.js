@@ -1,9 +1,9 @@
 /**
- * Where the planner looks from: choosing a location, and changing them.
+ * Where the planner looks from: choosing a location, and changing them on the Configuration page.
  */
 
 const PlannerSites = {
-    props: { sites: Array, site: Object },
+    props: { sites: Array, site: Object, editable: Boolean },
     emits: ['choose', 'saved'],
 
     // Editing is the location that the form is about. A new one has no id
@@ -11,7 +11,7 @@ const PlannerSites = {
 
     watch: {
         site() { this.close(); },
-        sites: { immediate: true, handler(sites) { if (!sites.length) this.start(); } },
+        sites: { immediate: true, handler(sites) { if (this.editable && !sites.length) this.start(); } },
     },
 
     computed: {
@@ -61,8 +61,8 @@ const PlannerSites = {
             <label>Location<select :value="site.id" @change="$emit('choose', sites.find(s => s.id === Number($event.target.value)))">
                 <option v-for="s in sites" :key="s.id" :value="s.id">{{ s.name }}{{ s.is_default && sites.length > 1 ? ' (default)' : '' }}</option>
             </select></label>
-            <button type="button" class="dash-button small" :aria-expanded="!!editing?.id" @click="editing?.id ? close() : start(site)">Edit</button>
-            <button type="button" class="dash-button small" :aria-expanded="!!editing && !editing.id" @click="editing && !editing.id ? close() : start()">Add</button>
+            <button v-if="editable" type="button" class="dash-button small" :aria-expanded="!!editing?.id" @click="editing?.id ? close() : start(site)">Edit</button>
+            <button v-if="editable" type="button" class="dash-button small" :aria-expanded="!!editing && !editing.id" @click="editing && !editing.id ? close() : start()">Add</button>
         </div>
         <form v-if="editing" class="planner-site-form" :aria-label="editing.id ? 'Change this location' : 'New location'" @submit.prevent="save" @keydown.esc="close">
             <p v-if="!sites.length" class="w-full text-gray-700">The planner needs to know where you image from. None of your light frames has it in the header, so please add it here.</p>
@@ -76,7 +76,7 @@ const PlannerSites = {
             <button v-if="sites.length" type="button" class="dash-button" @click="close">Cancel</button>
             <button v-if="editing.id && sites.length > 1" type="button" class="dash-button" :disabled="busy" @click="remove" @blur="deleting = false">{{ deleting ? question : 'Delete' }}</button>
             <p class="w-full text-sm text-gray-600">Latitudes south of the equator and longitudes west of Greenwich are negative.</p>
-            <p v-if="editing.forecast" class="w-full text-sm text-gray-600">Clear Sky Charts are forecasts for North America by <a href="https://darkdragonsastro.com" target="_blank" rel="noopener" class="underline">Dark Dragons Astronomy</a>. AstroCat gets the chart from them while you use the planner.</p>
+            <p v-if="editing.forecast" class="w-full text-sm text-gray-600">Clear Sky Charts are forecasts for North America by <a href="https://darkdragonsastro.com" target="_blank" rel="noopener" class="underline">Dark Dragons Astronomy</a>. AstroCat gets the chart from them while you use the Overview or the Planner.</p>
             <p v-if="error" class="w-full text-red-700" role="alert">{{ error }}</p>
         </form>
     `,

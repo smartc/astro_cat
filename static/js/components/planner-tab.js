@@ -124,7 +124,7 @@ const PlannerTab = {
 
     watch: {
         listId(id) { localStorage.setItem(PLANNER_LIST, id); },
-        active: { immediate: true, handler(active) { if (active && !this.limits) this.load(); else if (active) this.loadForecast(); } },
+        active: { immediate: true, handler(active) { if (active) this.gear ? this.refresh() : this.load(); } },
         '$root.plannerTarget'(target) { if (target) this.choose(this.own(target)); },
         question(question, before) { if (question && JSON.stringify(question) !== JSON.stringify(before)) this.later('calculate', this.calculate, before?.ra === question.ra ? 300 : 0); },
         date() { this.calculateNight(); },
@@ -158,14 +158,22 @@ const PlannerTab = {
             }
         },
 
-        // The sites come with the one that was just saved, if there is one
-        useSites({ sites, chosen, horizon }) {
+        // The locations can have changed on the Configuration page
+        async refresh() {
+            try {
+                const { sites } = (await ApiService.planner.get()).data;
+                this.horizons = JSON.parse(localStorage.getItem(PLANNER_HORIZONS) || '{}');
+                if (JSON.stringify(sites) !== JSON.stringify(this.sites)) this.useSites({ sites });
+                else this.loadForecast();
+            } catch (error) {
+                this.error = this.message(error);
+            }
+        },
+
+        useSites({ sites }) {
             this.sites = sites;
             this.edits++;  // the same location or horizon can give other hours now
-            if (horizon) this.useHorizon(horizon, chosen);
-            this.useSite(sites.find(s => s.id === (chosen ?? this.site?.id)) || sites[0] || null);
-            // The rest wasn't loaded without a place
-            if (this.site && chosen && !this.gear) this.load();
+            this.useSite(sites.find(s => s.id === this.site?.id) || sites[0] || null);
         },
 
         useSite(site) {
@@ -192,8 +200,8 @@ const PlannerTab = {
             }
         },
 
-        useHorizon(id, siteId = this.site.id) {
-            this.horizons = { ...this.horizons, [siteId]: id };
+        useHorizon(id) {
+            this.horizons = { ...this.horizons, [this.site.id]: id };
             localStorage.setItem(PLANNER_HORIZONS, JSON.stringify(this.horizons));
         },
 
@@ -386,13 +394,14 @@ const PlannerTab = {
     template: `
         <div class="planner">
             <section class="bg-white rounded-lg shadow-md p-5 mb-5">
-                <div class="flex flex-wrap items-end gap-4">
-                    <h2 class="text-xl font-bold text-gray-800 mr-auto self-center">Planner</h2>
-                    <planner-sites v-if="sites" :sites="sites" :site="site" @choose="useSite" @saved="useSites"></planner-sites>
-                    <planner-horizons v-if="site" :site="site" :horizon="horizon" @choose="useHorizon($event)" @saved="useSites"></planner-horizons>
-                </div>
                 <div class="planner-top">
-                <div class="min-w-0">
+                <h2 class="title text-xl font-bold text-gray-800">Planner</h2>
+                <div class="places flex flex-wrap items-end gap-4 min-w-0">
+                    <planner-sites v-if="sites" :sites="sites" :site="site" @choose="useSite"></planner-sites>
+                    <planner-horizons v-if="site" :site="site" :horizon="horizon" @choose="useHorizon($event)"></planner-horizons>
+                </div>
+                <p v-if="sites && !site" class="limits text-gray-700">The planner needs to know where you image from. None of your light frames has it in the header, so please add a location on the <a href="/?tab=configuration" class="underline" @click.prevent="$root.changeTab('configuration')">Configuration page</a>.</p>
+                <div v-else class="limits min-w-0">
                 <div class="flex flex-wrap items-end gap-4">
                     <div v-if="site" class="planner-search">
                         <label for="planner-target">Target</label>
@@ -419,11 +428,11 @@ const PlannerTab = {
                         <button v-if="changed" type="button" class="dash-button" :disabled="!valid" @click="saveLimits">Save as my limits</button>
                     </template>
                 </div>
-                <p v-if="horizon && limits" class="text-sm text-gray-600 mt-3">A target must be {{ above }}.{{ lowest === null ? ' The lowest altitude isn\\'t used.' : '' }} Edit the horizon to change this.</p>
+                <p v-if="horizon && limits" class="text-sm text-gray-600 mt-3">A target must be {{ above }}.{{ lowest === null ? ' The lowest altitude isn\\'t used.' : '' }} You can change this on the Configuration page.</p>
                 <p v-if="limits && site" class="text-sm text-gray-600 mt-3">Moon distance and width work like moon avoidance in Target Scheduler. When the moon is below the horizon, it doesn't count.</p>
                 <p v-if="error" class="text-red-700 mt-3" role="alert">{{ error }}</p>
                 </div>
-                <planner-forecast v-if="sky" :sky="sky" :forecast="forecast" :error="forecastError" :pickable="!!target" @pick="date = $event" @scored="loadForecast"></planner-forecast>
+                <planner-forecast v-if="sky" class="sky" :sky="sky" :forecast="forecast" :error="forecastError" :pickable="!!target" @pick="date = $event"></planner-forecast>
                 </div>
             </section>
 

@@ -1,5 +1,5 @@
 /**
- * What blocks the view: choosing a horizon of the location, and uploading them from files.
+ * What blocks the view: choosing a horizon of the location, and uploading them from files on the Configuration page.
  */
 
 // How high it reaches in each direction, all the way around
@@ -40,7 +40,7 @@ const HorizonPicture = {
 
 const PlannerHorizons = {
     components: { 'horizon-picture': HorizonPicture },
-    props: { site: Object, horizon: Object },
+    props: { site: Object, horizon: Object, editable: Boolean },
     emits: ['choose', 'saved'],
 
     // Editing is the horizon that the form is about. A new one has no id
@@ -109,11 +109,11 @@ const PlannerHorizons = {
     template: `
         <div class="planner-site">
             <label>Horizon<select :value="horizon?.id || ''" @change="$emit('choose', Number($event.target.value) || null)">
-                <option value="">Fixed altitude</option>
+                <option v-if="!editable || !site.horizons.length" value="">{{ editable ? 'None yet' : 'Fixed altitude' }}</option>
                 <option v-for="h in site.horizons" :key="h.id" :value="h.id">{{ h.name }}</option>
             </select></label>
-            <button v-if="horizon" type="button" class="dash-button small" aria-label="Edit this horizon" :aria-expanded="!!editing?.id" @click="editing?.id ? close() : start(horizon)">Edit</button>
-            <button type="button" class="dash-button small" aria-label="Add a horizon" :aria-expanded="!!editing && !editing.id" @click="editing && !editing.id ? close() : start()">Add</button>
+            <button v-if="editable && horizon" type="button" class="dash-button small" aria-label="Edit this horizon" :aria-expanded="!!editing?.id" @click="editing?.id ? close() : start(horizon)">Edit</button>
+            <button v-if="editable" type="button" class="dash-button small" aria-label="Add a horizon" :aria-expanded="!!editing && !editing.id" @click="editing && !editing.id ? close() : start()">Add</button>
         </div>
         <form v-if="editing" class="planner-site-form" :aria-label="editing.id ? 'Change this horizon' : 'New horizon'" @submit.prevent="save" @keydown.esc="close">
             <label>{{ editing.id ? 'New file, to replace it' : 'Horizon file' }}<input :key="editing.id + ' ' + editing.file" type="file" accept=".hrz,.txt,.csv" :required="!editing.id" @change="read"></label>

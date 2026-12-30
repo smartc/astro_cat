@@ -154,7 +154,7 @@ const ForecastCredit = {
 
 // The sun and the moon of the night
 const SkyFacts = {
-    props: { sky: Object },
+    props: { sky: Object, phase: Boolean },
 
     computed: {
         facts() {
@@ -174,7 +174,7 @@ const SkyFacts = {
     template: `
         <dl class="sky-facts">
             <div v-for="[name, value] in facts" :key="name"><dt>{{ name }}</dt><dd>{{ value }}</dd></div>
-            <div class="moon">
+            <div v-if="phase" class="moon">
                 <svg viewBox="-11 -11 22 22" width="30" height="30" aria-hidden="true"><circle r="10" fill="#1f2937"/><path :d="lit" :transform="mirrored ? 'scale(-1 1)' : null" fill="#f3f0e2"/><circle r="10" fill="none" stroke="#6b7280" stroke-width="0.7"/></svg>
                 <span><dt>{{ sky.moon.name }}</dt><dd>{{ sky.moon.lit }}% lit</dd></span>
             </div>
