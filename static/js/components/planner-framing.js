@@ -1,6 +1,6 @@
 /**
  * The frame of a camera and telescope on the sky survey, or a mosaic of several frames.
- * It stays in the middle, and the sky moves under it.
+ * Dragging it moves it over the sky, and dragging beside it moves the sky.
  */
 
 // Aladin Lite is large, so it's only loaded when the framing is opened
@@ -51,6 +51,9 @@ const mosaicPanels = (ra, dec, [width, height], rotation, columns, rows, overlap
     return panels;
 };
 
+const EDGE = 40;  // pixels from the side of the view where dragging the frame moves the sky too
+const EDGE_SPEED = 450;  // pixels in a second, right at the side
+
 const PlannerFraming = {
     components: { 'sky-place': SkyPlace },
     // The wish is what the wish list has of this target
@@ -58,7 +61,7 @@ const PlannerFraming = {
     emits: ['save'],
 
     data() {
-        return { name: '', telescope: '', camera: '', rotation: 0, columns: 1, rows: 1, overlap: 20, ra: this.target.ra, dec: this.target.dec, state: 'loading' };
+        return { name: '', telescope: '', camera: '', rotation: 0, columns: 1, rows: 1, overlap: 20, ra: this.target.ra, dec: this.target.dec, state: 'loading', hovered: false, held: null };
     },
 
     computed: {
@@ -101,7 +104,11 @@ const PlannerFraming = {
 
     watch: {
         target: { immediate: true, handler() { this.reset(); } },
-        size() { this.aladin?.setFoV(this.view()); this.draw(); },
+        size() {
+            this.aladin?.gotoRaDec(this.ra, this.dec);
+            this.aladin?.setFoV(this.view());
+            this.draw();
+        },
         angle() { this.draw(); },
     },
 
@@ -118,12 +125,6 @@ const PlannerFraming = {
             this.aladin.addOverlay(this.overlay);
             this.labels = A.catalog({ name: 'Panels', color: '#c9d6e6', sourceSize: 7, displayLabel: true, labelColumn: 'name', labelColor: '#fff', labelFont: '15px sans-serif' });
             this.aladin.addCatalog(this.labels);
-            this.aladin.on('positionChanged', ({ ra, dec, dragging }) => {
-                if (dragging === false && !this.moved) return;  // it was put on the target
-                this.ra = ra;
-                this.dec = dec;
-                this.draw();
-            });
             // It starts with the size of the window, and learns that of its box later
             this.aladin.on('resizeChanged', () => this.aladin.setFoV(this.view()));
             this.state = 'ready';
@@ -143,6 +144,69 @@ const PlannerFraming = {
             return Math.min(60, (this.size ? Math.hypot(...this.size) : 90) / 60 * 1.25 * wide);
         },
 
+        place(event) {
+            const box = this.$refs.sky.getBoundingClientRect();
+            return [Math.min(box.width, Math.max(0, event.clientX - box.left)), Math.min(box.height, Math.max(0, event.clientY - box.top))];
+        },
+
+        // Whether the pointer is on the frame or mosaic, and not on a button over the sky
+        onFrame(event) {
+            if (!this.aladin || !this.size || event.target.tagName !== 'CANVAS') return false;
+            const [x, y] = this.place(event), corners = frameCorners(this.ra, this.dec, ...this.size, this.angle).map(c => this.aladin.world2pix(...c));
+            if (corners.some(c => !c)) return false;
+            const sides = corners.map(([a, b], i) => { const [c, d] = corners[(i + 1) % 4]; return (c - a) * (y - b) - (d - b) * (x - a) > 0; });
+            return sides.every(s => s === sides[0]);
+        },
+
+        grab(event) {
+            if (event.button || !event.isPrimary || !this.onFrame(event)) return;
+            const [x, y] = this.place(event), [a, b] = this.aladin.world2pix(this.ra, this.dec);
+            this.held = { pointer: event.pointerId, x: x - a, y: y - b, from: [x, y], at: [x, y] };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            event.stopPropagation();
+            this.scroll(performance.now());
+        },
+
+        release() { this.held = null; },
+
+        // Moves the sky while the frame is held near a side of the view
+        scroll(before) {
+            requestAnimationFrame(() => {
+                if (!this.held || !this.$refs.sky) return;
+                const now = performance.now(), { clientWidth: width, clientHeight: height } = this.$refs.sky, { at, from } = this.held;
+                const [right, down] = [width, height].map((side, i) => {
+                    const near = at[i] > from[i] ? EDGE - (side - at[i]) : at[i] < from[i] ? at[i] - EDGE : 0;
+                    return (at[i] > from[i] ? Math.max(0, near) : Math.min(0, near)) / EDGE * EDGE_SPEED * Math.min(0.1, (now - before) / 1000);
+                });
+                if (right || down) {
+                    const sky = this.aladin.pix2world(width / 2 + right, height / 2 + down);
+                    if (sky && !sky.some(Number.isNaN)) this.aladin.gotoRaDec(...sky);
+                    this.follow();
+                }
+                this.scroll(now);
+            });
+        },
+
+        // Puts the frame where the pointer holds it
+        follow() {
+            const { at: [x, y], x: right, y: down } = this.held, sky = this.aladin.pix2world(x - right, y - down);
+            if (!sky || sky.some(Number.isNaN)) return;
+            this.ra = (sky[0] + 360) % 360;
+            this.dec = sky[1];
+            this.draw();
+        },
+
+        drag(event) {
+            if (!this.held) { this.hovered = this.onFrame(event); return; }
+            event.stopPropagation();
+            if (event.pointerId !== this.held.pointer) return;
+            this.held.at = this.place(event);
+            this.follow();
+        },
+
+        // Aladin Lite would move the sky as well
+        onlyFrame(event) { if (this.held) event.stopPropagation(); },
+
         // The page scrolls, unless zooming is asked for
         onWheel(event) { if (!event.ctrlKey && !event.metaKey) event.stopPropagation(); },
 
@@ -160,6 +224,12 @@ const PlannerFraming = {
             } else {
                 this.center();
             }
+        },
+
+        straighten() {
+            this.rotation = 0;
+            this.columns = this.rows = 1;
+            this.overlap = 20;
         },
 
         center({ ra, dec } = this.target) {
@@ -196,9 +266,12 @@ const PlannerFraming = {
                 <label>Panels across<input v-model.number="columns" type="number" min="1" max="6" step="1"></label>
                 <label>Panels down<input v-model.number="rows" type="number" min="1" max="6" step="1"></label>
                 <label v-if="panels.length > 1">Overlap<span><input v-model.number="overlap" type="number" min="0" max="60" step="5">%</span></label>
-                <button v-if="moved" type="button" class="dash-button" @click="center()">Back to the target</button>
+                <button type="button" class="dash-button" :disabled="!moved" @click="center()">Back to the target</button>
+                <button type="button" class="dash-button" title="One panel at 0°" :disabled="rotation === 0 && columns === 1 && rows === 1" @click="straighten">Reset</button>
             </div>
-            <div class="planner-sky" @wheel.capture="onWheel">
+            <div class="planner-sky" :class="{ grab: hovered || held }" @wheel.capture="onWheel" @pointerdown.capture="grab" @pointermove.capture="drag"
+                 @pointerup="release" @pointercancel="release" @lostpointercapture="release"
+                 @mousedown.capture="onlyFrame" @mousemove.capture="onlyFrame" @touchstart.capture="onlyFrame" @touchmove.capture="onlyFrame">
                 <div ref="sky"></div>
                 <p v-if="state !== 'ready'" role="status">{{ state === 'failed' ? "The sky survey couldn't be shown. It needs a browser with WebGL 2, and the server needs the internet." : 'Loading the sky survey…' }}</p>
             </div>
@@ -217,7 +290,7 @@ const PlannerFraming = {
                 <button type="button" class="dash-button" :disabled="!framed || !changed" @click="$emit('save', framed)">{{ !wish ? 'Add to wish list' : changed ? 'Save changes' : 'On your wish list' }}</button>
                 <button type="button" class="dash-button" title="A CSV file for the bulk import of targets" :disabled="!framed" @click="download">Export for Target Scheduler</button>
             </div>
-            <p class="text-sm text-gray-600 mt-2">Drag the sky to move the frame. Zoom with the buttons, or hold Ctrl and scroll. The thick blue side is the top of the picture. Survey: DSS2, colored by the CDS, Strasbourg.</p>
+            <p class="text-sm text-gray-600 mt-2">Drag the frame to move it, or drag beside it to move the sky. At the side of the view, the sky moves along. Zoom with the buttons, or hold Ctrl and scroll. The thick blue side is the top of the picture. Survey: DSS2, colored by the CDS, Strasbourg.</p>
         </section>
     `,
 };
