@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 import horizons
 import planner
+import sites
 import sky_catalog
 import sky_forecast
 import sky_solver
@@ -158,6 +159,16 @@ def set_limits(values: LimitValues, db_service=Depends(get_db_service)) -> dict:
     return values.model_dump()
 
 
+@router.get("/tonight")
+def get_tonight(site: Optional[int] = None, db: Session = Depends(get_db_session)) -> dict:
+    """The sun and the moon at a location, or at the default one. Without any location, `site` is None."""
+    chosen = find_site(site, db) if site is not None else next(iter(sites.all_sites(db)), None)
+    if not chosen:
+        return {'site': None}
+    return {'site': {'id': chosen.id, 'name': chosen.name, 'south': chosen.latitude < 0, 'forecast': bool(chosen.forecast)},
+            **planner.tonight(planner.Site(chosen.latitude, chosen.longitude))}
+
+
 def _chart_of(site: ObservingSite) -> str:
     return site.chart or sky_forecast.chart_at(site.latitude, site.longitude)
 
@@ -176,16 +187,7 @@ def get_forecast(site: ObservingSite = Depends(find_site), db_service=Depends(ge
         logger.warning("Clear Sky Chart %s: %s", chart, kept.get('reason') or kept['problem'])
     scoring = sky_forecast.load_scoring(db_service)
     zone = ZoneInfo(planner.time_zone(planner.Site(site.latitude, site.longitude)))
-    picture = f"/api/planner/forecast/{site.id}/chart.gif?{chart}-{int(kept['updated'])}" if sky_forecast.small_picture(chart) else None
-    return {**sky_forecast.show(kept, scoring, zone), 'page': sky_forecast.page_of(chart), 'picture': picture, 'scoring': scoring._asdict()}
-
-
-@router.get("/forecast/{site_id}/chart.gif")
-def get_small_chart(site: ObservingSite = Depends(find_site)) -> FileResponse:
-    path = sky_forecast.small_picture(_chart_of(site)) if site.forecast else None
-    if not path:
-        raise HTTPException(status_code=404, detail="There is no small chart for this location")
-    return FileResponse(path, media_type='image/gif', headers={'Cache-Control': 'private, max-age=86400'})
+    return {**sky_forecast.show(kept, scoring, zone), 'page': sky_forecast.page_of(chart), 'scoring': scoring._asdict()}
 
 
 @router.put("/forecast/scoring")

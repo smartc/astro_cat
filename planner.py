@@ -305,6 +305,55 @@ def night(site: Site, ra: float, dec: float, when: date, start: date, limits: Li
     }
 
 
+def tonight(site: Site, now: Optional[datetime] = None) -> Dict:
+    """The sun and the moon in the night that is under way or comes next. What doesn't happen in it is None."""
+    zone = ZoneInfo(time_zone(site))
+    now = now or datetime.now(zone)
+    mjd_now = now.timestamp() / 86400 + MJD_1970
+    first = (now.astimezone(zone) - timedelta(hours=12)).date()
+    for when in (first, first + timedelta(days=1)):
+        s = _sky(site, when, 2)  # the moon can set after noon
+        one = slice(0, STEPS)
+        down, up = _crossings(s.mjd[one], s.sun_altitude[one], SUNSET)
+        if not up or up[-1] > mjd_now:  # its sunrise is still to come
+            break
+    time = lambda mjd: _time(round(mjd * 1440) / 1440, zone)
+    dark = {}
+    for name, altitude in TWILIGHTS.items():
+        dusk, dawn = _crossings(s.mjd[one], s.sun_altitude[one], altitude)
+        dark[name] = [time(dusk[0]), time(dawn[-1])] if dusk and dawn else None
+    sets, rises = _crossings(s.mjd, s.moon_altitude, SUNSET)
+    evening = down[0] if down else s.mjd[STEPS // 2]
+    after = lambda times: next((time(t) for t in times if t > evening), None)
+    middle = STEPS // 2
+    apart = float(s.moon_from_sun[middle])
+    waxing = bool(s.moon_from_sun[middle + STEPS] > s.moon_from_sun[middle])  # a day later
+    return {'date': when.isoformat(), 'sunset': time(down[0]) if down else None, 'sunrise': time(up[-1]) if up else None, 'dark': dark,
+            'moon': {'lit': round(float(_lit(apart))), 'waxing': waxing, 'name': _phase(apart, waxing), 'rise': after(rises), 'set': after(sets)}}
+
+
+def _phase(apart: float, waxing: bool) -> str:
+    """Name for how many degrees the moon is from the sun."""
+    if apart < 10:
+        return 'New moon'
+    if apart > 170:
+        return 'Full moon'
+    if 84 <= apart <= 96:
+        return 'First quarter' if waxing else 'Last quarter'
+    return f"{'Waxing' if waxing else 'Waning'} {'crescent' if apart < 90 else 'gibbous'}"
+
+
+def _crossings(mjd: np.ndarray, altitude: np.ndarray, level: float) -> tuple:
+    """(times when it goes below this altitude, times when it comes above it)."""
+    above = altitude >= level
+    result = []
+    for before in (True, False):
+        i = np.flatnonzero((above[:-1] == before) & (above[1:] != before))
+        share = (level - altitude[i]) / (altitude[i + 1] - altitude[i])
+        result.append((mjd[i] + share * (mjd[i + 1] - mjd[i])).tolist())
+    return tuple(result)
+
+
 def _runs(mask: np.ndarray) -> List[tuple]:
     """The first and last index of each stretch that is true."""
     edges = np.diff(np.concatenate([[0], mask.astype(int), [0]]))

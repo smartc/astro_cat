@@ -48,6 +48,7 @@ const ApiService = {
         removeSite: (id) => axios.delete(`/api/planner/sites/${id}`),
         saveHorizon: (siteId, horizon, id) => id ? axios.put(`/api/planner/sites/${siteId}/horizons/${id}`, horizon) : axios.post(`/api/planner/sites/${siteId}/horizons`, horizon),
         removeHorizon: (siteId, id) => axios.delete(`/api/planner/sites/${siteId}/horizons/${id}`),
+        getTonight: (site) => axios.get('/api/planner/tonight', { params: { site } }),
         getForecast: (siteId) => axios.get(`/api/planner/forecast/${siteId}`),
         saveScoring: (scoring) => axios.put('/api/planner/forecast/scoring', scoring),
         findObjects: (q) => axios.get('/api/planner/objects', { params: { q } }),

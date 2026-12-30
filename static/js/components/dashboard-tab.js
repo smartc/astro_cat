@@ -3,7 +3,7 @@
  */
 
 const DashboardTab = {
-    components: { 'sky-map': SkyMap, 'sky-legend': SkyLegend, 'imaging-year': ImagingYear, 'integration-time': IntegrationTime, 'target-card': TargetCard },
+    components: { 'sky-map': SkyMap, 'sky-legend': SkyLegend, 'imaging-year': ImagingYear, 'integration-time': IntegrationTime, 'target-card': TargetCard, 'sky-tonight': SkyTonight },
 
     template: `
         <div class="space-y-6">
@@ -26,9 +26,9 @@ const DashboardTab = {
                 <imaging-year class="lg:col-span-2"></imaging-year>
             </div>
 
-            <!-- New sessions and backup health -->
-            <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
-                <div class="bg-white rounded-lg shadow-md p-6 lg:col-span-3 min-w-0">
+            <!-- New sessions, the sky and backup health -->
+            <div class="overview-row">
+                <div class="bg-white rounded-lg shadow-md p-6 min-w-0">
                     <h2 class="text-xl font-bold text-gray-800 mb-4">New Imaging Sessions</h2>
                     <div class="overflow-x-auto">
                         <table class="w-full text-right text-sm sm:text-base whitespace-nowrap">
@@ -59,6 +59,8 @@ const DashboardTab = {
                         </table>
                     </div>
                 </div>
+
+                <sky-tonight></sky-tonight>
 
                 <!-- Backup Health Card - Clickable -->
                 <div class="bg-white rounded-lg shadow-md p-6 cursor-pointer hover:shadow-lg transition min-w-0" @click="goToBackups" data-backup-health>

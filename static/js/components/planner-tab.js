@@ -13,7 +13,7 @@ const PlannerTab = {
     data: () => ({
         lists: [], listId: null, rig: null,
         PLANNER, PLANNER_EARLIEST, plannerHours, AstroBin,
-        site: null, sites: null, edits: 0, horizons: {}, forecast: null, forecastError: '', gear: null, first: '', limits: null, saved: null,
+        site: null, sites: null, edits: 0, horizons: {}, sky: null, forecast: null, forecastError: '', gear: null, first: '', limits: null, saved: null,
         text: '', matches: [], open: false, marked: 0,
         target: null, start: '', date: '', season: null, night: null, framing: false, wishes: [], wish: null, saving: false, error: '',
     }),
@@ -180,6 +180,7 @@ const PlannerTab = {
             const { site } = this, same = this.forecast?.site === site?.id;
             if (!same || !site?.forecast) this.forecast = null;
             this.forecastError = '';
+            if (site) ApiService.planner.getTonight(site.id).then(({ data }) => { if (site === this.site) this.sky = data; }, () => {});
             if (!site?.forecast) return;
             try {
                 const { data } = await ApiService.planner.getForecast(site.id);
@@ -389,8 +390,10 @@ const PlannerTab = {
                     <h2 class="text-xl font-bold text-gray-800 mr-auto self-center">Planner</h2>
                     <planner-sites v-if="sites" :sites="sites" :site="site" @choose="useSite" @saved="useSites"></planner-sites>
                     <planner-horizons v-if="site" :site="site" :horizon="horizon" @choose="useHorizon($event)" @saved="useSites"></planner-horizons>
-                    <planner-forecast v-if="site?.forecast && (forecast || forecastError)" :forecast="forecast" :site="site" :error="forecastError" :date="date" :pickable="!!target" @pick="date = $event" @scored="loadForecast"></planner-forecast>
-                    <div class="w-full"></div>
+                </div>
+                <div class="planner-top">
+                <div class="min-w-0">
+                <div class="flex flex-wrap items-end gap-4">
                     <div v-if="site" class="planner-search">
                         <label for="planner-target">Target</label>
                         <input id="planner-target" v-model="text" type="search" autocomplete="off" placeholder="Name, or RA and Dec" role="combobox"
@@ -419,6 +422,9 @@ const PlannerTab = {
                 <p v-if="horizon && limits" class="text-sm text-gray-600 mt-3">A target must be {{ above }}.{{ lowest === null ? ' The lowest altitude isn\\'t used.' : '' }} Edit the horizon to change this.</p>
                 <p v-if="limits && site" class="text-sm text-gray-600 mt-3">Moon distance and width work like moon avoidance in Target Scheduler. When the moon is below the horizon, it doesn't count.</p>
                 <p v-if="error" class="text-red-700 mt-3" role="alert">{{ error }}</p>
+                </div>
+                <planner-forecast v-if="sky" :sky="sky" :forecast="forecast" :error="forecastError" :pickable="!!target" @pick="date = $event" @scored="loadForecast"></planner-forecast>
+                </div>
             </section>
 
             <planner-wishes v-if="gear && list" v-show="!target" :wishes="wishes" :lists="lists" :list="list" @open="openWish" @remove="removeWish"

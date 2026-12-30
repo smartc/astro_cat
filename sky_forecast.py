@@ -2,7 +2,7 @@
 Clear Sky Charts: cloud, transparency and seeing for each hour of the next nights, and how good that makes them.
 
 The charts are made by Dark Dragons Astronomy, and Attilla Danko created them. They are off until the user
-turns them on for a location, and only looked at while somebody uses the planner. Each chart is kept, and
+turns them on for a location, and only looked at while somebody has the planner or the overview open. Each chart is kept, and
 only asked for again after a while.
 
 A chart is read from its picture, and the nights are judged by the same rules as in SkyDisplay
@@ -11,7 +11,6 @@ A chart is read from its picture, and the nights are judged by the same rules as
 
 import io
 import json
-import logging
 import math
 import os
 import re
@@ -27,10 +26,9 @@ from PIL import Image
 
 from thumbnails import CACHE_DIR
 
-logger = logging.getLogger(__name__)
-
 SITE = 'https://cds.darkdragonsastro.com'
 FOLDER = CACHE_DIR / 'forecast'
+VERSION = 2  # of what is kept. Raise it when that changes, and charts are read again
 WAIT = 20 * 60  # seconds before a chart is asked for again. New ones come four times a day
 TIMEOUT = 20
 MOST_BYTES = 4 << 20
@@ -129,6 +127,8 @@ def load(chart: str) -> Dict:
             kept = json.loads(path.read_text())
         except (OSError, ValueError):
             kept = {}
+        if kept.get('version') != VERSION:
+            kept = {'version': VERSION}
         if 0 <= time.time() - kept.get('checked', 0) < WAIT:
             if 'hours' not in kept:
                 raise ChartError(kept['problem'])
@@ -147,31 +147,11 @@ def load(chart: str) -> Dict:
     return kept
 
 
-def small_picture(chart: str) -> Optional[Path]:
-    """The small version that belongs to the chart that was loaded last."""
-    path = FOLDER / f'{chart}.gif'
-    return path if path.exists() else None
-
-
 def _keep(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_suffix('.part')
     part.write_bytes(data)
     os.replace(part, path)
-
-
-def _keep_small(chart: str) -> None:
-    path = FOLDER / f'{chart}.gif'
-    try:
-        data = _get(f'{SITE}/g/{chart}/thumb.gif').content
-        width, height = Image.open(io.BytesIO(data), formats=['GIF']).size
-        if width > 3000 or height > 2000:
-            raise ValueError(f'It is {width} x {height}')
-        _keep(path, data)
-    except (ChartError, requests.RequestException, OSError, ValueError, SyntaxError) as e:
-        # The forecast is fine without it, but an old one would be wrong
-        logger.warning("No small Clear Sky Chart for %s: %s", chart, e)
-        path.unlink(missing_ok=True)
 
 
 def _newest(chart: str, kept: Dict) -> Dict:
@@ -184,8 +164,7 @@ def _newest(chart: str, kept: Dict) -> Dict:
     if not first:
         raise ValueError('The page of the chart has no start time')
     start = int(datetime.strptime(first.group(1), '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc).timestamp())
-    _keep_small(chart)
-    return {'start': start, 'hours': hours, 'tag': answer.headers.get('ETag'), 'updated': time.time()}
+    return {'version': VERSION, 'start': start, 'hours': hours, 'tag': answer.headers.get('ETag'), 'updated': time.time()}
 
 
 # ----------------------------------------------------------------------------
@@ -237,8 +216,8 @@ def _mark_nights(hours: List[Dict]) -> None:
                 edge = False
     for hour, is_dark in zip(hours, dark):
         hour['dark'] = is_dark
-        hour['moonlit'] = is_dark and (hour.pop('darkness') >> 8 & 255) >= MOONLIT
-        hour.pop('darkness', None)
+        hour['moonlit'] = is_dark and (hour['darkness'] >> 8 & 255) >= MOONLIT
+        hour['darkness'] = f"#{hour['darkness']:06x}"
 
 
 # ----------------------------------------------------------------------------
