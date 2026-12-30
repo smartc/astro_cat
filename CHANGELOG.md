@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- In the morning the planner still started with last night. It now moves on to the coming night at dawn instead of at noon.
+
 ## v1.13.0
 
 Changes since v1.12.0.
