@@ -41,6 +41,14 @@ const ApiService = {
         remove: (id) => axios.delete(`/api/filters/${id}`),
     },
 
+    planner: {
+        get: () => axios.get('/api/planner'),
+        saveLimits: (limits) => axios.put('/api/planner/limits', limits),
+        findObjects: (q) => axios.get('/api/planner/objects', { params: { q } }),
+        getSeason: (question) => axios.get('/api/planner/season', { params: question }),
+        getNight: (when, question) => axios.get(`/api/planner/night/${when}`, { params: question }),
+    },
+
     finalImages: {
         getAll: (setId) => axios.get(`/api/final-images/${encodeURIComponent(setId)}`),
         acquisition: (setId, name) => axios.get(`/api/final-images/${encodeURIComponent(setId)}/${encodeURIComponent(name)}/acquisition.csv`, { responseType: 'text' }),

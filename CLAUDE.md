@@ -101,6 +101,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `quality_worker.py` | Runs `star_quality.py` as a low-priority program for new light frames, after an import. The figures are in `frame_quality` |
 | `frame_quality.py` | Compares light frames by those figures and flags the ones past the limits, which are `quality.*` in the system settings. Flags are only shown |
 | `sky_catalog.py` | Which objects of `catalogs/deep_sky.csv` are in a solved frame, and where |
+| `planner.py` | When a target can be imaged from the site in the latest light frames' headers: hours for each night of a year, and one night in detail. Limits are `planner.*` in the system settings. Times are written by the clock at the site, because browsers can have old time zone rules |
 | `xisf.py` | Reads the header of PixInsight's XISF files, and the solution of images solved there. `save_solution` adds a solution, only when the user asks |
 | `file_monitor.py` | Interval-based quarantine scanning for auto-intake; waits while `.upload_token.*` files are present |
 | `filter_catalog.py` | The filters. The name in the FITS header decides which filter a frame has: `fits_files.filter_raw` is that name, `filter_id` the filter (`filters`, `filter_names`), and `filter` its plain name to show, which filters can share. Compare filters with `same_filter()` or `identity()`, not by name |

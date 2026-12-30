@@ -14,6 +14,7 @@ createApp({
         'dashboard-tab': DashboardTab,
         'sky-map-tab': SkyMapTab,
         'targets-tab': TargetsTab,
+        'planner-tab': PlannerTab,
         'files-tab': FilesTab,
         'imaging-sessions-tab': ImagingSessionsTab,
         'processing-sessions-tab': ProcessingSessionsTab,
@@ -44,7 +45,7 @@ createApp({
             appVersion: 'loading...',
             
             // Tab navigation
-            tabs: ['dashboard', 'files', 'imaging-sessions', 'processing-sessions', 'operations', 'equipment', 'configuration', 'account', 'sky-map', 'targets'],
+            tabs: ['dashboard', 'files', 'imaging-sessions', 'processing-sessions', 'operations', 'equipment', 'configuration', 'account', 'sky-map', 'targets', 'planner'],
             keyboardHandler: null,
             popstateHandler: null,
             
@@ -55,6 +56,8 @@ createApp({
             overviewKey: '',
             skySelected: null,
             skyFull: false,
+            // A target that another page opened the planner for
+            plannerTarget: null,
             // Changes when a session's picture does, so it is fetched again
             pictureVersion: 0,
             
@@ -124,6 +127,11 @@ createApp({
             this.changeTab('sky-map');
             this.skySelected = target;
             this.skyFull = full;
+        },
+
+        openPlanner(target) {
+            this.plannerTarget = target;
+            this.changeTab('planner');
         },
 
         showImagingSessionsOf(target) {

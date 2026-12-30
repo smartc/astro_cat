@@ -10,6 +10,7 @@
 
 - **Cameras and telescopes are kept in the catalog.** What you change, add or delete on the Equipment page now applies to the next import and stays. The first start takes over what is in `cameras.json` and `telescopes.json`. After that the two files are no longer used, and a later version will leave them out. A camera or telescope that files were taken with can't be deleted.
 - The Imaging Sessions and Processing Sets pages can be searched by ID, or by part of one.
+- **Planner**: choose a target and see the usable hours in each night of the year, when it is in season, and the altitudes of the target and the moon in any night. It uses your site from the FITS headers, and your own limits for altitude, darkness, hours and the moon. The Sky Map opens it for a target with **When can I image it?**
 - A target's frames in the processing set window are now in a table, with how many of each filter and exposure are flagged, how many were **used in the final image**, and the hours. The used columns appear when the PixInsight project or the image lists its frames.
 
 ### Changed
