@@ -64,7 +64,7 @@ const PlannerSites = {
             <label v-if="sites.length && !site?.is_default || sites.length && !editing.id" class="check"><input v-model="editing.is_default" type="checkbox">My default</label>
             <button type="submit" class="dash-button" :disabled="busy">Save</button>
             <button v-if="sites.length" type="button" class="dash-button" @click="close">Cancel</button>
-            <button v-if="editing.id && sites.length > 1" type="button" class="dash-button" :disabled="busy" @click="remove" @blur="deleting = false">{{ deleting ? 'Delete it?' : 'Delete' }}</button>
+            <button v-if="editing.id && sites.length > 1" type="button" class="dash-button" :disabled="busy" @click="remove" @blur="deleting = false">{{ deleting ? 'Delete ' + sites.find(s => s.id === editing.id)?.name + '?' : 'Delete' }}</button>
             <p class="w-full text-sm text-gray-600">Latitudes south of the equator and longitudes west of Greenwich are negative.</p>
             <p v-if="error" class="w-full text-red-700" role="alert">{{ error }}</p>
         </form>

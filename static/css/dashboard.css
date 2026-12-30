@@ -393,6 +393,7 @@ td.planner-stars a:first-child { margin-left: 0; }
 .planner-site .dash-button { height: 40px; }
 .planner-site-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; width: 100%; padding: 14px 16px; border: 1px solid #d1d5db; border-radius: 8px; background: #f9fafb; }
 .planner .planner-site-form input[type="number"] { width: 120px; }
+.planner-site-form .dash-button { height: auto; min-height: 40px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .planner-site-form label.check { flex-direction: row; align-items: center; gap: 8px; height: 40px; }
 .planner .planner-site-form input[type="checkbox"] { width: 18px; height: 18px; }
 @media (max-width: 640px) { .planner-site { flex-wrap: wrap; } }
