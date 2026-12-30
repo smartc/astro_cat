@@ -9,7 +9,7 @@ const PLANNER_CONTRAST = { 1: 'High contrast', 2: 'Medium contrast', 3: 'Low con
 const PlannerSuggestions = {
     components: { 'facet-select': FacetSelect },
     props: { gear: Object, limits: Object, start: String, wishes: Array, list: Object, rig: Object },
-    emits: ['pick', 'wish', 'error'],
+    emits: ['pick', 'wish', 'rig', 'error'],
 
     data() {
         return {
@@ -32,6 +32,7 @@ const PlannerSuggestions = {
             }
             return all;
         },
+        chosen() { return { telescope: this.telescope, camera: this.camera }; },
         time() { return this.times.find(t => t.value === this.when) || this.times[0]; },
         wish() {
             if (!this.limits || !this.camera || !this.telescope || !this.kinds.length) return null;
@@ -48,7 +49,8 @@ const PlannerSuggestions = {
     },
 
     watch: {
-        // The equipment of the wish list that was opened
+        chosen(chosen) { this.$emit('rig', chosen); },
+        // The equipment of the wish list that was opened, or chosen for a frame
         rig({ telescope, camera }) {
             if (this.gear.telescopes.includes(telescope) && this.gear.cameras.includes(camera)) Object.assign(this, { telescope, camera });
         },

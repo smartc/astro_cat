@@ -58,7 +58,7 @@ const PlannerFraming = {
     components: { 'sky-place': SkyPlace },
     // The wish is what a wish list has of this target, and the list is the one that is open
     props: { target: Object, gear: Object, wish: Object, lists: Array, list: Object },
-    emits: ['save'],
+    emits: ['save', 'rig'],
 
     data() {
         return { name: '', listId: this.wish?.list_id ?? this.list.id, telescope: '', camera: '', rotation: 0, columns: 1, rows: 1, overlap: 20, ra: this.target.ra, dec: this.target.dec, state: 'loading', hovered: false, held: null };
@@ -213,8 +213,8 @@ const PlannerFraming = {
 
         reset() {
             const { frame, telescope, camera } = this.target;
-            this.telescope = telescope || this.telescope || this.gear.telescope || this.gear.telescopes[0];
-            this.camera = camera || this.camera || this.gear.camera || this.gear.cameras[0];
+            this.telescope = telescope || this.gear.telescope || this.gear.telescopes[0];
+            this.camera = camera || this.gear.camera || this.gear.cameras[0];
             this.rotation = frame && frame.width < frame.height ? 90 : 0;
             this.columns = this.rows = 1;
             this.name = TargetScheduler.name(this.target);
@@ -269,8 +269,8 @@ const PlannerFraming = {
         <section class="bg-white rounded-lg shadow-md p-5 mb-5" aria-label="Framing">
             <h3 class="text-lg font-bold text-gray-800">Framing</h3>
             <div class="planner-wish">
-                <label>Telescope<select v-model="telescope"><option v-for="name in names.telescopes" :key="name">{{ name }}</option></select></label>
-                <label>Camera<select v-model="camera"><option v-for="name in names.cameras" :key="name">{{ name }}</option></select></label>
+                <label>Telescope<select v-model="telescope" @change="$emit('rig', { telescope, camera })"><option v-for="name in names.telescopes" :key="name">{{ name }}</option></select></label>
+                <label>Camera<select v-model="camera" @change="$emit('rig', { telescope, camera })"><option v-for="name in names.cameras" :key="name">{{ name }}</option></select></label>
                 <label>Rotation<span><input v-model.number="rotation" type="number" min="0" max="360" step="any">°
                     <input v-model.number="rotation" type="range" min="0" max="360" step="0.5" aria-label="Rotation"></span></label>
                 <label>Panels across<input v-model.number="columns" type="number" min="1" max="6" step="1"></label>

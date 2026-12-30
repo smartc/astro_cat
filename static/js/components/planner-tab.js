@@ -3,6 +3,7 @@
  */
 
 const PLANNER_LIST = 'fitscat_planner_list';  // the list that was open last
+const PLANNER_RIG = 'fitscat_planner_rig';  // the telescope and camera that were chosen last
 
 const PlannerTab = {
     components: { 'season-chart': SeasonChart, 'night-chart': NightChart, 'planner-suggestions': PlannerSuggestions, 'dash-picture': DashPicture, 'planner-framing': PlannerFraming, 'planner-wishes': PlannerWishes },
@@ -116,6 +117,8 @@ const PlannerTab = {
                 this.start = this.date = this.first = night;
                 Object.assign(this, (await ApiService.planner.getWishes()).data);
                 this.listId = Number(localStorage.getItem(PLANNER_LIST));
+                const { telescope, camera } = JSON.parse(localStorage.getItem(PLANNER_RIG) || '{}');
+                if (gear.telescopes.includes(telescope) && gear.cameras.includes(camera)) Object.assign(gear, { telescope, camera });
                 this.gear = gear;
             } catch (error) {
                 this.error = this.message(error);
@@ -213,6 +216,12 @@ const PlannerTab = {
             const { target } = this, saved = await this.saveWish(values, this.wish);
             if (saved) this.listId = saved.list_id;
             if (saved && target === this.target) this.wish = saved;
+        },
+
+        // Targets that are typed in are framed with it too
+        keepRig(rig) {
+            Object.assign(this.gear, rig);
+            localStorage.setItem(PLANNER_RIG, JSON.stringify(rig));
         },
 
         // The suggestions change to the equipment of the list, if it has targets
@@ -340,7 +349,7 @@ const PlannerTab = {
             <planner-wishes v-if="gear && list" v-show="!target" :wishes="wishes" :lists="lists" :list="list" @open="openWish" @remove="removeWish"
                             @open-list="openList" @save-list="saveList" @remove-list="removeList"></planner-wishes>
 
-            <planner-suggestions v-if="gear" v-show="!target" :wishes="listed" :list="list" :rig="rig" @wish="saveWish($event)" :gear="gear" :limits="valid" :start="first" @pick="suggest" @error="error = message($event)"></planner-suggestions>
+            <planner-suggestions v-if="gear" v-show="!target" :wishes="listed" :list="list" :rig="rig" @rig="keepRig" @wish="saveWish($event)" :gear="gear" :limits="valid" :start="first" @pick="suggest" @error="error = message($event)"></planner-suggestions>
 
             <template v-if="target && season">
                 <section class="bg-white rounded-lg shadow-md p-5 mb-5" aria-label="The year">
@@ -379,7 +388,7 @@ const PlannerTab = {
                     </details>
                 </section>
 
-                <planner-framing v-if="framing" :target="target" :gear="gear" :wish="wish" :lists="lists" :list="list" @save="saveFraming"></planner-framing>
+                <planner-framing v-if="framing" :target="target" :gear="gear" :wish="wish" :lists="lists" :list="list" @save="saveFraming" @rig="rig = $event"></planner-framing>
 
                 <section v-if="night" class="bg-white rounded-lg shadow-md p-5" aria-label="One night">
                     <div class="flex flex-wrap items-center gap-2 mb-3">
