@@ -43,7 +43,6 @@ class LimitValues(BaseModel):
     hours: float = Field(ge=0, le=16)
     moon_distance: float = Field(ge=0, le=180)
     moon_width: float = Field(ge=1, le=15)
-    margin: float = Field(0, ge=0, le=45)
 
     def limits(self) -> planner.Limits:
         return planner.Limits(**self.model_dump(include=set(planner.Limits._fields)))
@@ -75,8 +74,10 @@ class Question(LimitValues):
 
 def _site(asked: Union[Wish, Question], db: Session) -> planner.Site:
     site = find_site(asked.site, db)
-    points = () if asked.horizon is None else horizons.around(horizons.points_of(find_horizon(asked.horizon, site, db)))
-    return planner.Site(site.latitude, site.longitude, points)
+    if asked.horizon is None:
+        return planner.Site(site.latitude, site.longitude)
+    horizon = find_horizon(asked.horizon, site, db)
+    return planner.Site(site.latitude, site.longitude, horizons.around(horizons.points_of(horizon)), horizon.offset or 0, bool(horizon.with_lowest))
 
 
 @router.get("")

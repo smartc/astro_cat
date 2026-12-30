@@ -28,6 +28,8 @@ class SiteValues(BaseModel):
 class HorizonValues(BaseModel):
     name: str = Field(min_length=1, max_length=50)
     file: Optional[str] = Field(None, max_length=255)  # its name
+    offset: float = Field(0, ge=0, le=45)
+    with_lowest: bool = False
     text: Optional[str] = Field(None, max_length=500_000)  # what is in it. Without it, the points stay as they are
 
 
@@ -37,7 +39,8 @@ def show_sites(db: Session, chosen: Optional[int] = None, horizon: Optional[int]
     for s in sites.all_sites(db):
         place = planner.Site(s.latitude, s.longitude)
         shown.append({'id': s.id, 'name': s.name, 'latitude': s.latitude, 'longitude': s.longitude, 'is_default': bool(s.is_default),
-                      'horizons': [{'id': h.id, 'name': h.name, 'file': h.file, 'points': horizons.points_of(h)} for h in horizons.of_site(db, s.id)],
+                      'horizons': [{'id': h.id, 'name': h.name, 'file': h.file, 'points': horizons.points_of(h),
+                                    'offset': h.offset or 0, 'with_lowest': bool(h.with_lowest)} for h in horizons.of_site(db, s.id)],
                       'time_zone': planner.time_zone(place), 'night': planner.current_night(place)})
     return {'sites': shown, 'chosen': chosen, 'horizon': horizon}
 
@@ -111,7 +114,7 @@ def _save_horizon(horizon: ObservingHorizon, values: HorizonValues, db: Session)
         horizon.file = (values.file or '')[:100] or None
     elif not horizon.points:
         raise HTTPException(status_code=400, detail="Choose a horizon file")
-    horizon.name = name
+    horizon.name, horizon.offset, horizon.with_lowest = name, values.offset, values.with_lowest
     db.add(horizon)
     db.commit()
     return show_sites(db, horizon.site_id, horizon.id)

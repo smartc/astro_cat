@@ -608,6 +608,8 @@ class ObservingHorizon(Base):
     name = Column(String(50), nullable=False)
     file = Column(String(100))  # the name of the file that it came from
     points = Column(Text, nullable=False)  # JSON: pairs of azimuth and altitude in degrees. See horizons.py
+    offset = Column(Float)  # how many degrees above it a target must be
+    with_lowest = Column(Boolean)  # the planner's lowest altitude counts too
 
 
 class PlannerWishList(Base):

@@ -36,6 +36,8 @@ class Site(NamedTuple):
     latitude: float
     longitude: float  # east is positive
     horizon: tuple = ()  # pairs of azimuth and altitude, from horizons.around(). Without them, nothing is in the way
+    offset: float = 0  # degrees that a target must be above the horizon
+    with_lowest: bool = True  # the lowest altitude counts as well as the horizon
 
 
 class Limits(NamedTuple):
@@ -46,7 +48,6 @@ class Limits(NamedTuple):
     # Target Scheduler in N.I.N.A. has the same two figures
     moon_distance: float = 60
     moon_width: float = 7
-    margin: float = 0  # degrees to stay above the horizon, if the site has one
 
 
 def load_limits(db_service) -> Limits:
@@ -132,16 +133,16 @@ def _horizon(azimuth: np.ndarray, site: Site) -> np.ndarray:
 
 
 def lowest(vectors, turn, site: Site, limits: Limits):
-    """The altitude that is needed: the lowest one that the user wants, or above what is in the way there."""
+    """The altitude that is needed: the lowest one that the user wants, above what is in the way there, or both."""
     if not site.horizon:
         return limits.altitude
-    return np.maximum(limits.altitude, _horizon(_azimuth(vectors, turn, site), site) + limits.margin)
+    return np.maximum(limits.altitude if site.with_lowest else 0, _horizon(_azimuth(vectors, turn, site), site) + site.offset)
 
 
 def sky(site: Site, start: date) -> Sky:
     # Two requests at once would otherwise both work out the same year
     with _lock:
-        return _year(site._replace(horizon=()), start)
+        return _year(Site(site.latitude, site.longitude), start)
 
 
 @lru_cache(maxsize=4)

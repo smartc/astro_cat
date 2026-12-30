@@ -13,7 +13,7 @@ const PlannerTab = {
     data: () => ({
         lists: [], listId: null, rig: null,
         PLANNER, PLANNER_EARLIEST, plannerHours, AstroBin,
-        site: null, sites: null, horizons: {}, gear: null, first: '', limits: null, saved: null,
+        site: null, sites: null, edits: 0, horizons: {}, gear: null, first: '', limits: null, saved: null,
         text: '', matches: [], open: false, marked: 0,
         target: null, start: '', date: '', season: null, night: null, framing: false, wishes: [], wish: null, saving: false, error: '',
     }),
@@ -25,12 +25,19 @@ const PlannerTab = {
         changed() { return this.limits && JSON.stringify(this.limits) !== JSON.stringify(this.saved); },
         // Without one, the lowest altitude is the same all around
         horizon() { return this.site?.horizons.find(h => h.id === this.horizons[this.site.id]) || null; },
+        // A horizon can take the place of the lowest altitude
+        lowest() { return !this.horizon || this.horizon.with_lowest ? this.limits.altitude : null; },
+        above() {
+            const { horizon, lowest } = this;
+            if (!horizon) return `above ${lowest}°`;
+            return `${horizon.offset ? `at least ${horizon.offset}° ` : ''}above ${horizon.name}${lowest === null ? '' : ` and above ${lowest}°`}`;
+        },
         // The browser marks what is wrong, and nothing is asked until it is right
         valid() {
             const l = this.limits;
             const within = (value, low, high) => typeof value === 'number' && value >= low && value <= high;
-            return this.site && l && within(l.altitude, 0, 85) && within(l.hours, 0, 16)
-                && within(l.moon_distance, 0, 180) && within(l.moon_width, 1, 15) && within(l.margin, 0, 45) ? { site: this.site.id, horizon: this.horizon?.id, start: this.start, ...l } : null;
+            return this.site && l && (this.lowest === null || within(l.altitude, 0, 85)) && within(l.hours, 0, 16)
+                && within(l.moon_distance, 0, 180) && within(l.moon_width, 1, 15) ? { site: this.site.id, horizon: this.horizon?.id, start: this.start, ...l, altitude: this.lowest ?? this.saved.altitude, edits: this.edits } : null;
         },
         question() { return this.target && this.valid ? { ra: this.target.ra, dec: this.target.dec, ...this.valid } : null; },
         // What is already in the catalog of this target
@@ -55,7 +62,7 @@ const PlannerTab = {
             const { season, highest } = this.season;
             const day = plannerDay;
             if (!season) {
-                if (highest < this.limits.altitude) return highest <= 0 ? 'It never rises at your site.' : `It never gets higher than ${Math.round(highest)}° at your site.`;
+                if (highest < (this.lowest ?? 0)) return highest <= 0 ? 'It never rises at your site.' : `It never gets higher than ${Math.round(highest)}° at your site.`;
                 return `No night of the year has ${plannerHours(this.limits.hours)} of it.`;
             }
             const best = `Best around ${day(season.best)}, with up to ${plannerHours(season.hours)} a night.`;
@@ -131,6 +138,7 @@ const PlannerTab = {
         // The sites come with the one that was just saved, if there is one
         useSites({ sites, chosen, horizon }) {
             this.sites = sites;
+            this.edits++;  // the same location or horizon can give other hours now
             if (horizon) this.useHorizon(horizon, chosen);
             this.useSite(sites.find(s => s.id === (chosen ?? this.site?.id)) || sites[0] || null);
             // The rest wasn't loaded without a place
@@ -357,8 +365,7 @@ const PlannerTab = {
                         <p v-else-if="open && text.trim().length > 2 && !matches.length" class="planner-none">Nothing found with this name</p>
                     </div>
                     <template v-if="limits && site">
-                        <label>Lowest altitude<span><input v-model.number="limits.altitude" type="number" min="0" max="85" step="5" required>°</span></label>
-                        <label v-if="horizon" title="How far above the horizon the target must be">Horizon margin<span><input v-model.number="limits.margin" type="number" min="0" max="45" step="1" required>°</span></label>
+                        <label v-if="lowest !== null">Lowest altitude<span><input v-model.number="limits.altitude" type="number" min="0" max="85" step="5" required>°</span></label>
                         <label>Darkness<select v-model="limits.twilight">
                             <option value="astronomical">Astronomical</option><option value="nautical">Nautical</option><option value="civil">Civil</option>
                         </select></label>
@@ -368,7 +375,7 @@ const PlannerTab = {
                         <button v-if="changed" type="button" class="dash-button" :disabled="!valid" @click="saveLimits">Save as my limits</button>
                     </template>
                 </div>
-                <p v-if="horizon && limits" class="text-sm text-gray-600 mt-3">A target must be above both the horizon and the lowest altitude. To use the whole horizon, set the lowest altitude to 0.</p>
+                <p v-if="horizon && limits" class="text-sm text-gray-600 mt-3">A target must be {{ above }}.{{ lowest === null ? ' The lowest altitude isn\\'t used.' : '' }} Edit the horizon to change this.</p>
                 <p v-if="limits && site" class="text-sm text-gray-600 mt-3">Moon distance and width work like moon avoidance in Target Scheduler. When the moon is below the horizon, it doesn't count.</p>
                 <p v-if="error" class="text-red-700 mt-3" role="alert">{{ error }}</p>
             </section>
@@ -376,7 +383,7 @@ const PlannerTab = {
             <planner-wishes v-if="gear && list" v-show="!target" :wishes="wishes" :lists="lists" :list="list" @open="openWish" @remove="removeWish"
                             @open-list="openList" @save-list="saveList" @remove-list="removeList"></planner-wishes>
 
-            <planner-suggestions v-if="gear" v-show="!target" :wishes="listed" :list="list" :rig="rig" @rig="keepRig" @wish="saveWish($event)" :gear="gear" :limits="valid" :horizon="horizon" :start="first" @pick="suggest" @error="error = message($event)"></planner-suggestions>
+            <planner-suggestions v-if="gear" v-show="!target" :wishes="listed" :list="list" :rig="rig" @rig="keepRig" @wish="saveWish($event)" :gear="gear" :limits="valid" :above="above" :start="first" @pick="suggest" @error="error = message($event)"></planner-suggestions>
 
             <template v-if="target && season">
                 <section class="bg-white rounded-lg shadow-md p-5 mb-5" aria-label="The year">
