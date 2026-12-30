@@ -111,6 +111,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `filter_catalog.py` | The filters. The name in the FITS header decides which filter a frame has: `fits_files.filter_raw` is that name, `filter_id` the filter (`filters`, `filter_names`), and `filter` its plain name to show, which filters can share. Compare filters with `same_filter()` or `identity()`, not by name |
 | `processing_history.py` | Reads PixInsight projects and XISF histories, follows an image back to its masters, and puts the steps in words. Only reads |
 | `final_images.py` | The final images of a processing set (`final_images` table): keeps their histories, writes them into the set's notes between two markers, and makes AstroBin's acquisition CSV on demand. Raise `VERSION` when the wording or tracing changes |
+| `wbpp.py` | Which light frames are in the masters that WBPP made, and its log's reasons for leaving others out. `final_images.py` uses it when an image's history doesn't lead to its frames. Only reads |
 | `flat_grouping.py` | Groups a session's lights with their flats in `raw/FLATSET_<date>` |
 | `validation.py` | Scores files for metadata completeness |
 | `equipment_catalog.py` | The cameras and telescopes in the database. `load_config()` and `web.app` use its lists for matching; call `use_equipment()` after a change in the web app |

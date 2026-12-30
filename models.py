@@ -419,6 +419,9 @@ class FinalImage(Base):
     description = Column(Text)
     masters = Column(Text)  # JSON array
     frames = Column(Text)  # JSON array of the stacked frames' names
+    combinations = Column(Text)  # JSON array of when its exposures were combined
+    likely = Column(Text)  # JSON array of [source, frames], for exposures that the history doesn't lead to
+    left_out = Column(Text)  # JSON object of WBPP's reasons by frame
 
     # For AstroBin
     exposures = Column(Text)  # JSON array of the groups that the user chose

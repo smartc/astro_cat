@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The acquisition CSV counted every frame in the processing set when the PixInsight project no longer had the images that a final image was combined from. The number now comes from another version made from the same stacks, the masters in the set's `intermediate` folder, or WBPP's log. If none of them says which frames were stacked, Final Images shows a warning.
+
+### Added
+
+- Final Images shows how many frames WBPP left out and why, if its log is in the set's `intermediate/logs` folder.
+
 ## v1.13.1
 
 Changes since v1.13.0.

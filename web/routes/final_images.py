@@ -94,7 +94,8 @@ def save_final_image(set_id: str, name: str, values: ImageValues, db: Session = 
             db_service.set_setting(BORTLE, str(values.bortle))
     if 'view' in given and (values.view or None) != image.view:
         image.view = values.view or None
-        for column in ('signature', 'project', 'finished_at', 'input', 'steps', 'step_count', 'incomplete', 'description', 'masters', 'frames'):
+        for column in ('signature', 'project', 'finished_at', 'input', 'steps', 'step_count', 'incomplete', 'description', 'masters', 'frames',
+                       'combinations', 'likely', 'left_out'):
             setattr(image, column, None)
     db.commit()
     if 'view' in given:
