@@ -5,7 +5,7 @@ isn't too faint and hasn't been imaged yet.
 
 import re
 from datetime import date
-from typing import Dict, List, NamedTuple, Optional
+from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
 import erfa
 import numpy as np
@@ -20,6 +20,8 @@ KINDS = {
     'clusters': ('star cluster', 'globular cluster', 'star group'),
     'dark': ('dark nebula',),
 }
+# How the names in each catalog begin. Objects can be in several
+CATALOGS = {'Messier': 'M ', 'NGC': 'NGC ', 'IC': 'IC ', 'Sharpless': 'Sh2-', 'Barnard': 'B ', 'Lynds dark nebulae': 'LDN '}
 SMALLEST, LARGEST = 0.15, 1  # how much of the frame an object may take up
 SEEN = 0.1  # an object that took up less of an earlier frame was only in the background, unless it was in the middle
 TOGETHER = 0.35  # of the frame's short side: closer objects are one suggestion
@@ -46,8 +48,9 @@ class Shot(NamedTuple):
 
 
 def suggest(site: planner.Site, limits: planner.Limits, frame: Frame, kinds: List[str], shots: List[Shot],
-            start: date, first: int, nights: int, with_shot: bool = False, most_faint: int = FAINT) -> List[Dict]:
-    """The best targets first. `first` and `nights` say which part of the year from `start` on counts."""
+            start: date, first: int, nights: int, with_shot: bool = False, most_faint: int = FAINT,
+            catalogs: Iterable[str] = ()) -> Tuple[List[Dict], Dict[str, int]]:
+    """The best targets first, and how many there are in each catalog. Without `catalogs`, all are looked at. `first` and `nights` say which part of the year from `start` on counts."""
     rows, c = sky_catalog._catalog()
     major = np.nan_to_num(c['major'])
     minor = np.where(np.isnan(c['minor']), major, c['minor'])
@@ -57,7 +60,7 @@ def suggest(site: planner.Site, limits: planner.Limits, frame: Frame, kinds: Lis
     levels = np.array([_level(rows[i], major[i], minor[i], c['mag'][i]) or 0 for i in index], dtype=int)
     index, levels = index[levels <= most_faint], levels[levels <= most_faint]
     if not len(index):
-        return []
+        return [], dict.fromkeys(CATALOGS, 0)
 
     s = planner.sky(site, start)
     days = np.unique(np.linspace(first, min(first + nights, planner.NIGHTS) - 1, 6).astype(int))
@@ -71,9 +74,11 @@ def suggest(site: planner.Site, limits: planner.Limits, frame: Frame, kinds: Lis
              + 0.3 * np.array([0.3, 1, 0.65, 0.2])[levels]
              + 0.15 * np.minimum(hours / 6, 1)
              + 0.25 * np.array([_fame(rows[i]) for i in index]))
+    listed = [_catalogs(rows[i]) for i in index]
+    counts = {name: sum(name in listed[k] for k in range(len(index)) if with_shot or k not in shot) for name in CATALOGS}
     chosen = []
     for k in np.argsort(-score, kind='stable'):
-        if k in shot and not with_shot:
+        if (k in shot and not with_shot) or (catalogs and not listed[k] & set(catalogs)):
             continue
         name = rows[index[k]]['name']
         close = next((o for o in chosen if _apart(ra[k], dec[k], o['ra'], o['dec']) < TOGETHER * frame.short), None)
@@ -90,7 +95,12 @@ def suggest(site: planner.Site, limits: planner.Limits, frame: Frame, kinds: Lis
                 'near': [], 'shot': shot.get(k), 'background_of': small.get(k),
             })
     _add_seasons(chosen, s, site, limits)
-    return chosen
+    return chosen, counts
+
+
+def _catalogs(row: Dict) -> Set[str]:
+    names = [row['name'], *re.split(r'[,;/|] *', row['also'])]
+    return {catalog for catalog, start in CATALOGS.items() if any(n.startswith(start) for n in names)}
 
 
 def _level(row: Dict, major: float, minor: float, mag: float) -> Optional[int]:

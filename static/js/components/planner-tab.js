@@ -3,13 +3,13 @@
  */
 
 const PlannerTab = {
-    components: { 'season-chart': SeasonChart, 'night-chart': NightChart, 'planner-suggestions': PlannerSuggestions, 'dash-picture': DashPicture },
+    components: { 'season-chart': SeasonChart, 'night-chart': NightChart, 'planner-suggestions': PlannerSuggestions, 'dash-picture': DashPicture, 'planner-framing': PlannerFraming },
 
     data: () => ({
         PLANNER, plannerHours, AstroBin,
         site: null, gear: null, first: '', missing: false, limits: null, saved: null,
         text: '', matches: [], open: false, marked: 0,
-        target: null, start: '', date: '', season: null, night: null, error: '',
+        target: null, start: '', date: '', season: null, night: null, framing: false, error: '',
     }),
 
     computed: {
@@ -33,10 +33,6 @@ const PlannerTab = {
         },
         // AstroBin finds names, not positions
         searched() { return this.target.name === 'Position' ? '' : AstroBin.search(this.target.name); },
-        aladin() {
-            const { ra, dec, size } = this.target;
-            return 'https://aladin.cds.unistra.fr/AladinLite/?' + new URLSearchParams({ target: `${ra.toFixed(5)} ${dec < 0 ? '' : '+'}${dec.toFixed(5)}`, fov: Math.max(0.5, (size || 0) / 60 * 1.6).toFixed(2), survey: 'P/DSS2/color' });
-        },
         details() {
             const { common, kind, size, mag, ra, dec } = this.target;
             return [common, kind, size && `${size}′`, mag && `magnitude ${mag}`, `RA ${this.sexagesimal(ra / 15, 'h')}, Dec ${this.sexagesimal(dec, '°')}`].filter(Boolean).join(' · ');
@@ -271,7 +267,7 @@ const PlannerTab = {
                     <p v-if="imaged" class="text-sm text-gray-600">You have {{ imaged.hours }} h: {{ imaged.filters.map(f => f.name + ' ' + f.hours + ' h').join(', ') }}</p>
                     <p class="flex flex-wrap gap-4 text-sm mt-1 planner-links">
                         <a v-if="searched" :href="searched" target="_blank" rel="noopener">Search AstroBin</a>
-                        <a :href="aladin" target="_blank" rel="noopener">Open in Aladin</a>
+                        <button v-if="gear" type="button" :aria-expanded="framing" @click="framing = !framing">{{ framing ? 'Hide the framing' : 'Frame it' }}</button>
                     </p>
                     </div></div>
                     <p class="mt-3 mb-3"><strong>{{ summary }}</strong> <template v-if="season.season">{{ season.good_nights }} nights have enough hours without the moon.</template></p>
@@ -295,6 +291,8 @@ const PlannerTab = {
                         </table></div>
                     </details>
                 </section>
+
+                <planner-framing v-if="framing" :target="target" :gear="gear"></planner-framing>
 
                 <section v-if="night" class="bg-white rounded-lg shadow-md p-5" aria-label="One night">
                     <div class="flex flex-wrap items-center gap-2 mb-3">

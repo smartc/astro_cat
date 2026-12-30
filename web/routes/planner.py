@@ -47,6 +47,7 @@ class Wish(LimitValues):
     first: int = Field(0, ge=0, lt=planner.NIGHTS)  # night of it
     nights: int = Field(30, ge=1, le=62)
     kinds: str = 'galaxies,nebulae'
+    catalogs: str = ''  # all, if there are none
     shot: bool = False  # also those that were imaged
     faintest: int = Field(suggestions.FAINT, ge=1, le=3)
 
@@ -82,6 +83,9 @@ def _gear(db: Session) -> dict:
         *light_frames(), FitsFile.camera.in_([c.name for c in cameras]), FitsFile.telescope.in_([t.name for t in telescopes])
     ).order_by(FitsFile.obs_timestamp.desc()).first()
     return {'cameras': [c.name for c in cameras], 'telescopes': [t.name for t in telescopes],
+            # In millimeters, for the size of the frame
+            'sensors': {c.name: [c.x_pixels * c.pixel_size / 1000, c.y_pixels * c.pixel_size / 1000] for c in cameras},
+            'focal_lengths': {t.name: t.focal_length for t in telescopes},
             'camera': last and last[0], 'telescope': last and last[1]}
 
 
@@ -114,9 +118,14 @@ def get_suggestions(wish: Wish = Query(), site: planner.Site = Depends(_site), d
     kinds = [k for k in wish.kinds.split(',') if k]
     if not set(kinds) <= set(suggestions.KINDS):
         raise HTTPException(status_code=422, detail="Unknown kind of target")
+    catalogs = [c for c in wish.catalogs.split(',') if c]
+    if not set(catalogs) <= set(suggestions.CATALOGS):
+        raise HTTPException(status_code=422, detail="Unknown catalog")
     frame = suggestions.frame_of(camera.x_pixels, camera.y_pixels, camera.pixel_size, telescope.focal_length)
-    return {'frame': {'long': round(frame.long, 1), 'short': round(frame.short, 1)}, 'targets': suggestions.suggest(
-        site, wish.limits(), frame, kinds, _shots(db), wish.start, wish.first, wish.nights, wish.shot, wish.faintest)}
+    targets, counts = suggestions.suggest(site, wish.limits(), frame, kinds, _shots(db), wish.start, wish.first,
+                                          wish.nights, wish.shot, wish.faintest, catalogs)
+    return {'frame': {'long': round(frame.long, 1), 'short': round(frame.short, 1)}, 'targets': targets,
+            'catalogs': [{'value': name, 'count': count} for name, count in counts.items()]}
 
 
 @router.put("/limits")
@@ -141,6 +150,17 @@ def get_picture(ra: float = Query(ge=0, lt=360), dec: float = Query(ge=-90, le=9
         logger.warning("Could not get a picture from the sky survey: %s", e)
         raise HTTPException(status_code=502, detail="The sky survey didn't send a picture")
     return FileResponse(path, media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=2592000'})
+
+
+@router.get("/aladin.js")
+def get_aladin() -> FileResponse:
+    """The program that shows the sky survey in the browser."""
+    try:
+        path = sky_survey.aladin()
+    except (requests.RequestException, OSError, ValueError) as e:
+        logger.warning("Could not get Aladin Lite: %s", e)
+        raise HTTPException(status_code=502, detail="Aladin Lite could not be downloaded")
+    return FileResponse(path, media_type='text/javascript', headers={'Cache-Control': 'private, max-age=2592000'})
 
 
 @router.get("/season")

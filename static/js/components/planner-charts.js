@@ -2,7 +2,7 @@
  * The two charts of the planner: hours in each night of a year, and altitudes in one night.
  */
 
-const PLANNER = { clear: '#4338a0', moon: '#c9a227', grid: '#e5e7eb', axis: '#6b7280', limit: '#4b5563', dark: '#9ca3af' };
+const PLANNER = { clear: '#1f3a5f', moon: '#8494a8', pale: '#c3cedc', grid: '#e5e7eb', axis: '#6b7280', limit: '#4b5563', dark: '#9ca3af' };
 
 // Beside the pointed place, and never outside the chart
 const TIP_WIDTH = 230;
@@ -101,6 +101,7 @@ const SeasonChart = {
                 <path :d="clear" :fill="PLANNER.clear" shape-rendering="crispEdges"/>
                 <path :d="moonlit" :fill="PLANNER.moon" shape-rendering="crispEdges"/>
                 <path :d="dark" fill="none" :stroke="PLANNER.dark" stroke-width="2"/>
+                <line v-if="limit" :x1="left" :x2="width - right" :y1="y(limit)" :y2="y(limit)" stroke="#fff" stroke-width="1.5"/>
                 <line v-if="limit" :x1="left" :x2="width - right" :y1="y(limit)" :y2="y(limit)" :stroke="PLANNER.limit" stroke-width="1.5" stroke-dasharray="6 4"/>
                 <g v-if="chosen >= 0">
                     <line :x1="x(chosen + 0.5)" :x2="x(chosen + 0.5)" :y1="top - 4" :y2="height - bottom" stroke="#111827" stroke-width="2"/>
@@ -175,7 +176,7 @@ const NightChart = {
     template: `
         <div class="planner-chart" :style="{ height: height + 'px' }" role="img" :aria-label="'Altitude of ' + name + ' and the moon from sunset to sunrise'">
             <svg v-if="width && times.length > 1" :width="width" :height="height" @pointermove="point" @pointerleave="pointed = null">
-                <rect v-for="(shade, i) in shades" :key="i" :x="shade.x" :width="shade.width" :y="top" :height="height - top - bottom" fill="#312e81" fill-opacity="0.05"/>
+                <rect v-for="(shade, i) in shades" :key="i" :x="shade.x" :width="shade.width" :y="top" :height="height - top - bottom" fill="#1f3a5f" fill-opacity="0.05"/>
                 <g v-for="tick in [0, 30, 60, 90]" :key="tick">
                     <line :x1="left" :x2="width - right" :y1="y(tick)" :y2="y(tick)" :stroke="tick ? '#d1d5db' : PLANNER.dark"/>
                     <text :x="left - 6" :y="y(tick) + 4" text-anchor="end">{{ tick }}°</text>

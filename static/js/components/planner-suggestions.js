@@ -7,6 +7,7 @@ const PLANNER_LEVELS = { 1: 'Bright', 2: 'Medium brightness', 3: 'Faint' };
 const PLANNER_CONTRAST = { 1: 'High contrast', 2: 'Medium contrast', 3: 'Low contrast' };
 
 const PlannerSuggestions = {
+    components: { 'facet-select': FacetSelect },
     props: { gear: Object, limits: Object, start: String },
     emits: ['pick', 'error'],
 
@@ -14,7 +15,7 @@ const PlannerSuggestions = {
         return {
             PLANNER_KINDS, plannerDay, AstroBin,
             camera: this.gear.camera || this.gear.cameras[0], telescope: this.gear.telescope || this.gear.telescopes[0],
-            when: 'next', kinds: ['galaxies', 'nebulae'], faintest: 3, shot: false,
+            when: 'next', kinds: ['galaxies', 'nebulae'], faintest: 3, shot: false, catalogs: [],
             found: null, shown: 12, loading: false,
         };
     },
@@ -35,7 +36,7 @@ const PlannerSuggestions = {
         wish() {
             if (!this.limits || !this.camera || !this.telescope || !this.kinds.length) return null;
             return { ...this.limits, camera: this.camera, telescope: this.telescope, first: this.time.first, nights: this.time.nights,
-                     kinds: this.kinds.join(','), faintest: this.faintest, shot: this.shot };
+                     kinds: this.kinds.join(','), faintest: this.faintest, shot: this.shot, catalogs: this.catalogs.join(',') };
         },
         // A night in the middle of the time that was chosen
         night() {
@@ -103,7 +104,7 @@ const PlannerSuggestions = {
         pick(idea) {
             // The hours so far are looked up by the target's own name
             const own = idea.shot && this.$root.targets.find(t => t.name === idea.shot);
-            this.$emit('pick', { key: own?.key, name: idea.name, common: idea.common, kind: idea.kind, size: idea.size, mag: idea.mag, ra: idea.ra, dec: idea.dec, frame: this.framed(idea) }, this.night);
+            this.$emit('pick', { key: own?.key, name: idea.name, common: idea.common, kind: idea.kind, size: idea.size, mag: idea.mag, ra: idea.ra, dec: idea.dec, frame: this.framed(idea), telescope: this.telescope, camera: this.camera }, this.night);
         },
     },
 
@@ -118,6 +119,7 @@ const PlannerSuggestions = {
                 <label>Camera<select v-model="camera"><option v-for="name in gear.cameras" :key="name">{{ name }}</option></select></label>
                 <label>When<select v-model="when"><option v-for="t in times" :key="t.value" :value="t.value">{{ t.text }}</option></select></label>
                 <label>Brightness<select v-model="faintest"><option :value="3">Any</option><option :value="2">Not faint</option><option :value="1">Only bright</option></select></label>
+                <facet-select v-model="catalogs" class="planner-catalogs" label="Catalog" all-text="All catalogs" :options="found?.catalogs || []"></facet-select>
                 <div class="dash-switch" role="group" aria-label="Kinds of target">
                     <button v-for="[value, text] in PLANNER_KINDS" :key="value" type="button" :aria-pressed="kinds.includes(value)" @click="toggle(value)">{{ text }}</button>
                 </div>
@@ -128,7 +130,7 @@ const PlannerSuggestions = {
             <p v-else-if="!found" class="text-gray-600 py-6">{{ loading ? 'Looking for targets…' : '' }}</p>
             <template v-else>
                 <p class="text-sm text-gray-600">Your frame is {{ Math.round(found.frame.long) }}′ × {{ Math.round(found.frame.short) }}′. Hours are for an average night above {{ limits?.altitude }}°, without looking at the moon.</p>
-                <p v-if="!found.targets.length" class="py-6 text-gray-700">Nothing fits. Nights may be too short at that time, so try fewer hours needed, a lower altitude or less darkness, or choose more kinds.</p>
+                <p v-if="!found.targets.length" class="py-6 text-gray-700">Nothing fits. Nights may be too short at that time, so try fewer hours needed, a lower altitude or less darkness, or choose more kinds{{ catalogs.length ? ' or catalogs' : '' }}.</p>
                 <div class="planner-ideas">
                     <div v-for="idea in found.targets.slice(0, shown)" :key="idea.name" class="planner-idea" @click="pick(idea)">
                         <div class="picture" :style="{ aspectRatio: framed(idea).width + ' / ' + framed(idea).height }">

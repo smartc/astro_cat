@@ -117,21 +117,25 @@ def _up(turn, site: Site) -> np.ndarray:
 def sky(site: Site, start: date) -> Sky:
     # Two requests at once would otherwise both work out the same year
     with _lock:
-        return _sky(site, start)
+        return _year(site, start)
 
 
 @lru_cache(maxsize=4)
-def _sky(site: Site, start: date) -> Sky:
+def _year(site: Site, start: date) -> Sky:
+    return _sky(site, start, NIGHTS)
+
+
+def _sky(site: Site, start: date, nights: int) -> Sky:
     noon = (start - date(1970, 1, 1)).days + MJD_1970 + 0.5 - site.longitude / 360
     noon = round(noon * STEPS) / STEPS  # so that the clock shows round times
-    mjd = noon + np.arange(NIGHTS * STEPS) / STEPS
+    mjd = noon + np.arange(nights * STEPS) / STEPS
     turn = erfa.gst06a(erfa.DJM0, mjd[::STEPS], erfa.DJM0, mjd[::STEPS] + CLOCK)
     # It runs evenly within a night
-    turn = np.repeat(turn, STEPS) + np.tile(np.arange(STEPS) / STEPS, NIGHTS) * 2 * np.pi * 1.00273790935 + math.radians(site.longitude)
+    turn = np.repeat(turn, STEPS) + np.tile(np.arange(STEPS) / STEPS, nights) * 2 * np.pi * 1.00273790935 + math.radians(site.longitude)
 
     # The sun and moon move little in an hour, so the steps between are filled in
-    hourly = noon + np.arange(NIGHTS * 24 + 1) / 24
-    to_date = erfa.pnm06a(erfa.DJM0, noon + NIGHTS / 2)
+    hourly = noon + np.arange(nights * 24 + 1) / 24
+    to_date = erfa.pnm06a(erfa.DJM0, noon + nights / 2)
     fill = lambda v: np.stack([np.interp(mjd, hourly, axis) for axis in (v @ to_date.T).T], axis=-1)
     earth, _ = erfa.epv00(erfa.DJM0, hourly + CLOCK)
     sun = fill(-earth['p'])
@@ -197,6 +201,12 @@ def season(site: Site, ra: float, dec: float, start: date, limits: Limits) -> Di
     }
 
 
+def possible_hours(site: Site, ra: float, dec: float, start: date, limits: Limits) -> np.ndarray:
+    """Hours of each night of a year, without looking at the moon."""
+    t = track(sky(site, start), site, ra, dec, limits)
+    return (t.clear | t.moonlit).reshape(NIGHTS, STEPS).sum(axis=1) * STEP / 60
+
+
 def in_season(possible: np.ndarray, limits: Limits, start: date) -> Optional[Dict]:
     """The nights around the best one that have enough hours, apart from the moon.
 
@@ -228,9 +238,10 @@ def in_season(possible: np.ndarray, limits: Limits, start: date) -> Optional[Dic
 def night(site: Site, ra: float, dec: float, when: date, start: date, limits: Limits) -> Dict:
     """Altitudes from sunset to sunrise, and the times when the target can be imaged."""
     index = (when - start).days
-    if not 0 <= index < NIGHTS:
-        start, index = when, 0
-    s = sky(site, start)
+    if 0 <= index < NIGHTS:
+        s = sky(site, start)
+    else:
+        s, index = _sky(site, when, 1), 0
     steps = slice(index * STEPS, (index + 1) * STEPS)
     t = track(s, site, ra, dec, limits, steps)
     mjd, sun, moon = s.mjd[steps], s.sun_altitude[steps], s.moon_altitude[steps]

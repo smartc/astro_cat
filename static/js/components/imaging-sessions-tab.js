@@ -10,7 +10,7 @@ const lightsUse = (lights, used) => {
 };
 
 const ImagingSessionsTab = {
-    components: { 'facet-select': FacetSelect, 'dash-switch': DashSwitch, 'dash-picture': DashPicture },
+    components: { 'facet-select': FacetSelect, 'dash-switch': DashSwitch, 'dash-picture': DashPicture, 'session-sky': SessionSky },
 
     data() {
         return {
@@ -116,6 +116,8 @@ const ImagingSessionsTab = {
                                         <span class="dash-pill" :style="SESSION_STATUS[ps.status]?.style">{{ SESSION_STATUS[ps.status]?.label || ps.status }}</span></button>
                                 </div>
                             </div>
+
+                            <session-sky v-if="session.lights" kind="imaging-session" :id="session.session_id"></session-sky>
 
                             <div class="session-buttons">
                                 <button v-if="session.lights" type="button" class="dash-button small" @click.stop="addToSet([session])">Add to set</button>
