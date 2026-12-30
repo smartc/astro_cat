@@ -244,6 +244,8 @@ const PlannerFraming = {
 
         draw() {
             if (!this.overlay) return;
+            // Aladin Lite goes on drawing the line that the pointer was on, also after it was removed
+            this.aladin.view.lastHoveredObject = null;
             this.overlay.removeAll();
             this.labels.removeAll();
             for (const panel of this.panels) {

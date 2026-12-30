@@ -22,9 +22,10 @@ const TargetScheduler = {
         return [['Type', 'Name', 'Ra', 'Dec', 'Rotation', 'ROI'], ...rows].map(row => row.map(quoted).join(',')).join('\r\n') + '\r\n';
     },
 
+    // Without the mark at the start, Excel doesn't read the degree signs as UTF-8
     download(wishes, name) {
         const link = document.createElement('a');
-        link.href = URL.createObjectURL(new Blob([this.csv(wishes)], { type: 'text/csv' }));
+        link.href = URL.createObjectURL(new Blob(['\ufeff', this.csv(wishes)], { type: 'text/csv' }));
         link.download = `${name.replace(/[^\w .+-]/g, '_')}.csv`;
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 1000);
