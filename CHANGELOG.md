@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Before you update
+
+- Run `pip install -r requirements.txt`. astropy moves to 8.0.3, because parts of the old version don't load with the current numpy.
+
 ### Added
 
 - **Cameras and telescopes are kept in the catalog.** What you change, add or delete on the Equipment page now applies to the next import and stays. The first start takes over what is in `cameras.json` and `telescopes.json`. After that the two files are no longer used, and a later version will leave them out. A camera or telescope that files were taken with can't be deleted.
