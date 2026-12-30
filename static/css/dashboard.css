@@ -372,3 +372,4 @@
 .planner .planner-catalogs > button { height: 40px; border-radius: 8px; font-size: 15px; }
 .planner .planner-catalogs .filter-option { flex-direction: row; font-size: 14px; }
 .planner .planner-catalogs input { width: auto; height: auto; }
+.planner-panels td, .planner-panels th { text-align: left; }

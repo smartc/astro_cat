@@ -1,5 +1,6 @@
 /**
- * The frame of a camera and telescope on the sky survey. The frame stays in the middle, and the sky moves under it.
+ * The frame of a camera and telescope on the sky survey, or a mosaic of several frames.
+ * It stays in the middle, and the sky moves under it.
  */
 
 // Aladin Lite is large, so it's only loaded when the framing is opened
@@ -12,15 +13,36 @@ const loadAladin = () => aladinLoading ??= new Promise((resolve, reject) => {
     document.head.appendChild(script);
 });
 
-// The corners of a frame in degrees. Its top points to an angle that is counted from north to east
-const frameCorners = (ra, dec, width, height, rotation) => {
+// Places on a frame in degrees, from arcminutes right and up of its middle.
+// Its top points to an angle that is counted from north to east
+const framePlaces = (ra, dec, rotation, places) => {
     const rad = Math.PI / 180, turn = rotation * rad, sin = Math.sin(dec * rad), cos = Math.cos(dec * rad);
-    return [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([right, up]) => {
-        const x = right * width / 120 * rad, y = up * height / 120 * rad;
+    return places.map(([right, up]) => {
+        const x = right / 60 * rad, y = up / 60 * rad;
         const east = y * Math.sin(turn) - x * Math.cos(turn), north = y * Math.cos(turn) + x * Math.sin(turn);
         const across = cos - north * sin;
         return [(ra + Math.atan2(east, across) / rad + 360) % 360, Math.atan2(sin + north * cos, Math.hypot(east, across)) / rad];
     });
+};
+
+// From the top left, clockwise
+const frameCorners = (ra, dec, width, height, rotation) =>
+    framePlaces(ra, dec, rotation, [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, y]) => [x * width / 2, y * height / 2]));
+
+// The panels of a mosaic, row by row from the top left. North isn't in the same direction for all of them,
+// so each has its own rotation, which keeps their sides parallel
+const mosaicPanels = (ra, dec, [width, height], rotation, columns, rows, overlap) => {
+    const rad = Math.PI / 180, across = width * (1 - overlap / 100), down = height * (1 - overlap / 100), panels = [];
+    for (let row = 0; row < rows; row++) {
+        for (let column = 0; column < columns; column++) {
+            const x = (column - (columns - 1) / 2) * across, y = ((rows - 1) / 2 - row) * down;
+            const [[a, d], [a1, d1]] = framePlaces(ra, dec, rotation, [[x, y], [x, y + 1]]);
+            const angle = Math.atan2(Math.sin((a1 - a) * rad) * Math.cos(d1 * rad),
+                Math.cos(d * rad) * Math.sin(d1 * rad) - Math.sin(d * rad) * Math.cos(d1 * rad) * Math.cos((a1 - a) * rad)) / rad;
+            panels.push({ name: `Panel ${panels.length + 1}`, row, ra: a, dec: d, rotation: Math.round((angle + 360) * 10) % 3600 / 10 });
+        }
+    }
+    return panels;
 };
 
 const PlannerFraming = {
@@ -28,7 +50,7 @@ const PlannerFraming = {
     props: { target: Object, gear: Object },
 
     data() {
-        return { telescope: '', camera: '', rotation: 0, ra: this.target.ra, dec: this.target.dec, state: 'loading' };
+        return { telescope: '', camera: '', rotation: 0, columns: 1, rows: 1, overlap: 20, ra: this.target.ra, dec: this.target.dec, state: 'loading' };
     },
 
     computed: {
@@ -38,12 +60,27 @@ const PlannerFraming = {
             return sensor && length ? sensor.map(side => side / length * 3437.747) : null;
         },
         angle() { return typeof this.rotation === 'number' ? (this.rotation % 360 + 360) % 360 : 0; },
+        // While a box is empty or wrong, the nearest that works
+        grid() {
+            const within = (value, low, high) => Math.min(high, Math.max(low, typeof value === 'number' ? value : low));
+            return { columns: Math.round(within(this.columns, 1, 6)), rows: Math.round(within(this.rows, 1, 6)), overlap: within(this.overlap, 0, 60) };
+        },
+        // Of the whole mosaic, in arcminutes
+        size() {
+            if (!this.field) return null;
+            const { columns, rows, overlap } = this.grid, step = 1 - overlap / 100;
+            return [this.field[0] * (1 + (columns - 1) * step), this.field[1] * (1 + (rows - 1) * step)];
+        },
+        panels() {
+            const { columns, rows, overlap } = this.grid;
+            return this.field ? mosaicPanels(this.ra, this.dec, this.field, this.angle, columns, rows, overlap) : [];
+        },
         moved() { return Math.abs(this.ra - this.target.ra) > 1e-4 || Math.abs(this.dec - this.target.dec) > 1e-4; },
     },
 
     watch: {
         target: { immediate: true, handler() { this.reset(); } },
-        field() { this.aladin?.setFoV(this.view()); this.draw(); },
+        size() { this.aladin?.setFoV(this.view()); this.draw(); },
         angle() { this.draw(); },
     },
 
@@ -58,6 +95,8 @@ const PlannerFraming = {
             });
             this.overlay = A.graphicOverlay({ color: '#c9d6e6', lineWidth: 2, name: 'Frame' });
             this.aladin.addOverlay(this.overlay);
+            this.labels = A.catalog({ name: 'Panels', color: '#c9d6e6', sourceSize: 7, displayLabel: true, labelColumn: 'name', labelColor: '#fff', labelFont: '15px sans-serif' });
+            this.aladin.addCatalog(this.labels);
             this.aladin.on('positionChanged', ({ ra, dec, dragging }) => {
                 if (dragging === false && !this.moved) return;  // it was put on the target
                 this.ra = ra;
@@ -75,10 +114,12 @@ const PlannerFraming = {
     },
 
     methods: {
+        sides: (size) => size.map(side => `${Math.round(side)}′`).join(' × '),
+
         // Degrees across, so that the frame fits at any angle
         view() {
             const box = this.$refs?.sky, wide = box?.clientHeight ? Math.max(1, box.clientWidth / box.clientHeight) : 1.5;
-            return Math.min(60, (this.field ? Math.hypot(...this.field) : 90) / 60 * 1.25 * wide);
+            return Math.min(60, (this.size ? Math.hypot(...this.size) : 90) / 60 * 1.25 * wide);
         },
 
         // The page scrolls, unless zooming is asked for
@@ -89,6 +130,7 @@ const PlannerFraming = {
             this.telescope = telescope || this.telescope || this.gear.telescope || this.gear.telescopes[0];
             this.camera = camera || this.camera || this.gear.camera || this.gear.cameras[0];
             this.rotation = frame && frame.width < frame.height ? 90 : 0;
+            this.columns = this.rows = 1;
             this.center();
         },
 
@@ -103,10 +145,13 @@ const PlannerFraming = {
         draw() {
             if (!this.overlay) return;
             this.overlay.removeAll();
-            if (!this.field) return;
-            const corners = frameCorners(this.ra, this.dec, ...this.field, this.angle);
-            this.overlay.add(A.polygon(corners));
-            this.overlay.add(A.polyline(corners.slice(0, 2), { color: '#5aa5f5', lineWidth: 5 }));
+            this.labels.removeAll();
+            for (const panel of this.panels) {
+                const corners = frameCorners(panel.ra, panel.dec, ...this.field, panel.rotation);
+                this.overlay.add(A.polygon(corners));
+                if (!panel.row) this.overlay.add(A.polyline(corners.slice(0, 2), { color: '#5aa5f5', lineWidth: 5 }));
+            }
+            if (this.panels.length > 1) this.labels.addSources(this.panels.map((p, i) => A.source(p.ra, p.dec, { name: String(i + 1) })));
         },
     },
 
@@ -118,6 +163,9 @@ const PlannerFraming = {
                 <label>Camera<select v-model="camera"><option v-for="name in gear.cameras" :key="name">{{ name }}</option></select></label>
                 <label>Rotation<span><input v-model.number="rotation" type="number" min="0" max="360" step="1">°
                     <input v-model.number="rotation" type="range" min="0" max="360" step="1" aria-label="Rotation"></span></label>
+                <label>Panels across<input v-model.number="columns" type="number" min="1" max="6" step="1"></label>
+                <label>Panels down<input v-model.number="rows" type="number" min="1" max="6" step="1"></label>
+                <label v-if="panels.length > 1">Overlap<span><input v-model.number="overlap" type="number" min="0" max="60" step="5">%</span></label>
                 <button v-if="moved" type="button" class="dash-button" @click="center">Back to the target</button>
             </div>
             <div class="planner-sky" @wheel.capture="onWheel">
@@ -126,8 +174,14 @@ const PlannerFraming = {
             </div>
             <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3">
                 <sky-place :ra="ra" :dec="dec" :rotation="angle"></sky-place>
-                <span v-if="field" class="text-sm text-gray-600">Frame {{ field.map(side => Math.round(side) + '′').join(' × ') }}</span>
+                <span v-if="field" class="text-sm text-gray-600">Frame {{ sides(field) }}<template v-if="panels.length > 1">, mosaic of {{ panels.length }} panels {{ sides(size) }}</template></span>
             </div>
+            <div v-if="panels.length > 1" class="frame-table-box"><table class="frame-table planner-panels">
+                <thead><tr><th scope="col" class="total">Panel</th><th scope="col">Center and rotation</th></tr></thead>
+                <tbody><tr v-for="panel in panels" :key="panel.name">
+                    <th scope="row" class="total">{{ panel.name }}</th><td><sky-place :ra="panel.ra" :dec="panel.dec" :rotation="panel.rotation"></sky-place></td>
+                </tr></tbody>
+            </table></div>
             <p class="text-sm text-gray-600 mt-2">Drag the sky to move the frame. Zoom with the buttons, or hold Ctrl and scroll. The thick blue side is the top of the picture. Survey: DSS2, colored by the CDS, Strasbourg.</p>
         </section>
     `,
