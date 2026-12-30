@@ -12,7 +12,7 @@ const PlannerForecast = {
             <p v-if="error" class="text-red-700 mb-2" role="alert">{{ error }}</p>
             <p v-if="forecast?.problem" class="text-red-700 mb-2" role="alert">{{ forecast.problem }}. This is an earlier one.</p>
             <forecast-chart v-if="forecast" :forecast="forecast" :pickable="pickable" class="mb-3" @pick="$emit('pick', $event)"></forecast-chart>
-            <sky-facts v-if="sky" :sky="sky" phase></sky-facts>
+            <sky-facts v-if="sky" :sky="sky"></sky-facts>
             <forecast-credit v-if="forecast" :forecast="forecast" class="mt-2"></forecast-credit>
         </section>
     `,

@@ -154,30 +154,20 @@ const ForecastCredit = {
 
 // The sun and the moon of the night
 const SkyFacts = {
-    props: { sky: Object, phase: Boolean },
+    props: { sky: Object },
 
     computed: {
         facts() {
             const { sunset, sunrise, dark, moon } = this.sky, span = (times) => times ? times.map(plannerTime).join('–') : 'None';
             const moves = [['Rises', moon.rise], ['Sets', moon.set]].filter(([, time]) => time).sort((a, b) => Date.parse(a[1]) - Date.parse(b[1]));
-            return [['Sunset', sunset ? plannerTime(sunset) : 'None'], ['Nautical dark', span(dark.nautical)], ['Astronomical dark', span(dark.astronomical)], ['Sunrise', sunrise ? plannerTime(sunrise) : 'None'],
+            return [['Sunset', sunset ? plannerTime(sunset) : 'None'], ['Nautical dark', span(dark.nautical)], ['Astro dark', span(dark.astronomical)], ['Sunrise', sunrise ? plannerTime(sunrise) : 'None'],
                     ...moves.map(([name, time]) => [`Moon ${name.toLowerCase()}`, plannerTime(time)])];
         },
-        // The lit part of the moon. It is drawn for a waxing moon in the north, and mirrored for the others
-        lit() {
-            const share = this.sky.moon.lit / 100;
-            return `M0-10A10 10 0 0 1 0 10A${(10 * Math.abs(1 - 2 * share)).toFixed(2)} 10 0 0 ${share < 0.5 ? 0 : 1} 0-10Z`;
-        },
-        mirrored() { return this.sky.moon.waxing === this.sky.site.south; },
     },
 
     template: `
         <dl class="sky-facts">
             <div v-for="[name, value] in facts" :key="name"><dt>{{ name }}</dt><dd>{{ value }}</dd></div>
-            <div v-if="phase" class="moon">
-                <svg viewBox="-11 -11 22 22" width="30" height="30" aria-hidden="true"><circle r="10" fill="#1f2937"/><path :d="lit" :transform="mirrored ? 'scale(-1 1)' : null" fill="#f3f0e2"/><circle r="10" fill="none" stroke="#6b7280" stroke-width="0.7"/></svg>
-                <span><dt>{{ sky.moon.name }}</dt><dd>{{ sky.moon.lit }}% lit</dd></span>
-            </div>
         </dl>
     `,
 };

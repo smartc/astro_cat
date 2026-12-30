@@ -8,7 +8,7 @@ const PLANNER_HORIZONS = 'fitscat_planner_horizons';  // the horizon that was ch
 const PLANNER_EARLIEST = '2000-01-01';  // night to look back at
 
 const PlannerTab = {
-    components: { 'season-chart': SeasonChart, 'night-chart': NightChart, 'planner-suggestions': PlannerSuggestions, 'dash-picture': DashPicture, 'planner-framing': PlannerFraming, 'planner-wishes': PlannerWishes, 'planner-sites': PlannerSites, 'planner-horizons': PlannerHorizons, 'planner-forecast': PlannerForecast },
+    components: { 'season-chart': SeasonChart, 'night-chart': NightChart, 'planner-suggestions': PlannerSuggestions, 'dash-picture': DashPicture, 'planner-framing': PlannerFraming, 'planner-wishes': PlannerWishes, 'planner-forecast': PlannerForecast },
 
     data: () => ({
         lists: [], listId: null, rig: null,
@@ -397,8 +397,13 @@ const PlannerTab = {
                 <div class="planner-top">
                 <h2 class="title text-xl font-bold text-gray-800">Planner</h2>
                 <div class="places flex flex-wrap items-end gap-4 min-w-0">
-                    <planner-sites v-if="sites" :sites="sites" :site="site" @choose="useSite"></planner-sites>
-                    <planner-horizons v-if="site" :site="site" :horizon="horizon" @choose="useHorizon($event)"></planner-horizons>
+                    <label v-if="site">Location<select :value="site.id" @change="useSite(sites.find(s => s.id === Number($event.target.value)))">
+                        <option v-for="s in sites" :key="s.id" :value="s.id">{{ s.name }}{{ s.is_default && sites.length > 1 ? ' (default)' : '' }}</option>
+                    </select></label>
+                    <label v-if="site">Horizon<select :value="horizon?.id || ''" @change="useHorizon(Number($event.target.value) || null)">
+                        <option value="">Fixed altitude</option>
+                        <option v-for="h in site.horizons" :key="h.id" :value="h.id">{{ h.name }}</option>
+                    </select></label>
                 </div>
                 <p v-if="sites && !site" class="limits text-gray-700">The planner needs to know where you image from. None of your light frames has it in the header, so please add a location on the <a href="/?tab=configuration" class="underline" @click.prevent="$root.changeTab('configuration')">Configuration page</a>.</p>
                 <div v-else class="limits min-w-0">
