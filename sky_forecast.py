@@ -3,19 +3,24 @@ Clear Sky Charts: cloud, transparency and seeing for each hour of the next night
 
 The charts are made by Dark Dragons Astronomy, and Attilla Danko created them. They are off until the user
 turns them on for a location, and only looked at while somebody has the planner or the overview open. Each chart is kept, and
-only asked for again after a while.
+only asked for again after a while. When SkyDisplay's forecast_verify collects the chart on the same
+computer, it is read from there and the website isn't asked.
 
 A chart is read from its picture, and the nights are judged by the same rules as in SkyDisplay
 (github.com/smartc/SkyDisplay, firmware/SkyDisplay/forecast.cpp). Change both together.
 """
 
+import hashlib
 import io
 import json
+import logging
 import math
 import os
 import re
+import sqlite3
 import threading
 import time
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional
@@ -32,6 +37,9 @@ VERSION = 2  # of what is kept. Raise it when that changes, and charts are read 
 WAIT = 20 * 60  # seconds before a chart is asked for again. New ones come four times a day
 TIMEOUT = 20
 MOST_BYTES = 4 << 20
+# The database of SkyDisplay's forecast_verify, which collects the chart of one place. It is only read
+COLLECTED = Path(os.environ.get('ASTROCAT_FORECAST_DB') or Path(__file__).resolve().parent.parent / 'forecast_verify' / 'forecast_verify.sqlite').expanduser().resolve()
+STOPPED = 12 * 3600  # seconds without a new chart there, after which the website is asked
 AGENT = 'AstroCat (github.com/smartc/astro_cat)'
 
 MODELS = ('rdps', 'ecmwf', 'hrrr')
@@ -48,6 +56,8 @@ MOONLIT = 0x20
 FAIR_CLOUD, FAIR_TRANSPARENCY = 40, 2
 MAYBE_RUN, MAYBE_TOTAL = 2, 4  # hours in a row, and good and fair ones together
 AGREE_SPREAD, AGREE_SHARE = 3, 0.75
+
+logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
 
@@ -121,6 +131,32 @@ def _get(address: str, tag: Optional[str] = None) -> requests.Response:
 
 def load(chart: str) -> Dict:
     """The chart, as `start` and `hours`. `problem` says why it is an older one, if it is."""
+    return _collected(chart) or _from_website(chart)
+
+
+def _collected(chart: str) -> Optional[Dict]:
+    """The newest chart that forecast_verify has, if it is for this place and not too old. The website isn't asked then."""
+    if not COLLECTED.is_file():
+        return None
+    try:
+        with closing(sqlite3.connect(f'{COLLECTED.as_uri()}?mode=ro', uri=True, timeout=2)) as db:
+            newest = db.execute('SELECT id, fetched_utc, start_utc, lat, lon FROM snapshots ORDER BY fetched_utc DESC, id DESC LIMIT 1').fetchone()
+            if not newest or None in newest or chart_at(*newest[3:]) != chart or time.time() - newest[1] > STOPPED:
+                return None
+            rows = db.execute('SELECT valid_utc, rdps, ecmwf, hrrr, trans, seeing, dark_rgb FROM forecasts WHERE snapshot_id = ? ORDER BY valid_utc', newest[:1]).fetchall()
+    except sqlite3.Error as e:
+        logger.warning("The charts of forecast_verify can't be read: %s", e)
+        return None
+    start = newest[2]
+    if not rows or [row[0] for row in rows] != [start + i * 3600 for i in range(len(rows))] or any(row[6] is None for row in rows):
+        logger.warning("The newest chart of forecast_verify isn't complete")
+        return None
+    hours = [dict(zip((*MODELS, 'transparency', 'seeing', 'darkness'), row[1:])) for row in rows]
+    _mark_nights(hours)
+    return {'start': start, 'hours': hours, 'updated': newest[1], 'problem': None}
+
+
+def _from_website(chart: str) -> Dict:
     path = FOLDER / f'{chart}.json'
     with _lock:
         try:
@@ -158,13 +194,17 @@ def _newest(chart: str, kept: Dict) -> Dict:
     answer = _get(f'{SITE}/g/{chart}/chart.gif', kept.get('tag') if 'hours' in kept else None)
     if answer.status_code == 304:
         return kept
+    # The website sends the picture again when it is still the same one
+    picture = hashlib.sha256(answer.content).hexdigest()
+    if 'hours' in kept and picture == kept.get('picture'):
+        return kept
     hours = read(answer.content)
     # Only the page has the time of the first hour
     first = re.search(r'map/cloud/\d+\.html\?valid=(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)', _get(page_of(chart)).text)
     if not first:
         raise ValueError('The page of the chart has no start time')
     start = int(datetime.strptime(first.group(1), '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc).timestamp())
-    return {'version': VERSION, 'start': start, 'hours': hours, 'tag': answer.headers.get('ETag'), 'updated': time.time()}
+    return {'version': VERSION, 'start': start, 'hours': hours, 'tag': answer.headers.get('ETag'), 'picture': picture, 'updated': time.time()}
 
 
 # ----------------------------------------------------------------------------

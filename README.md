@@ -336,7 +336,7 @@ Report bugs at https://github.com/smartc/astro_cat/issues.
 
 ## Credits
 
-**Clear Sky Charts** in the planner are by [Dark Dragons Astronomy](https://darkdragonsastro.com) and were created by Attilla Danko. Their data is from the Canadian Meteorological Centre (Environment and Climate Change Canada), with the astronomical forecasts by Allan Rahill, from ECMWF, and from NOAA's HRRR model. They have the [full credits](https://test.cleardarksky.com/about.html). AstroCat isn't affiliated with them.
+**Clear Sky Charts** in the planner are by [Dark Dragons Astronomy](https://darkdragonsastro.com) and were created by Attilla Danko. Their data is from the Canadian Meteorological Centre (Environment and Climate Change Canada), with the astronomical forecasts by Allan Rahill, from ECMWF, and from NOAA's HRRR model. They have the [full credits](https://test.cleardarksky.com/about.html). AstroCat isn't affiliated with them. To spare their website, AstroCat asks for a chart at most every 20 minutes, and only while the Overview or the Planner is open. If [SkyDisplay](https://github.com/smartc/SkyDisplay)'s `forecast_verify` collects the chart of your location on the same computer, AstroCat reads it from there and doesn't ask the website at all. It looks for `forecast_verify/forecast_verify.sqlite` next to its own folder, or at `ASTROCAT_FORECAST_DB`.
 
 **Sky survey** pictures and Aladin Lite are by the CDS in Strasbourg.
 

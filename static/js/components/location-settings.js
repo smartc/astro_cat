@@ -401,7 +401,7 @@ const LocationSettings = {
                 </div>
                 <site-form v-if="open === 'add' || !sites.length" class="place" :sites="sites" @saved="useSites" @close="open = ''"></site-form>
                 <button v-else type="button" class="link" @click="toggle('add')">Add a location</button>
-                <p class="text-sm text-gray-600 mt-4">Clear Sky Charts are forecasts for North America by <a href="https://darkdragonsastro.com" target="_blank" rel="noopener" class="underline">Dark Dragons Astronomy</a>, created by Attilla Danko. Forecasts by Allan Rahill and the Canadian Meteorological Centre, ECMWF and NOAA. <a :href="FORECAST_CREDITS" target="_blank" rel="noopener" class="underline">Full credits</a>. AstroCat gets the chart from them while you use the Overview or the Planner.</p>
+                <p class="text-sm text-gray-600 mt-4">Clear Sky Charts are forecasts for North America by <a href="https://darkdragonsastro.com" target="_blank" rel="noopener" class="underline">Dark Dragons Astronomy</a>, created by Attilla Danko. Forecasts by Allan Rahill and the Canadian Meteorological Centre, ECMWF and NOAA. <a :href="FORECAST_CREDITS" target="_blank" rel="noopener" class="underline">Full credits</a>. AstroCat only looks at the chart while you use the Overview or the Planner.</p>
             </template>
         </section>
     `,
