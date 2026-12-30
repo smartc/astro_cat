@@ -3,13 +3,13 @@
  */
 
 const PlannerTab = {
-    components: { 'season-chart': SeasonChart, 'night-chart': NightChart, 'planner-suggestions': PlannerSuggestions, 'dash-picture': DashPicture, 'planner-framing': PlannerFraming },
+    components: { 'season-chart': SeasonChart, 'night-chart': NightChart, 'planner-suggestions': PlannerSuggestions, 'dash-picture': DashPicture, 'planner-framing': PlannerFraming, 'planner-wishes': PlannerWishes },
 
     data: () => ({
         PLANNER, plannerHours, AstroBin,
         site: null, gear: null, first: '', missing: false, limits: null, saved: null,
         text: '', matches: [], open: false, marked: 0,
-        target: null, start: '', date: '', season: null, night: null, framing: false, error: '',
+        target: null, start: '', date: '', season: null, night: null, framing: false, wishes: [], wish: null, saving: false, error: '',
     }),
 
     computed: {
@@ -109,6 +109,7 @@ const PlannerTab = {
                 if (!site) return;
                 this.start = this.date = this.first = night;
                 this.gear = gear;
+                this.wishes = (await ApiService.planner.getWishes()).data;
             } catch (error) {
                 this.error = this.message(error);
             }
@@ -164,15 +165,56 @@ const PlannerTab = {
 
         choose(match) {
             this.open = false;
+            this.wish = null;
             this.target = match;
             this.text = match.name === 'Position' ? this.text : match.name;
         },
 
         // Back to the suggestions
         clear() {
-            this.target = this.season = this.night = null;
+            this.target = this.season = this.night = this.wish = null;
             this.text = '';
             this.error = '';
+        },
+
+        openWish(wish) {
+            this.choose({ ...wish.target });
+            this.wish = wish;
+            this.framing = true;
+            this.date = this.start;
+            window.scrollTo(0, 0);
+        },
+
+        async saveWish(values, wish = null) {
+            // A double click would add it twice
+            if (this.saving) return;
+            this.saving = true;
+            try {
+                this.error = '';
+                const saved = (await ApiService.planner.saveWish(values, wish?.id)).data;
+                this.wishes = wish ? this.wishes.map(w => w.id === saved.id ? saved : w) : [...this.wishes, saved];
+                return saved;
+            } catch (error) {
+                this.error = this.message(error);
+            } finally {
+                this.saving = false;
+            }
+        },
+
+        // The framing that is open belongs to the wish list from now on
+        async saveFraming(values) {
+            const { target } = this, saved = await this.saveWish(values, this.wish);
+            if (saved && target === this.target) this.wish = saved;
+        },
+
+        async removeWish(wish) {
+            try {
+                this.error = '';
+                await ApiService.planner.removeWish(wish.id);
+                this.wishes = this.wishes.filter(w => w.id !== wish.id);
+            } catch (error) {
+                this.error = this.message(error);
+            }
         },
 
         suggest(target, date) {
@@ -258,7 +300,9 @@ const PlannerTab = {
                 <p v-if="error" class="text-red-700 mt-3" role="alert">{{ error }}</p>
             </section>
 
-            <planner-suggestions v-if="gear" v-show="!target" :gear="gear" :limits="valid" :start="first" @pick="suggest" @error="error = message($event)"></planner-suggestions>
+            <planner-wishes v-if="wishes.length" v-show="!target" :wishes="wishes" @open="openWish" @remove="removeWish"></planner-wishes>
+
+            <planner-suggestions v-if="gear" v-show="!target" :wishes="wishes" @wish="saveWish($event)" :gear="gear" :limits="valid" :start="first" @pick="suggest" @error="error = message($event)"></planner-suggestions>
 
             <template v-if="target && season">
                 <section class="bg-white rounded-lg shadow-md p-5 mb-5" aria-label="The year">
@@ -297,7 +341,7 @@ const PlannerTab = {
                     </details>
                 </section>
 
-                <planner-framing v-if="framing" :target="target" :gear="gear"></planner-framing>
+                <planner-framing v-if="framing" :target="target" :gear="gear" :wish="wish" @save="saveFraming"></planner-framing>
 
                 <section v-if="night" class="bg-white rounded-lg shadow-md p-5" aria-label="One night">
                     <div class="flex flex-wrap items-center gap-2 mb-3">

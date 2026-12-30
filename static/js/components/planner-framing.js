@@ -13,6 +13,12 @@ const loadAladin = () => aladinLoading ??= new Promise((resolve, reject) => {
     document.head.appendChild(script);
 });
 
+// The sides of the frame in arcminutes
+const plannerField = (gear, telescope, camera) => {
+    const sensor = gear.sensors[camera], length = gear.focal_lengths[telescope];
+    return sensor && length ? sensor.map(side => side / length * 3437.747) : null;
+};
+
 // Places on a frame in degrees, from arcminutes right and up of its middle.
 // Its top points to an angle that is counted from north to east
 const framePlaces = (ra, dec, rotation, places) => {
@@ -47,17 +53,20 @@ const mosaicPanels = (ra, dec, [width, height], rotation, columns, rows, overlap
 
 const PlannerFraming = {
     components: { 'sky-place': SkyPlace },
-    props: { target: Object, gear: Object },
+    // The wish is what the wish list has of this target
+    props: { target: Object, gear: Object, wish: Object },
+    emits: ['save'],
 
     data() {
-        return { telescope: '', camera: '', rotation: 0, columns: 1, rows: 1, overlap: 20, ra: this.target.ra, dec: this.target.dec, state: 'loading' };
+        return { name: '', telescope: '', camera: '', rotation: 0, columns: 1, rows: 1, overlap: 20, ra: this.target.ra, dec: this.target.dec, state: 'loading' };
     },
 
     computed: {
         // In arcminutes
         field() {
-            const sensor = this.gear.sensors[this.camera], length = this.gear.focal_lengths[this.telescope];
-            return sensor && length ? sensor.map(side => side / length * 3437.747) : null;
+            // What was saved stays the same if the equipment is deleted
+            const { wish } = this, saved = wish && wish.telescope === this.telescope && wish.camera === this.camera;
+            return plannerField(this.gear, this.telescope, this.camera) || (saved ? [wish.width, wish.height] : null);
         },
         angle() { return typeof this.rotation === 'number' ? (this.rotation % 360 + 360) % 360 : 0; },
         // While a box is empty or wrong, the nearest that works
@@ -74,6 +83,18 @@ const PlannerFraming = {
         panels() {
             const { columns, rows, overlap } = this.grid;
             return this.field ? mosaicPanels(this.ra, this.dec, this.field, this.angle, columns, rows, overlap) : [];
+        },
+        framed() {
+            if (!this.field || !this.name.trim()) return null;
+            const { key, name, common, kind, size, mag, ra, dec } = this.target;
+            return { name: this.name.trim(), target: { key, name, common, kind, size, mag, ra, dec }, ra: this.ra, dec: this.dec, rotation: this.angle,
+                     telescope: this.telescope, camera: this.camera, width: this.field[0], height: this.field[1], ...this.grid };
+        },
+        changed() { return !this.wish || Object.entries(this.framed || {}).some(([key, value]) =>
+            key !== 'target' && (typeof value === 'number' ? Math.abs(value - this.wish[key]) > 1e-4 : value !== this.wish[key])); },
+        names() {
+            const own = (list, name) => list.includes(name) || !name ? list : [...list, name];
+            return { telescopes: own(this.gear.telescopes, this.telescope), cameras: own(this.gear.cameras, this.camera) };
         },
         moved() { return Math.abs(this.ra - this.target.ra) > 1e-4 || Math.abs(this.dec - this.target.dec) > 1e-4; },
     },
@@ -131,16 +152,25 @@ const PlannerFraming = {
             this.camera = camera || this.camera || this.gear.camera || this.gear.cameras[0];
             this.rotation = frame && frame.width < frame.height ? 90 : 0;
             this.columns = this.rows = 1;
-            this.center();
+            this.name = TargetScheduler.name(this.target);
+            if (this.wish) {
+                const { name, telescope, camera, rotation, columns, rows, overlap, ra, dec } = this.wish;
+                Object.assign(this, { name, telescope, camera, rotation, columns, rows, overlap });
+                this.center({ ra, dec });
+            } else {
+                this.center();
+            }
         },
 
-        center() {
-            this.ra = this.target.ra;
-            this.dec = this.target.dec;
+        center({ ra, dec } = this.target) {
+            this.ra = ra;
+            this.dec = dec;
             this.aladin?.gotoRaDec(this.ra, this.dec);
             this.aladin?.setFoV(this.view());
             this.draw();
         },
+
+        download() { TargetScheduler.download([this.framed], this.framed.name); },
 
         draw() {
             if (!this.overlay) return;
@@ -159,14 +189,14 @@ const PlannerFraming = {
         <section class="bg-white rounded-lg shadow-md p-5 mb-5" aria-label="Framing">
             <h3 class="text-lg font-bold text-gray-800">Framing</h3>
             <div class="planner-wish">
-                <label>Telescope<select v-model="telescope"><option v-for="name in gear.telescopes" :key="name">{{ name }}</option></select></label>
-                <label>Camera<select v-model="camera"><option v-for="name in gear.cameras" :key="name">{{ name }}</option></select></label>
-                <label>Rotation<span><input v-model.number="rotation" type="number" min="0" max="360" step="1">°
-                    <input v-model.number="rotation" type="range" min="0" max="360" step="1" aria-label="Rotation"></span></label>
+                <label>Telescope<select v-model="telescope"><option v-for="name in names.telescopes" :key="name">{{ name }}</option></select></label>
+                <label>Camera<select v-model="camera"><option v-for="name in names.cameras" :key="name">{{ name }}</option></select></label>
+                <label>Rotation<span><input v-model.number="rotation" type="number" min="0" max="360" step="any">°
+                    <input v-model.number="rotation" type="range" min="0" max="360" step="0.5" aria-label="Rotation"></span></label>
                 <label>Panels across<input v-model.number="columns" type="number" min="1" max="6" step="1"></label>
                 <label>Panels down<input v-model.number="rows" type="number" min="1" max="6" step="1"></label>
                 <label v-if="panels.length > 1">Overlap<span><input v-model.number="overlap" type="number" min="0" max="60" step="5">%</span></label>
-                <button v-if="moved" type="button" class="dash-button" @click="center">Back to the target</button>
+                <button v-if="moved" type="button" class="dash-button" @click="center()">Back to the target</button>
             </div>
             <div class="planner-sky" @wheel.capture="onWheel">
                 <div ref="sky"></div>
@@ -182,6 +212,11 @@ const PlannerFraming = {
                     <th scope="row" class="total">{{ panel.name }}</th><td><sky-place :ra="panel.ra" :dec="panel.dec" :rotation="panel.rotation"></sky-place></td>
                 </tr></tbody>
             </table></div>
+            <div class="planner-wish">
+                <label title="N.I.N.A. writes this name in the headers of the frames">Name in N.I.N.A.<input v-model="name" type="text" maxlength="100" autocomplete="off" spellcheck="false"></label>
+                <button type="button" class="dash-button" :disabled="!framed || !changed" @click="$emit('save', framed)">{{ !wish ? 'Add to wish list' : changed ? 'Save changes' : 'On your wish list' }}</button>
+                <button type="button" class="dash-button" title="A CSV file for the bulk import of targets" :disabled="!framed" @click="download">Export for Target Scheduler</button>
+            </div>
             <p class="text-sm text-gray-600 mt-2">Drag the sky to move the frame. Zoom with the buttons, or hold Ctrl and scroll. The thick blue side is the top of the picture. Survey: DSS2, colored by the CDS, Strasbourg.</p>
         </section>
     `,
