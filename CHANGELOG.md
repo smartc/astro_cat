@@ -13,7 +13,7 @@
 
 ### Added
 
-- Find Matching Frames on the page of a processing set: light frames that aren't in the set but point at the same place with the same camera angle, with a map, their quality, and a button to add them.
+- Find Matching Frames on the page of a processing set: light frames that aren't in the set but point at the same place with the same camera angle, with a map, their quality, and a button to add them. Matches can be limited to those taken within 1 day to 1 year of the set's nearest night, as can mosaic panels.
 - **Find Mosaic Panels** on the page of a processing set: light frames beside those of the set, with at least 10% overlap and the same camera angle. Panels that only touch another panel are found too, so all of a 2x2 or 3x3 mosaic is. They are shown on a map, with the filters, hours and quality of each, and can be added to the set or put in a new one.
 - **Remove frames by quality** under each target of a processing set, with limits for star size, eccentricity and signal that you can change for that time. Only the links in the set's folder are removed.
 - The frames table of a processing set shows the size of the files, estimated from the dimensions of the frames, and has a **Remove** link for each filter and exposure, which asks first.

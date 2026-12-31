@@ -2,24 +2,32 @@
  * On the page of a processing set: light frames that aren't in it, but point at the same place with the same camera angle
  */
 
+const TIME_LIMITS = [[1, '1 day'], [7, '7 days'], [30, '30 days'], [60, '60 days'], [90, '90 days'], [365, '1 year']];
+
+// Days from a date to the nearest of some others
+const daysApart = (date, dates) => date ? Math.min(...dates.map(d => Math.round(Math.abs(new Date(d) - new Date(date)) / 86400000))) : Infinity;
+
 const MatchingFrames = {
     props: ['setId'],
     emits: ['added', 'calibration'],
 
-    data: () => ({ dashDate, dashLights, SessionPages, result: null, loading: false, error: '', framing: '', overlap: 0.8, turned: 5, sameRig: true,
+    data: () => ({ TIME_LIMITS, days: 0, dashDate, dashLights, SessionPages, result: null, loading: false, error: '', framing: '', overlap: 0.8, turned: 5, sameRig: true,
                    without: [], ticked: [], over: null, adding: false, message: '' }),
 
     computed: {
         // Each match with its best fit to the chosen framing, or to any of them
         all() {
+            const dates = this.result.framings.filter((f, i) => this.framing === '' || i === this.framing).flatMap(f => f.dates);
             return this.result.matches.map((m, index) => {
+                const apart = daysApart(m.date, dates);
                 const fits = m.fits.map((fit, i) => ({ ...fit, i })).filter(fit => this.framing === '' || fit.i === this.framing);
                 const fails = fits.map(fit => ({ ...fit, fails: {
                     overlap: fit.overlap < this.overlap,
                     turned: fit.turned > this.turned,
+                    time: this.days > 0 && apart > this.days,
                     rig: this.sameRig && !this.isSameRig(m, this.result.framings[fit.i]),
                 } })).sort((a, b) => this.count(a.fails) - this.count(b.fails) || b.overlap - a.overlap || a.turned - b.turned);
-                return { ...m, index, fit: fails[0] };
+                return { ...m, index, apart, fit: fails[0] };
             }).filter(m => m.fit.overlap > 0);
         },
         fitting() { return this.all.filter(m => !this.count(m.fit.fails)); },
@@ -31,7 +39,7 @@ const MatchingFrames = {
         fileIds() { return this.chosen.flatMap(m => m.filters.flatMap(f => f.file_ids)); },
         hidden() {
             const only = (key) => this.all.filter(m => m.fit.fails[key] && this.count(m.fit.fails) === 1).length;
-            return [[only('rig'), 'with other equipment'], [only('turned'), `turned more than ${this.turned}°`], [only('overlap'), 'with less overlap']]
+            return [[only('rig'), 'with other equipment'], [only('turned'), `turned more than ${this.turned}°`], [only('overlap'), 'with less overlap'], [only('time'), 'from another time']]
                 .filter(([n]) => n).map(([n, why]) => `${n} ${why}`).join(', ');
         },
 
@@ -75,6 +83,9 @@ const MatchingFrames = {
                         <label>Rotation
                             <select v-model.number="turned"><option v-for="n in [1, 2, 5, 10, 20]" :key="n" :value="n">within {{ n }}°</option><option :value="90">any</option></select>
                         </label>
+                        <label>Taken
+                            <select v-model.number="days"><option :value="0">any time</option><option v-for="[n, name] in TIME_LIMITS" :key="n" :value="n">within {{ name }}</option></select>
+                        </label>
                         <label class="match-check"><input v-model="sameRig" type="checkbox">Same camera and telescope</label>
                     </div>
                     <div v-if="filterNames.length > 1" class="flex flex-wrap items-center gap-x-5 text-sm">
@@ -107,7 +118,7 @@ const MatchingFrames = {
                                         <label :for="'match' + m.index" class="cursor-pointer">
                                             <strong>{{ m.date ? dashDate(m.date) : 'No date' }} · {{ m.name }}</strong> · {{ [m.camera, m.telescope].filter(Boolean).join(' · ') }}
                                             <span class="block">{{ total([m]) }} <span class="text-gray-600">({{ filtersOf(m) }})</span></span>
-                                            <span class="block text-gray-600">{{ Math.floor(m.fit.overlap * 100) }}% overlap, turned {{ m.fit.turned }}°<template v-if="!m.exact"> · approximate, from the position in the file headers</template></span>
+                                            <span class="block text-gray-600">{{ Math.floor(m.fit.overlap * 100) }}% overlap, turned {{ m.fit.turned }}°, {{ apartText(m.apart) }}<template v-if="!m.exact"> · approximate, from the position in the file headers</template></span>
                                             <span class="block text-gray-600">Quality: {{ qualityOf(m) }}</span>
                                         </label>
                                         <span v-if="m.sets.length" class="block text-gray-600">Used in <template v-for="([id, name], i) in m.sets" :key="id">{{ i ? ', ' : '' }}<a class="text-blue-600 hover:underline" :href="SessionPages.address('processing-set', id)" :target="SessionPages.tabOf('processing-set')">{{ name }}</a></template></span>
@@ -131,6 +142,8 @@ const MatchingFrames = {
 
     methods: {
         dashCount,
+        // From the nearest night of the set
+        apartText: (days) => !Number.isFinite(days) ? 'date unknown' : days ? `${dashCount(days, 'day')} apart` : 'same night',
         count: (fails) => Object.values(fails).filter(Boolean).length,
         isSameRig: (a, b) => a.camera === b.camera && a.telescope === b.telescope,
         filtersOf: ({ filters }) => filters.map(f => filters.length > 1 ? `${f.name} ${(f.seconds / 3600).toFixed(1)} h` : f.name).join(', '),

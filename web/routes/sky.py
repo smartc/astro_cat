@@ -280,7 +280,8 @@ def _describer(db: Session, db_service, panels: List[frame_matches.Panel]):
 
 
 def _framing(p: frame_matches.Panel, outline) -> dict:
-    return {**_panel(p), 'outline': outline, 'targets': sorted({display_name(f.object) for f in p.files}), 'lights': len(p.files)}
+    return {**_panel(p), 'outline': outline, 'targets': sorted({display_name(f.object) for f in p.files}), 'lights': len(p.files),
+            'dates': sorted({str(f.obs_date) for f in p.files if f.obs_date})}
 
 
 def _panel(p: frame_matches.Panel) -> dict:

@@ -8,11 +8,13 @@ const MosaicPanels = {
     props: ['setId'],
     emits: ['added', 'calibration'],
 
-    data: () => ({ dashDate, dashLights, SessionPages, result: null, loading: false, error: '', overlap: 0.1, turned: 5, sameRig: true,
+    data: () => ({ TIME_LIMITS, days: 0, dashDate, dashLights, SessionPages, result: null, loading: false, error: '', overlap: 0.1, turned: 5, sameRig: true,
                    without: [], ticked: [], over: null, adding: false, message: '' }),
 
     computed: {
         rigs() { return this.result.own.map(f => this.rig(f)); },
+
+        dates() { return this.result.own.flatMap(f => f.dates); },
 
         // How each panel is reached: { panel: its neighbour with the largest overlap among those nearer to the set }
         reached() {
@@ -21,7 +23,7 @@ const MosaicPanels = {
             while (last.length) {
                 const next = [];
                 for (const [i, panel] of panels.entries()) {
-                    if (reached.has(i) || (this.sameRig && !this.rigs.includes(this.rig(panel)))) continue;
+                    if (reached.has(i) || (this.sameRig && !this.rigs.includes(this.rig(panel))) || !panel.sessions.some(this.inTime)) continue;
                     const [best] = panel.neighbours.filter(n => last.includes(n.to) && this.fits(n)).sort((a, b) => b.overlap - a.overlap);
                     if (best) next.push([i, best]);
                 }
@@ -32,7 +34,7 @@ const MosaicPanels = {
         },
         // The panels in the order they were reached, with a letter each
         all() {
-            return [...this.reached].map(([index, from], i) => ({ ...this.result.panels[index], index, from, letter: this.letter(i) }));
+            return [...this.reached].map(([index, from], i) => ({ ...this.result.panels[index], sessions: this.result.panels[index].sessions.filter(this.inTime), index, from, letter: this.letter(i) }));
         },
         filterNames() {
             return [...new Set(this.all.flatMap(p => p.sessions.flatMap(s => s.filters.map(f => f.name))))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
@@ -49,9 +51,10 @@ const MosaicPanels = {
         // What the limits leave out of the panels that touch the set
         hidden() {
             const near = this.result.panels.filter((p, i) => !this.reached.has(i)).map(p => ({ p, n: p.neighbours.filter(n => typeof n.to === 'string') })).filter(({ n }) => n.length);
-            const other = near.filter(({ p }) => this.sameRig && !this.rigs.includes(this.rig(p))), rest = near.filter(x => !other.includes(x));
+            const other = near.filter(({ p }) => this.sameRig && !this.rigs.includes(this.rig(p))), late = near.filter(x => !other.includes(x) && !x.p.sessions.some(this.inTime));
+            const rest = near.filter(x => !other.includes(x) && !late.includes(x));
             const turned = rest.filter(({ n }) => n.some(n => n.overlap >= this.overlap));
-            return [[other.length, 'with other equipment'], [turned.length, `turned more than ${this.turned}°`], [rest.length - turned.length, 'with less overlap']]
+            return [[other.length, 'with other equipment'], [turned.length, `turned more than ${this.turned}°`], [rest.length - turned.length, 'with less overlap'], [late.length, 'from another time']]
                 .filter(([n]) => n).map(([n, why]) => `${n} ${why}`).join(', ');
         },
 
@@ -86,6 +89,9 @@ const MosaicPanels = {
                         </label>
                         <label>Rotation
                             <select v-model.number="turned"><option v-for="n in [2, 5, 10, 20]" :key="n" :value="n">within {{ n }}°</option><option :value="90">any</option></select>
+                        </label>
+                        <label>Taken
+                            <select v-model.number="days"><option :value="0">any time</option><option v-for="[n, name] in TIME_LIMITS" :key="n" :value="n">within {{ name }}</option></select>
                         </label>
                         <label class="match-check"><input v-model="sameRig" type="checkbox">Same camera and telescope</label>
                     </div>
@@ -128,7 +134,7 @@ const MosaicPanels = {
                                             <div v-for="s in p.sessions" :key="s.key" class="flex gap-2 py-1">
                                                 <input :id="'part' + s.key" type="checkbox" :checked="ticked.includes(s.key)" @change="tick([s], $event.target.checked)">
                                                 <div style="min-width: 0">
-                                                    <label :for="'part' + s.key" class="cursor-pointer">{{ s.date ? dashDate(s.date) : 'No date' }} · {{ total([s]) }} <span class="text-gray-600">({{ filtersOf(s) }})</span></label>
+                                                    <label :for="'part' + s.key" class="cursor-pointer">{{ s.date ? dashDate(s.date) : 'No date' }} · {{ total([s]) }} <span class="text-gray-600">({{ filtersOf(s) }}) · {{ apartText(daysApart(s.date, dates)) }}</span></label>
                                                     <span v-if="s.sets.length" class="block text-gray-600">Used in <template v-for="([id, name], i) in s.sets" :key="id">{{ i ? ', ' : '' }}<a class="text-blue-600 hover:underline" :href="SessionPages.address('processing-set', id)" :target="SessionPages.tabOf('processing-set')">{{ name }}</a></template></span>
                                                     <a class="block text-blue-600 hover:underline" :href="SessionPages.address('imaging-session', s.session_id)" :target="SessionPages.tabOf('imaging-session')">Imaging session</a>
                                                 </div>
@@ -157,12 +163,16 @@ const MosaicPanels = {
 
     methods: {
         dashCount,
+        daysApart,
         total: MatchingFrames.methods.total,
         filtersOf: MatchingFrames.methods.filtersOf,
         qualityOf: MatchingFrames.methods.qualityOf,
         useFilter: MatchingFrames.methods.useFilter,
         close: MatchingFrames.methods.close,
         add: MatchingFrames.methods.add,
+
+        apartText: MatchingFrames.methods.apartText,
+        inTime(session) { return !this.days || daysApart(session.date, this.dates) <= this.days; },
 
         rig: ({ camera, telescope }) => `${camera}|${telescope}`,
         fits(n) { return n.overlap >= this.overlap && n.turned <= this.turned; },
