@@ -184,24 +184,19 @@ const ProcessingSessionModals = {
 
                 this.showAddToNewModal = false;
                 app.clearSelection();
+                // Before the rest, as browsers only allow a new tab shortly after the click
+                SessionPages.open('processing-set', sessionId);
                 await app.loadProcessingSessions();
 
                 // REFRESH STATS AFTER ADDING FILES
                 await window.refreshStats();
 
-                // Close imaging session modal if open
-                if (app.$refs.sessionDetailModal && app.$refs.sessionDetailModal.showDetailModal) {
-                    app.$refs.sessionDetailModal.closeSessionDetails();
-                }
+                // On the page of an imaging session, which lists its sets
+                app.refreshPage?.();
 
                 // Close session search modal if open
                 if (app.$refs.sessionSearchModal && app.$refs.sessionSearchModal.show) {
                     app.$refs.sessionSearchModal.close();
-                }
-
-                // Open processing set details modal for the newly created session
-                if (app.$refs.processingDetailsModal && sessionId) {
-                    await app.$refs.processingDetailsModal.viewProcessingSession(sessionId);
                 }
 
             } catch (error) {
@@ -260,24 +255,19 @@ const ProcessingSessionModals = {
 
                 this.showAddToExistingSessionModal = false;
                 app.clearSelection();
+                // Before the rest, as browsers only allow a new tab shortly after the click
+                SessionPages.open('processing-set', sessionId);
                 await app.loadProcessingSessions();
 
                 // REFRESH STATS AFTER ADDING FILES
                 await window.refreshStats();
 
-                // Close imaging session modal if open
-                if (app.$refs.sessionDetailModal && app.$refs.sessionDetailModal.showDetailModal) {
-                    app.$refs.sessionDetailModal.closeSessionDetails();
-                }
+                // On the page of an imaging session, which lists its sets
+                app.refreshPage?.();
 
                 // Close session search modal if open
                 if (app.$refs.sessionSearchModal && app.$refs.sessionSearchModal.show) {
                     app.$refs.sessionSearchModal.close();
-                }
-
-                // Open processing set details modal for the updated session
-                if (app.$refs.processingDetailsModal && sessionId) {
-                    await app.$refs.processingDetailsModal.viewProcessingSession(sessionId);
                 }
 
             } catch (error) {
@@ -288,7 +278,7 @@ const ProcessingSessionModals = {
         
         /**
          * Pre-select files for adding to a processing set
-         * Called from imaging session detail modal
+         * Called from the page of an imaging session
          * @param {Array} fileIds - Array of file IDs to pre-select
          * @param {String} suggestedName - Suggested name for the session
          */

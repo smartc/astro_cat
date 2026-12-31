@@ -155,7 +155,7 @@ async def get_processing_session_ids(
 ):
     """
     Get all processing set IDs matching the filters.
-    Used for navigation in the session detail modal.
+    Used by the previous and next buttons on the page of one of them.
     Returns sessions in descending creation date order.
     """
     try:

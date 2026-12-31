@@ -38,6 +38,13 @@ const SESSION_STATUS = {
 };
 
 // Buttons where one is chosen, such as All / Finished / Processing
+// How much of the light frames, of a session or one of its targets, is in processing sets
+const lightsUse = (lights, used) => {
+    if (!used) return { label: 'Not used', style: NOT_USED };
+    if (used < lights) return { label: `Partly used: ${used} of ${lights} lights`, style: 'background: #dbeafe; color: #1e40af' };
+    return { label: 'Used', style: 'background: #dcfce7; color: #166534' };
+};
+
 const DashSwitch = {
     props: ['modelValue', 'options', 'label'],
     emits: ['update:modelValue'],
@@ -55,6 +62,17 @@ const dashLights = (lights, seconds) => {
 };
 
 // A thumbnail, or a few words when there is none
+// v changes when a picture does, so that it's fetched again
+const thumbnailAddresses = (v) => {
+    const session = id => encodeURIComponent(id);
+    return {
+        target: key => `/api/thumbnails/target?name=${encodeURIComponent(key)}&v=${v}`,
+        imagingSession: (id, target) => `/api/thumbnails/imaging-session/${session(id)}?target=${encodeURIComponent(target)}`,
+        processingSession: id => `/api/thumbnails/processing-session/${session(id)}?v=${v}`,
+        finalImage: (id, file) => `/api/thumbnails/processing-session/${session(id)}?file=${encodeURIComponent(file)}`,
+    };
+};
+
 const DashPicture = {
     props: ['src', 'alt', 'empty'],
     emits: ['ready', 'failed'],

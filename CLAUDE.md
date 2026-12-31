@@ -135,6 +135,8 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 
 Each file corresponds to a logical API group mounted in `web/app.py`. All routes return JSON, except the thumbnails in `overview.py`, which also serves targets and imaging history. The frontend in `static/` is a Vue 3 SPA that calls these endpoints via `static/js/services/api-service.js`.
 
+One imaging session or processing set has a page of its own (`/imaging-session?id=`, `/processing-set?id=`): `static/session.html` with `static/js/session-page.js` as its root. Open them through `static/js/services/session-pages.js`, which reuses one browser tab for each kind and tells the other tabs about changes. Shared dialogs run under both roots, so what they use of `$root` must exist in both.
+
 ### Configuration
 
 `config.json` (from template) is the sole config file. Key sections:

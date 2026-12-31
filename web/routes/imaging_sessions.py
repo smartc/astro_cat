@@ -491,7 +491,7 @@ async def get_imaging_session_ids(
 ):
     """
     Get all imaging session IDs matching the filters.
-    Used for navigation in the session detail modal.
+    Used by the previous and next buttons on the page of one of them.
     Returns sessions in descending date order.
     """
     try:

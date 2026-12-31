@@ -1,54 +1,40 @@
 /**
- * Processing Set Details Modal Component
- * ONLY CHANGED: Updated processed files stats tables to match imaging sessions table style
- * and added formatBytes() function for smart file size formatting
+ * The page of one processing set
  */
 
-const ProcessingSessionDetailsModal = {
+const ProcessingSetPage = {
     template: `
-        <div v-if="showSessionDetailsModal" data-dialog class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 250;">
-            <div class="bg-white rounded-lg w-full max-w-6xl max-h-[90vh] overflow-hidden flex flex-col">
-                <!-- Modal Header with Starfield -->
-                <div class="relative text-white p-4" style="min-height: 80px;">
-                    <starfield-background :num-stars="30" :min-size="0.3" :max-size="0.7"></starfield-background>
-                    <div class="relative z-10">
-                        <div class="flex justify-between items-center">
-                            <h2 class="text-xl font-bold">Processing Set Details</h2>
-                            <button data-dialog-close aria-label="Close" @click="closeSessionDetailsModal" class="text-white hover:text-gray-200">
-                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-                                </svg>
-                            </button>
-                        </div>
-                        <!-- Session ID (clickable to copy) -->
-                        <div v-if="currentSessionDetails" class="mt-2 text-sm">
-                            <span class="text-gray-200 mr-2">🆔 Set ID:</span>
-                            <code @click="copySessionIdToClipboard" 
-                                  class="bg-white bg-opacity-20 px-2 py-1 rounded cursor-pointer hover:bg-opacity-30 transition-colors"
-                                  title="Click to copy the set ID">
-                                {{ currentSessionDetails.id }}
-                            </code>
-                        </div>
-                        <!-- WebDAV Path (clickable to copy) -->
-                        <div v-if="webdavStatus && webdavStatus.running && nativeFilePath" class="mt-2 text-sm">
-                            <span class="text-gray-200 mr-2">📂 Quick Access:</span>
-                            <code @click="copyPathToClipboard" 
-                                  class="break-all bg-white bg-opacity-20 px-2 py-1 rounded cursor-pointer hover:bg-opacity-30 transition-colors"
-                                  title="Click to copy path">
-                                {{ nativeFilePath }}
-                            </code>
-                        </div>
-                    </div>
+        <div data-dialog>
+            <div class="session-bar">
+                <div class="session-bar-title">
+                    <p class="text-sm text-gray-600">Processing Set</p>
+                    <h2 class="text-xl font-bold">{{ title }}</h2>
+                    <p v-if="shownId" class="text-sm">
+                        <code @click="copySessionIdToClipboard" class="copy-code" title="Click to copy the ID">{{ shownId }}</code>
+                    </p>
+                    <p v-if="currentSessionDetails && webdavStatus?.running && nativeFilePath" class="mt-1 text-sm">
+                        <span class="text-gray-600 mr-1">Folder</span>
+                        <code @click="copyPathToClipboard" class="copy-code break-all" title="Click to copy the folder">{{ nativeFilePath }}</code>
+                    </p>
                 </div>
-                
-                <!-- Modal Body -->
-                <div class="flex-1 overflow-y-auto p-6" style="max-height: calc(90vh - 200px);">
+                <div class="session-bar-buttons">
+                    <span v-if="index >= 0" class="text-sm text-gray-600 whitespace-nowrap">{{ index + 1 }} of {{ $root.ids.length }}</span>
+                    <button type="button" data-dialog-prev class="dash-button" :disabled="index < 1" @click="$root.goTo($root.ids[index - 1])">← Previous</button>
+                    <button type="button" data-dialog-next class="dash-button" :disabled="index < 0 || index >= $root.ids.length - 1" @click="$root.goTo($root.ids[index + 1])">Next →</button>
+                    <button v-if="currentSessionDetails && webdavStatus?.running" type="button" class="dash-button" @click="openFileBrowser">Browse Files</button>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-lg shadow p-6">
                     <!-- Loading State -->
                     <div v-if="sessionDetailsLoading" class="flex justify-center items-center py-12">
                         <div class="spinner"></div>
                         <span class="ml-3 text-gray-600">Loading set details...</span>
                     </div>
                     
+                    <p v-else-if="deleted" class="py-8 text-center text-gray-600">This processing set was deleted. <a href="/?tab=processing-sessions" class="text-blue-600 hover:underline">All processing sets</a></p>
+                    <p v-else-if="loadError" class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700" role="alert">{{ loadError }}</p>
+
                     <div v-else-if="currentSessionDetails">
                         <!-- Session-Level Summary -->
                         <div class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-6 border border-blue-200 mb-6">
@@ -357,7 +343,7 @@ const ProcessingSessionDetailsModal = {
                                                     <tr v-for="session in imagingSessions.light" :key="session.session_id" 
                                                         class="border-b border-purple-100 hover:bg-purple-50">
                                                         <td class="py-2 px-3">
-                                                            <a @click="viewImagingSession(session.session_id)" 
+                                                            <a :href="SessionPages.address('imaging-session', session.session_id)" :target="SessionPages.tabOf('imaging-session')" 
                                                                class="text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
                                                                 {{ session.session_id }}
                                                             </a>
@@ -395,7 +381,7 @@ const ProcessingSessionDetailsModal = {
                                                     <tr v-for="session in imagingSessions.calibration" :key="session.session_id" 
                                                         class="border-b border-purple-100 hover:bg-purple-50">
                                                         <td class="py-2 px-3">
-                                                            <a @click="viewImagingSession(session.session_id)" 
+                                                            <a :href="SessionPages.address('imaging-session', session.session_id)" :target="SessionPages.tabOf('imaging-session')" 
                                                                class="text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
                                                                 {{ session.session_id }}
                                                             </a>
@@ -549,49 +535,18 @@ const ProcessingSessionDetailsModal = {
                             <button type="button" class="dash-button small danger" @click="deleteSession">Delete Set…</button>
                         </div>
                     </div>
-                </div>
-
-                <!-- Modal Footer with Navigation -->
-                <div class="bg-gray-50 p-4 border-t border-gray-200">
-                    <div class="flex flex-wrap gap-2 justify-between items-center">
-                        <!-- Navigation Buttons -->
-                        <div class="flex flex-wrap gap-2">
-                            <button data-dialog-prev @click="navigateToPrevSession" 
-                                    :disabled="!hasPreviousSession"
-                                    :class="hasPreviousSession ? 'btn btn-blue' : 'btn btn-gray cursor-not-allowed'"
-                                    class="text-sm">
-                                ← Previous Set
-                            </button>
-                            <button data-dialog-next @click="navigateToNextSession" 
-                                    :disabled="!hasNextSession"
-                                    :class="hasNextSession ? 'btn btn-blue' : 'btn btn-gray cursor-not-allowed'"
-                                    class="text-sm">
-                                Next Set →
-                            </button>
-                        </div>
-
-                        <!-- Action Buttons -->
-                        <div class="flex flex-wrap gap-2">
-                            <button v-if="webdavStatus && webdavStatus.running" 
-                                    @click="openFileBrowser" 
-                                    class="btn btn-green text-sm">
-                                📂 Browse Files
-                            </button>
-                            <button @click="closeSessionDetailsModal" class="btn btn-gray text-sm">Close</button>
-                        </div>
-                    </div>
-                </div>
             </div>
         </div>
     `,
     
     data() {
         return {
-            showSessionDetailsModal: false,
+            SessionPages,
+            shownId: null,
+            deleted: false,
+            loadError: null,
             currentSessionDetails: null,
             sessionDetailsLoading: false,
-            allSessionIds: [],  
-            currentSessionIndex: -1,
             webdavStatus: null,
             webdavInfo: null,
             nativeFilePath: null,
@@ -625,7 +580,6 @@ const ProcessingSessionDetailsModal = {
     },
 
     components: {
-        'starfield-background': StarfieldBackground,
         'dash-picture': DashPicture,
         'sky-picture': SkyPicture,
         'sky-framings': SkyFramings,
@@ -650,14 +604,14 @@ const ProcessingSessionDetailsModal = {
                 failed: `Not saved, and the file is unchanged: ${this.saving?.message}`,
             }[this.saving?.state] || '';
         },
-        hasPreviousSession() {
-            return this.currentSessionIndex > 0;
-        },
-        hasNextSession() {
-            return this.currentSessionIndex < this.allSessionIds.length - 1;
-        }
+        title() { return this.currentSessionDetails?.name || (this.deleted ? 'Deleted' : this.loadError ? 'Not found' : '…'); },
+        index() { return this.$root.ids.indexOf(this.shownId); },
     },
-    
+
+    watch: {
+        title(title) { document.title = `${title} - AstroCat`; },
+    },
+
     methods: {
         async setAdopted(adopted) {
             const sessionId = this.currentSessionDetails.id;
@@ -689,34 +643,62 @@ const ProcessingSessionDetailsModal = {
             this.$parent.loadProcessingSessions();
         },
 
-        async viewProcessingSession(sessionId, allSessionIds = []) {
+        async show(sessionId) {
+            this.shownId = sessionId;
+            this.sessionDetailsLoading = true;
+            this.deleted = false;
+            this.loadError = null;
             try {
-                this.sessionDetailsLoading = true;
-                this.showSessionDetailsModal = true;
-                this.allSessionIds = allSessionIds;
-                this.currentSessionIndex = allSessionIds.indexOf(sessionId);
-                
-                const response = await ApiService.processingSessions.getById(sessionId);
-                this.currentSessionDetails = response.data;
-                this.astrobinInput = this.currentSessionDetails.astrobin_url ? null : '';
+                const { data } = await ApiService.processingSessions.getById(sessionId);
+                // The next set may have been opened meanwhile
+                if (this.shownId !== sessionId) return;
+                this.currentSessionDetails = data;
+                this.astrobinInput = data.astrobin_url ? null : '';
+                this.webdavInfo = this.nativeFilePath = this.imagingSessions = this.processedFilesStats = this.historyImages = null;
                 this.loadFinalImages(sessionId);
                 this.quality = null;
-                ApiService.quality.ofProcessingSet(sessionId)
-                    .then(({ data }) => { if (this.currentSessionDetails?.id === sessionId) this.quality = data; })
-                    .catch(error => console.error('Error loading the quality of the frames:', error));
-                
+                this.loadQuality(sessionId);
+
                 await this.loadWebDAVInfo(sessionId);
                 await this.checkBackupStatus();
                 await this.loadImagingSessions(sessionId);
                 await this.loadProcessedFileStats(sessionId);
-                
             } catch (error) {
-                console.error('Error loading session details:', error);
-                this.closeSessionDetailsModal();
-                alert(`Failed to load the set: ${error.response?.data?.detail || error.message}`);
+                if (this.shownId !== sessionId) return;
+                console.error('Error loading set details:', error);
+                this.currentSessionDetails = null;
+                this.loadError = error.response?.status === 404 ? 'There is no processing set with this ID.'
+                    : `Failed to load the set: ${error.response?.data?.detail || error.message}`;
             } finally {
-                this.sessionDetailsLoading = false;
+                if (this.shownId === sessionId) this.sessionDetailsLoading = false;
             }
+        },
+
+        loadQuality(sessionId) {
+            ApiService.quality.ofProcessingSet(sessionId)
+                .then(({ data }) => { if (this.currentSessionDetails?.id === sessionId) this.quality = data; })
+                .catch(error => console.error('Error loading the quality of the frames:', error));
+        },
+
+        // The same set again, without hiding what is shown or typed
+        async refresh() {
+            const id = this.shownId;
+            if (!this.currentSessionDetails || this.sessionDetailsLoading) return;
+            try {
+                const { data } = await ApiService.processingSessions.getById(id);
+                if (this.shownId !== id || this.sessionDetailsLoading) return;
+                this.currentSessionDetails = data;
+                this.loadQuality(id);
+                await Promise.all([this.refreshPicture(id), this.loadImagingSessions(id, true), this.loadProcessedFileStats(id)]);
+            } catch (error) {
+                console.error('Error refreshing the set:', error);
+                if (error.response?.status === 404 && this.shownId === id) this.showDeleted();
+            }
+        },
+
+        showDeleted() {
+            this.currentSessionDetails = null;
+            this.deleted = true;
         },
 
         async editAstrobinUrl() {
@@ -792,16 +774,18 @@ const ProcessingSessionDetailsModal = {
                 await ApiService.processingSessions.setThumbnail(sessionId, file);
                 if (!this.savingNow) this.saving = null;
                 this.$root.pictureVersion++;
+                SessionPages.changed({ picture: true });
                 await this.refreshPicture(sessionId);
             } catch (error) {
                 alert(`Failed to change the image: ${error.response?.data?.detail || error.message}`);
             }
         },
 
-        async loadImagingSessions(sessionId) {
-            this.imagingSessionsLoading = true;
+        async loadImagingSessions(sessionId, quiet = false) {
+            this.imagingSessionsLoading = !quiet;
             try {
                 const response = await ApiService.processingSessions.getFiles(sessionId);
+                if (this.shownId !== sessionId) return;
                 const files = response.data;
                 
                 const sessionMap = new Map();
@@ -851,29 +835,6 @@ const ProcessingSessionDetailsModal = {
                 this.imagingSessions = { light: [], calibration: [] };
             } finally {
                 this.imagingSessionsLoading = false;
-            }
-        },
-
-        async viewImagingSession(sessionId) {
-            const app = this.$root;
-            try {
-                const response = await fetch('/api/imaging-sessions/ids');
-                const data = await response.json();
-                const allSessionIds = data.session_ids || [];
-                
-                this.closeSessionDetailsModal();
-                
-                setTimeout(() => {
-                    if (app.$refs.sessionDetailModal) {
-                        app.$refs.sessionDetailModal.viewSessionDetails(sessionId, allSessionIds);
-                    } else {
-                        console.error('Imaging session modal ref not found');
-                    }
-                }, 100);
-                
-            } catch (error) {
-                console.error('Error opening imaging session modal:', error);
-                alert('Failed to open imaging session details');
             }
         },
 
@@ -966,32 +927,6 @@ const ProcessingSessionDetailsModal = {
             }
         },
 
-        async navigateToPrevSession() {
-            if (this.hasPreviousSession) {
-                this.sessionDetailsLoading = true;
-                const prevSessionId = this.allSessionIds[this.currentSessionIndex - 1];
-                await this.viewProcessingSession(prevSessionId, this.allSessionIds);
-            }
-        },
-        
-        async navigateToNextSession() {
-            if (this.hasNextSession) {
-                this.sessionDetailsLoading = true;
-                const nextSessionId = this.allSessionIds[this.currentSessionIndex + 1];
-                await this.viewProcessingSession(nextSessionId, this.allSessionIds);
-            }
-        },
-        
-        closeSessionDetailsModal() {
-            this.showSessionDetailsModal = false;
-            this.currentSessionDetails = null;
-            this.sessionDetailsLoading = false;
-            this.webdavInfo = null;
-            this.nativeFilePath = null;
-            this.imagingSessions = null;
-            this.imagingSessionsLoading = false;
-        },
-        
         deleteSession() {
             this.$root.$refs.deleteSessionDialog.ask(this.currentSessionDetails.id);
         },
@@ -999,7 +934,6 @@ const ProcessingSessionDetailsModal = {
         findCalibrationFromDetails() {
             const app = this.$root;
             app.findCalibrationFiles(this.currentSessionDetails.id, this.currentSessionDetails.name);
-            this.closeSessionDetailsModal();
         },
 
         async groupFlats() {
@@ -1019,7 +953,7 @@ const ProcessingSessionDetailsModal = {
 
                 const result = (await ApiService.processingSessions.groupFlats(id)).data;
                 alert(`Moved ${result.moved} files into ${result.groups.length} folders.\n\nIn WBPP, add the raw folder and use FLATSET as a grouping keyword (Pre only).`);
-                await this.viewProcessingSession(id, this.allSessionIds);
+                await this.show(id);
             } catch (error) {
                 console.error('Error grouping flats:', error);
                 alert(`Failed to group flats: ${error.response?.data?.detail || error.message}`);
@@ -1029,10 +963,7 @@ const ProcessingSessionDetailsModal = {
         openCalibrationScoring() {
             const id   = this.currentSessionDetails.id;
             const name = this.currentSessionDetails.name;
-            this.closeSessionDetailsModal();
-            this.$nextTick(() => {
-                this.$root.$refs.calibrationScoringModal.runScoring(id, name);
-            });
+            this.$root.$refs.calibrationScoringModal.runScoring(id, name);
         },
 
         openMarkdownEditor() {
@@ -1040,7 +971,6 @@ const ProcessingSessionDetailsModal = {
             const sessionName = this.currentSessionDetails.name.trim();
             const url = `/editor?session_id=${sessionId}&session_name=${encodeURIComponent(sessionName)}`;
             window.open(url, '_blank');
-            this.closeSessionDetailsModal();
         },
 
         // The target's frames by filter and exposure. The used ones are those in the set's picture if it was
@@ -1107,7 +1037,7 @@ const ProcessingSessionDetailsModal = {
             }
             this.$root.loadProcessingSessions();
             this.$root.loadImagingSessions();
-            if (this.currentSessionDetails?.id === id) await this.viewProcessingSession(id, this.allSessionIds);
+            if (this.currentSessionDetails?.id === id) await this.show(id);
             await window.refreshStats();
         },
 
@@ -1140,7 +1070,7 @@ const ProcessingSessionDetailsModal = {
                     alert(message);
                 }
                 
-                await this.viewProcessingSession(this.currentSessionDetails.id, this.allSessionIds);
+                await this.show(this.currentSessionDetails.id);
                 await window.refreshStats();
                 
             } catch (error) {
@@ -1180,7 +1110,7 @@ const ProcessingSessionDetailsModal = {
             this.loadingProcessedStats = true;
             try {
                 const response = await fetch(`/api/processed-files/session/${sessionId}/stats`);
-                if (response.ok) {
+                if (response.ok && this.shownId === sessionId) {
                     this.processedFilesStats = await response.json();
                 }
             } catch (error) {
@@ -1304,4 +1234,4 @@ const ProcessingSessionDetailsModal = {
     },
 };
 
-window.ProcessingSessionDetailsModal = ProcessingSessionDetailsModal;
+window.ProcessingSetPage = ProcessingSetPage;

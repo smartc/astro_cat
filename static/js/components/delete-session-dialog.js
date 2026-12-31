@@ -100,7 +100,7 @@ const DeleteSessionDialog = {
                 this.deleting = false;
             }
             this.close();
-            this.$root.$refs.processingDetailsModal.closeSessionDetailsModal();
+            this.$root.$refs.page.showDeleted();
             this.$root.loadProcessingSessions();
             await window.refreshStats();
         },

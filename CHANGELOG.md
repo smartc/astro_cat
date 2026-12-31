@@ -2,8 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- Imaging sessions and processing sets open as full pages instead of dialogs. Each has a browser tab of its own, which is used again for the next one you open. The pages have their own address, so you can bookmark them, and the lists in the other tabs follow the changes you make there.
+
 ### Fixed
 
+- The status menu in the list of processing sets went back to the old status for a moment after a change.
 - The acquisition CSV counted every frame in the processing set when the PixInsight project no longer had the images that a final image was combined from. The number now comes from another version made from the same stacks, the masters in the set's `intermediate` folder, or WBPP's log. If none of them says which frames were stacked, Final Images shows a warning.
 
 ### Added

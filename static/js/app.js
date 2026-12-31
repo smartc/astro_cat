@@ -5,9 +5,13 @@ window.refreshStats = async function() {
     if (app) {
         await app.loadStats();
     }
+    SessionPages.changed();
 };
 
 const { createApp } = Vue;
+
+// Coming here through the header of such a page, its tab is no longer the one for the next session or set
+if (window.name.startsWith('astrocat-')) window.name = '';
 
 createApp({
     components: {
@@ -22,11 +26,8 @@ createApp({
         'equipment-tab': EquipmentTab,
         'configuration-tab': ConfigurationTab,
         'account-tab': AccountTab,
-        'imaging-session-detail-modal': ImagingSessionDetailModal,
         'calibration-modal': CalibrationModalComponent,
-        'delete-session-dialog': DeleteSessionDialog,
         'add-to-set-dialog': AddToSetDialog,
-        'processing-session-details-modal': ProcessingSessionDetailsModal,
         'calibration-scoring-modal': CalibrationScoringModal,
         'processing-session-modals': ProcessingSessionModals,
         'session-search-modal': SessionSearchModal,
@@ -77,17 +78,7 @@ createApp({
         ...FilesBrowserComponent.computed,
         ...ImagingSessionsComponent.computed,
 
-        // Addresses of the thumbnails
-        thumbnail() {
-            const v = this.pictureVersion;
-            const session = id => encodeURIComponent(id);
-            return {
-                target: key => `/api/thumbnails/target?name=${encodeURIComponent(key)}&v=${v}`,
-                imagingSession: (id, target) => `/api/thumbnails/imaging-session/${session(id)}?target=${encodeURIComponent(target)}`,
-                processingSession: id => `/api/thumbnails/processing-session/${session(id)}?v=${v}`,
-                finalImage: (id, file) => `/api/thumbnails/processing-session/${session(id)}?file=${encodeURIComponent(file)}`,
-            };
-        },
+        thumbnail() { return thumbnailAddresses(this.pictureVersion); },
     },
     
     methods: {
@@ -230,27 +221,8 @@ createApp({
         // Modal Interaction Methods
         // ===================
         
-        async viewSessionDetails(sessionId) {
-            // Get all session IDs matching current filters for navigation
-            try {
-                const idsResponse = await ApiService.imagingSessions.getIds(this.imagingSessionQueryParams());
-                const allSessionIds = idsResponse.data.session_ids;
-                
-                // Open modal with session IDs for navigation
-                this.$refs.sessionDetailModal.viewSessionDetails(sessionId, allSessionIds);
-            } catch (error) {
-                console.error('Error loading session IDs for navigation:', error);
-                // Fallback: just show current session without navigation
-                this.$refs.sessionDetailModal.viewSessionDetails(sessionId, [sessionId]);
-            }
-        },
-        
         findCalibrationFiles(sessionId, sessionName) {
             this.$refs.calibrationModal.findCalibrationFiles(sessionId, sessionName);
-        },
-        
-        viewProcessingSession(sessionId) {
-            this.$refs.processingDetailsModal.viewProcessingSession(sessionId);
         },
         
         showCreateProcessingSessionModal() {
@@ -442,6 +414,14 @@ createApp({
         await this.loadProcessingSessions();
 
         window.vueApp = this;
+
+        // A change on the page of a session or set, in another tab
+        SessionPages.onChange(({ picture }) => {
+            if (picture) this.pictureVersion++;
+            this.loadStats();
+            this.loadImagingSessions();
+            this.loadProcessingSessions();
+        });
         
         this.statsRefreshInterval = setInterval(() => {
             this.loadStats();

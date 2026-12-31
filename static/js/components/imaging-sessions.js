@@ -13,6 +13,22 @@ const emptyImagingSessionFilters = () => ({
     used: '',
 });
 
+// Filters in the form that the list and the previous and next buttons send them
+const imagingSessionParams = (f) => {
+    const list = (k) => (f[k].length > 0 ? f[k].join(',') : undefined);
+    return {
+        id_contains: f.id?.trim() || undefined,
+        date_start: f.date_start || undefined,
+        date_end: f.date_end || undefined,
+        objects: list('objects'),
+        cameras: list('cameras'),
+        telescopes: list('telescopes'),
+        filters: list('filters'),
+        frame_types: list('frame_types'),
+        used: f.used || undefined,
+    };
+};
+
 window.ImagingSessionsComponent = {
     data() {
         return {
@@ -41,22 +57,9 @@ window.ImagingSessionsComponent = {
         // Imaging Sessions Methods
         // ===================
 
-        // Query params shared by the list and the detail-modal navigation id list
-        imagingSessionQueryParams() {
-            const f = this.imagingSessionFilters;
-            const list = (k) => (f[k].length > 0 ? f[k].join(',') : undefined);
-            return {
-                id_contains: f.id.trim() || undefined,
-                date_start: f.date_start || undefined,
-                date_end: f.date_end || undefined,
-                objects: list('objects'),
-                cameras: list('cameras'),
-                telescopes: list('telescopes'),
-                filters: list('filters'),
-                frame_types: list('frame_types'),
-                used: f.used || undefined,
-            };
-        },
+        imagingSessionQueryParams() { return imagingSessionParams(this.imagingSessionFilters); },
+
+        imagingSessionAddress(id) { return SessionPages.address('imaging-session', id, this.imagingSessionQueryParams()); },
 
         async loadImagingSessions() {
             // A slow reply must not replace the list of a filter chosen after it
@@ -113,21 +116,7 @@ window.ImagingSessionsComponent = {
             this.applyImagingSessionFilters();
         },
 
-        async viewSessionDetails(sessionId) {
-            // Get all session IDs matching current filters for navigation
-            try {
-                const idsResponse = await ApiService.imagingSessions.getIds(this.imagingSessionQueryParams());
-                const allSessionIds = idsResponse.data.session_ids;
-
-                // Open modal with session IDs for navigation
-                this.$refs.sessionDetailModal.viewSessionDetails(sessionId, allSessionIds);
-            } catch (error) {
-                console.error('Error loading session IDs for navigation:', error);
-                // Fallback: just show current session without navigation
-                this.$refs.sessionDetailModal.viewSessionDetails(sessionId, [sessionId]);
-            }
-        },
-
+        viewSessionDetails(id) { SessionPages.open('imaging-session', id, this.imagingSessionQueryParams()); },
     }
 };
 
