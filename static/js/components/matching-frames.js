@@ -1,13 +1,13 @@
 /**
  * On the page of a processing set: light frames that aren't in it, but point at the same place with the
- * same camera angle. That is a mosaic of 1×1. For a larger one, the panels around the set are found too.
+ * same camera angle. For a mosaic, the panels around the set are found too.
  *
  * A panel counts when it overlaps the set, or another panel that counts. So a corner of a mosaic is found
  * through the panels between it and the set.
  */
 
 const TIME_LIMITS = [[1, '1 day'], [7, '7 days'], [30, '30 days'], [60, '60 days'], [90, '90 days'], [365, '1 year']];
-const MOSAICS = [[1, '1×1'], [2, 'up to 2×2'], [3, 'up to 3×3'], [Infinity, 'any size']];
+const MOSAICS = [[2, 'up to 2×2'], [3, 'up to 3×3'], [Infinity, 'any size']];
 
 // Days from a date to the nearest of some others
 const daysApart = (date, dates) => date ? Math.min(...dates.map(d => Math.round(Math.abs(new Date(d) - new Date(date)) / 86400000))) : Infinity;
@@ -17,10 +17,13 @@ const MatchingFrames = {
     emits: ['added', 'calibration'],
 
     data: () => ({ TIME_LIMITS, MOSAICS, dashDate, dashLights, SessionPages, result: null, loading: false, error: '',
-                   size: 1, framing: '', overlap: 0.8, shared: 0.1, turned: 5, days: 0, sameRig: true, rig: '', solving: false,
+                   mosaic: false, mosaicSize: 2, framing: '', overlap: 0.8, shared: 0.1, turned: 5, days: 0, sameRig: true, rig: '', solving: false,
                    without: [], ticked: [], over: null, adding: false, message: '' }),
 
     computed: {
+        // Without a mosaic, only the set's own panel is wanted
+        size() { return this.mosaic ? this.mosaicSize : 1; },
+
         // The framings of the set to compare with, with their numbers
         own() { return this.result.framings.map((f, i) => ({ ...f, i })).filter(f => this.framing === '' || f.i === this.framing); },
         dates() { return this.own.flatMap(f => f.dates); },
@@ -111,12 +114,13 @@ const MatchingFrames = {
                 <h4 class="text-sm font-semibold">Matching frames</h4>
                 <button v-if="result || loading" type="button" class="dash-button small" :disabled="adding" @click="close">{{ chosen.length || loading ? 'Cancel' : 'Close' }}</button>
             </div>
-            <p class="text-sm text-gray-600 mt-1">Light frames that aren't in this set, but point at the same place with the same camera angle. Choose a larger mosaic to find the panels around it too. The name of their target doesn't matter.</p>
+            <p class="text-sm text-gray-600 mt-1">Light frames that aren't in this set, but point at the same place with the same camera angle. Tick Mosaic to find the panels around it too. The name of their target doesn't matter.</p>
             <div v-if="!result" class="match-limits">
-                <label>Mosaic
-                    <select v-model="size"><option v-for="[n, name] in MOSAICS" :key="n" :value="n">{{ name }}</option></select>
-                </label>
                 <button type="button" class="dash-button small" :disabled="loading" @click="search">{{ loading ? 'Searching…' : 'Find matching frames' }}</button>
+                <span class="match-check">
+                    <label class="match-check"><input v-model="mosaic" type="checkbox">Mosaic</label>
+                    <select v-if="mosaic" v-model="mosaicSize" aria-label="Size of the mosaic"><option v-for="[n, name] in MOSAICS" :key="n" :value="n">{{ name }}</option></select>
+                </span>
             </div>
             <p v-if="error" role="alert" class="mt-3 text-sm text-red-700">{{ error }}</p>
 
@@ -129,9 +133,10 @@ const MatchingFrames = {
                 <template v-else>
                     <p v-if="result.image" class="mt-3 text-sm">This set has no light frames to compare with, so its final image is used: <span class="break-all">{{ result.image }}</span>. Overlap is a part of the image or of the light frame, whichever is smaller.</p>
                     <div class="match-limits">
-                        <label>Mosaic
-                            <select v-model="size"><option v-for="[n, name] in MOSAICS" :key="n" :value="n">{{ name }}</option></select>
-                        </label>
+                        <span class="match-check">
+                            <label class="match-check"><input v-model="mosaic" type="checkbox">Mosaic</label>
+                            <select v-if="mosaic" v-model="mosaicSize" aria-label="Size of the mosaic"><option v-for="[n, name] in MOSAICS" :key="n" :value="n">{{ name }}</option></select>
+                        </span>
                         <label v-if="result.framings.length > 1">Compare with
                             <select v-model="framing">
                                 <option value="">Any framing of this set</option>
