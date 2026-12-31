@@ -249,7 +249,7 @@ const SkyFramings = {
                     <p class="text-xs text-gray-600 mt-1">North is up, east is left. {{ arcminutes(map.field[0]) }} across.<template v-if="map.final"> The dashed line is the final image.</template></p>
                 </div>
                 <div style="flex: 1 1 300px; min-width: 0">
-                    <ul>
+                    <ul class="framing-list">
                         <li v-for="(f, i) in rows" :key="i" class="px-2 py-2 border-b border-gray-100" :class="{ 'framing-marked': map && f.index !== null && marked === f.index }" @mouseenter="over = f.index" @mouseleave="over = null">
                             <component :is="map && f.index !== null ? 'button' : 'span'" :type="map && f.index !== null ? 'button' : null" class="block w-full text-left text-sm" :aria-pressed="map && f.index !== null ? picked === f.index : null" @click="pick(f.index)" @focus="over = f.index" @blur="over = null">
                                 <strong v-if="map && f.index !== null">{{ f.index + 1 }}. </strong>{{ f.title }}

@@ -230,9 +230,8 @@ const ProcessingSetPage = {
                         </div>
 
                         <!-- How the lights are framed, and which imaging sessions they are from -->
-                        <session-sky v-if="framing?.framings.length" :key="'sky' + currentSessionDetails.id" class="bg-white border border-gray-200 rounded-lg p-4 mb-6" kind="processing-set" :id="currentSessionDetails.id"></session-sky>
-
                         <div v-if="framing && (framing.framings.length || framing.unplaced)" class="bg-white border border-gray-200 rounded-lg p-4 mb-6">
+                            <session-sky v-if="framing.framings.length" :key="'sky' + currentSessionDetails.id" class="mb-6" kind="processing-set" :id="currentSessionDetails.id"></session-sky>
                             <sky-framings :key="currentSessionDetails.id" :framings="framing.framings" :map="framing.map" :unplaced="framing.unplaced" :busy="removing" @remove="removeLights"></sky-framings>
                         </div>
 
