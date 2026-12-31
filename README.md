@@ -170,9 +170,9 @@ The labels come from the Messier, NGC, IC, Sharpless, Barnard and LDN catalogs a
 
 After an import, AstroCat measures the stars in each new light frame in the background, newest first: how large and how round they are, the signal of stars compared with the noise, and the brightness of the sky. The footer shows how far it is. It waits while files are uploaded, imported or moved, and only reads your files. The figures are kept in the catalog.
 
-**Final Images** in the processing set window lists each image in the set's `final` folder. It shows the steps from the PixInsight project, which it looks for in the `intermediate` folder, or from the XISF file. **Copy AstroBin description** has them as a short text, and the set's notes get them as a list. **Copy acquisition CSV** copies the details for AstroBin: on the image's page there, choose Edit, Acquisition, Import, and paste them. Check what it includes first, because not every image says which frames it was made from. Filters need their AstroBin ID on the Filters page. `python processing_history.py <image.xisf or project.pxiproject>` shows the steps on the command line.
+**Final Images** on a processing set's page lists each image in the set's `final` folder. It shows the steps from the PixInsight project, which it looks for in the `intermediate` folder, or from the XISF file. **Copy AstroBin description** has them as a short text, and the set's notes get them as a list. **Copy acquisition CSV** copies the details for AstroBin: on the image's page there, choose Edit, Acquisition, Import, and paste them. Check what it includes first, because not every image says which frames it was made from. Filters need their AstroBin ID on the Filters page. `python processing_history.py <image.xisf or project.pxiproject>` shows the steps on the command line.
 
-Open **Quality** under a target in the imaging session or processing set window to see them by filter, in a graph of every frame, and in a list of flagged frames. A frame is flagged when its stars are much larger than in the best quarter of your frames of the same target, equipment, filter and exposure, when they are stretched, or when their signal is weak. Flags only point out frames to look at. You can change the limits under **Frame Quality** on the Configuration page.
+Open **Quality** under a target on the page of an imaging session or processing set to see them by filter, in a graph of every frame, and in a list of flagged frames. A frame is flagged when its stars are much larger than in the best quarter of your frames of the same target, equipment, filter and exposure, when they are stretched, or when their signal is weak. Flags only point out frames to look at. You can change the limits under **Frame Quality** on the Configuration page.
 
 ## Processing sets
 
@@ -184,11 +184,13 @@ A processing set collects the files for one project in its own folder. Files are
 4. **Save results** in the set's `intermediate` or `final` folder. They are picked up the next time you back up processed files, or run `python main.py scan processed --all-sets`.
 5. **Track progress** with the set's status and Markdown notes.
 
+**Find Matching Frames** looks for light frames that aren't in the set but point at the same place with the same camera angle, whatever their target is called. You choose how much they must overlap, how far they may be turned, and whether to include other cameras and telescopes. A frame turned by half a circle counts as the same, as it was taken on the other side of the meridian. It needs the positions that the astrometry server found (see the Configuration page). Tick the ones you want and add them, then use Find Calibration.
+
 **Calibration Scoring** rates how well the calibration frames in the set suit its lights.
 
-To take light frames out of a set, tick them under **Framing of the light frames** in its window, by imaging session and target. Calibration that nothing else in the set needs goes with them. Only the links are removed, never your original files.
+To take light frames out of a set, tick them under **Framing of the light frames** on its page, by imaging session and target. Calibration that nothing else in the set needs goes with them. Only the links are removed, never your original files.
 
-To delete a set, use **Delete Set** at the bottom of its window. Its files and notes are kept unless you tick them.
+To delete a set, use **Delete Set** at the bottom of its page. Its files and notes are kept unless you tick them.
 
 ### Matching flats in PixInsight WBPP
 

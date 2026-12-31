@@ -52,6 +52,9 @@ const ProcessingSetPage = {
                                         <button @click="openMarkdownEditor" class="btn btn-green text-sm">
                                             📝 Edit Notes
                                         </button>
+                                        <button @click="findMatching" class="btn btn-green text-sm">
+                                            🔭 Find Matching Frames
+                                        </button>
                                         <button @click="findCalibrationFromDetails" class="btn btn-green text-sm">
                                             🔍 Find Calibration
                                         </button>
@@ -232,6 +235,8 @@ const ProcessingSetPage = {
                         <div v-if="framing && (framing.framings.length || framing.unplaced)" class="bg-white border border-gray-200 rounded-lg p-4 mb-6">
                             <sky-framings :key="currentSessionDetails.id" :framings="framing.framings" :map="framing.map" :unplaced="framing.unplaced" :busy="removing" @remove="removeLights"></sky-framings>
                         </div>
+
+                        <matching-frames ref="matching" :key="'match' + currentSessionDetails.id" :set-id="currentSessionDetails.id" class="bg-white border border-gray-200 rounded-lg p-4 mb-6" @added="lightsAdded" @calibration="findCalibrationFromDetails"></matching-frames>
 
                         <final-images :set-id="currentSessionDetails.id" @loaded="historyImages = $event"></final-images>
 
@@ -585,7 +590,8 @@ const ProcessingSetPage = {
         'sky-framings': SkyFramings,
         'frame-quality': FrameQuality,
         'session-sky': SessionSky,
-        'final-images': FinalImages
+        'final-images': FinalImages,
+        'matching-frames': MatchingFrames
     },
 
     computed: {
@@ -929,6 +935,16 @@ const ProcessingSetPage = {
 
         deleteSession() {
             this.$root.$refs.deleteSessionDialog.ask(this.currentSessionDetails.id);
+        },
+
+        findMatching() {
+            this.$refs.matching.search();
+            this.$refs.matching.$el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        },
+
+        lightsAdded() {
+            this.refresh();
+            SessionPages.changed();
         },
 
         findCalibrationFromDetails() {

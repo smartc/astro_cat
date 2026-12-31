@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+import frame_matches
 import sky_solver
 import xisf
 from models import FinalSolution, FitsFile, ProcessingSession, ProcessingSessionFile, SkySolution
@@ -176,6 +177,85 @@ def _map(framings: List[dict], final: Optional[Solution]) -> Optional[dict]:
         'objects': objects[:6],
         'final': outlines[-1] if final else None,
     }
+
+
+LEAST_OVERLAP = 0.25  # of a frame of the set; the page can ask for more
+
+
+@router.get("/processing-sessions/{session_id}/matching-frames")
+def get_matching_frames(session_id: str, db: Session = Depends(get_db_session)) -> dict:
+    """Light frames that aren't in a processing set, but point at the same part of the sky.
+
+    Each has its overlap with every framing of the set, and how far it's turned from it.
+    """
+    if not db.get(ProcessingSession, session_id):
+        raise HTTPException(status_code=404, detail="Processing set not found")
+    in_set = {i for i, in db.query(ProcessingSessionFile.fits_file_id).filter(
+        ProcessingSessionFile.processing_session_id == session_id)}
+    panels = frame_matches.panels(db, light_frames())
+    own, others = [], []
+    for p in panels:
+        mine = [f for f in p.files if f.id in in_set]
+        rest = [f for f in p.files if f.id not in in_set]
+        if mine:
+            own.append(p._replace(files=mine))
+        if rest:
+            others.append(p._replace(files=rest))
+    framings = frame_matches.framings(own)
+    found = []
+    for p in others:
+        fits = [(frame_matches.overlap(f.solution, p.solution), frame_matches.turned(f.solution, p.solution)) for f in framings]
+        if any(overlap >= LEAST_OVERLAP for overlap, _ in fits):
+            found.append((p, fits))
+    found.sort(key=lambda m: (str(m[0].files[0].obs_date), m[0].files[0].id), reverse=True)
+
+    frames = [f.solution for f in framings] + [p.solution for p, _ in found]
+    outlines = [None] * len(frames)
+    near = [i for i, frame in enumerate(frames) if apart(frames[0], frame) <= MAP_LIMIT]
+    if near:
+        for i, outline in zip(near, map_of([frames[i] for i in near])[1]):
+            outlines[i] = outline
+    sets = _sets_of(db, [f.id for p, _ in found for f in p.files])
+    solved = {(p.files[0].imaging_session_id, p.files[0].object) for p in panels}
+    lights = {(s, t) for s, t in db.query(FitsFile.imaging_session_id, FitsFile.object).filter(*light_frames()).distinct()}
+    return {
+        'framings': [{**_panel(p), 'outline': outline, 'targets': sorted({display_name(f.object) for f in p.files}),
+                      'lights': len(p.files)} for p, outline in zip(framings, outlines)],
+        'matches': [{
+            **_panel(p), 'outline': outline, 'exact': p.exact,
+            'session_id': p.files[0].imaging_session_id, 'name': display_name(p.files[0].object), 'date': p.files[0].obs_date,
+            'fits': [{'overlap': round(overlap, 3), 'turned': round(abs(turned), 1)} for overlap, turned in fits],
+            'filters': _by_filter(p.files),
+            'sets': sorted({s for f in p.files for s in sets.get(f.id, ())}, key=lambda s: s[1]),
+        } for (p, fits), outline in zip(found, outlines[len(framings):])],
+        'unsolved': len(lights - solved),
+    }
+
+
+def _panel(p: frame_matches.Panel) -> dict:
+    camera, telescope = frame_matches.rig(p)
+    return {'camera': camera, 'telescope': telescope, 'rotation': _rotation(p.solution)}
+
+
+def _by_filter(files) -> List[dict]:
+    filters = {}
+    for f in files:
+        part = filters.setdefault(f.filter or 'No filter', {'name': f.filter or 'No filter', 'seconds': 0, 'file_ids': []})
+        part['seconds'] += f.exposure or 0
+        part['file_ids'].append(f.id)
+    return sorted(filters.values(), key=lambda f: -f['seconds'])
+
+
+def _sets_of(db: Session, file_ids: List[int]) -> Dict[int, list]:
+    """{file: [(ID, name)]} of the processing sets that light frames are in."""
+    wanted, sets = set(file_ids), {}
+    for file_id, set_id, name in db.query(
+        ProcessingSessionFile.fits_file_id, ProcessingSession.id, ProcessingSession.name,
+    ).join(ProcessingSession, ProcessingSession.id == ProcessingSessionFile.processing_session_id).join(
+            FitsFile, FitsFile.id == ProcessingSessionFile.fits_file_id).filter(FitsFile.frame_type == 'LIGHT'):
+        if file_id in wanted:
+            sets.setdefault(file_id, []).append((set_id, name))
+    return sets
 
 
 # ----------------------------------------------------------------------------
