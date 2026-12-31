@@ -32,6 +32,8 @@ const QualityRemoval = {
                 return { name, files: files.length, past: files.filter(f => this.reasons.has(f.id)).length, gone, left: files.length - gone.length, secondsLeft: seconds(files) - seconds(gone) };
             });
         },
+        affected() { return this.rows.filter(r => r.past); },
+        untouched() { return this.rows.filter(r => !r.past); },
         fileIds() { return this.rows.flatMap(r => r.gone.map(f => f.id)); },
         left() { return this.rows.reduce((sum, r) => sum + r.left, 0); },
         secondsLeft() { return this.rows.reduce((sum, r) => sum + r.secondsLeft, 0); },
@@ -56,51 +58,55 @@ const QualityRemoval = {
                 <h3 id="removal-title" class="text-lg font-bold px-5 py-4 border-b">Remove frames of {{ target.name }} by quality</h3>
 
                 <div class="flex-1 overflow-y-auto px-5 py-4">
-                    <p class="text-gray-600">Frames past any of the ticked limits go. These limits are only for this time, and start as the ones on the Configuration page.</p>
-                    <div v-if="limits" class="mt-3">
+                    <h4 class="font-semibold">Remove a frame if it has</h4>
+                    <div v-if="limits" class="mt-1">
                         <div class="removal-limit">
-                            <label class="add-choice font-semibold"><input v-model="use.size" type="checkbox">Large stars</label>
-                            <span>more than <input v-model.number="limits.size" type="number" min="1" max="1000" step="any" required :disabled="!use.size" aria-label="Percent larger than the best quarter">% larger than the best quarter,
-                                and at least <input v-model.number="limits.size_arcsec" type="number" min="0" max="100" step="any" required :disabled="!use.size" aria-label="Arcseconds larger than the best quarter">″ larger</span>
-                            <span class="removal-count">{{ countText('size') }}</span>
+                            <label class="add-choice"><input v-model="use.size" type="checkbox">Large stars</label>
+                            <span>over <input v-model.number="limits.size" type="number" min="1" max="1000" step="any" required :disabled="!use.size" aria-label="Percent larger than the best quarter"> % and
+                                <input v-model.number="limits.size_arcsec" type="number" min="0" max="100" step="any" required :disabled="!use.size" aria-label="Arcseconds larger than the best quarter"> ″ larger *</span>
+                            <span class="removal-count" :class="{ none: !use.size || !count.size }">{{ countText('size') }}</span>
                         </div>
                         <div class="removal-limit">
-                            <label class="add-choice font-semibold"><input v-model="use.eccentricity" type="checkbox">Stretched stars</label>
-                            <span>eccentricity above <input v-model.number="limits.eccentricity" type="number" min="0.01" max="1" step="any" required :disabled="!use.eccentricity" aria-label="Eccentricity above"></span>
-                            <span class="removal-count">{{ countText('eccentricity') }}</span>
+                            <label class="add-choice"><input v-model="use.eccentricity" type="checkbox">Stretched stars</label>
+                            <span>eccentricity over <input v-model.number="limits.eccentricity" type="number" min="0.01" max="1" step="any" required :disabled="!use.eccentricity" aria-label="Eccentricity above"></span>
+                            <span class="removal-count" :class="{ none: !use.eccentricity || !count.eccentricity }">{{ countText('eccentricity') }}</span>
                         </div>
                         <div class="removal-limit">
-                            <label class="add-choice font-semibold"><input v-model="use.signal" type="checkbox">Weak signal</label>
-                            <span>below <input v-model.number="limits.signal" type="number" min="0" max="100" step="any" required :disabled="!use.signal" aria-label="Percent of the best quarter">% of the best quarter</span>
-                            <span class="removal-count">{{ countText('signal') }}</span>
+                            <label class="add-choice"><input v-model="use.signal" type="checkbox">Weak signal</label>
+                            <span>under <input v-model.number="limits.signal" type="number" min="0" max="100" step="any" required :disabled="!use.signal" aria-label="Percent of the best quarter"> % of the best *</span>
+                            <span class="removal-count" :class="{ none: !use.signal || !count.signal }">{{ countText('signal') }}</span>
                         </div>
                         <div v-if="count.fewStars" class="removal-limit">
-                            <label class="add-choice font-semibold"><input v-model="fewStars" type="checkbox">Too few stars</label>
-                            <span>to measure, often because of clouds</span>
-                            <span class="removal-count">{{ dashCount(count.fewStars, 'frame') }}</span>
+                            <label class="add-choice"><input v-model="fewStars" type="checkbox">Too few stars</label>
+                            <span class="text-gray-600">to measure, often clouds</span>
+                            <span class="removal-count" :class="{ none: !fewStars }">{{ dashCount(count.fewStars, 'frame') }}</span>
                         </div>
                     </div>
-
+                    <p class="mt-2 text-xs text-gray-600">* Compared with the best quarter of your frames with the same equipment, filter and exposure. Changes here don't change your limits on the Configuration page.</p>
                     <p v-if="error" role="alert" class="mt-3 text-red-700">{{ error }}</p>
-                    <div v-if="found" class="overflow-x-auto mt-4" :style="{ opacity: checking ? 0.5 : 1 }">
-                        <table class="quality-table">
-                            <thead><tr><th scope="col">Filter</th><th scope="col">Frames</th><th scope="col">Remove</th><th scope="col">Left</th><th scope="col">Time left</th></tr></thead>
+
+                    <div v-if="found" class="mt-5" :style="{ opacity: checking ? 0.5 : 1 }">
+                        <table v-if="affected.length" class="removal-table">
+                            <thead><tr><th scope="col">From these filters</th><th scope="col">Remove</th><th scope="col">Keep</th><th scope="col">Time left</th></tr></thead>
                             <tbody>
-                                <tr v-for="r in rows" :key="r.name">
-                                    <th scope="row"><label class="add-choice" style="white-space: normal"><input type="checkbox" :checked="!without.includes(r.name)" :disabled="!r.past" @change="useFilter(r.name, $event.target.checked)">{{ r.name }}</label></th>
-                                    <td>{{ r.files.toLocaleString() }}</td><td>{{ r.gone.length.toLocaleString() }}</td><td>{{ r.left.toLocaleString() }}</td><td>{{ hours(r.secondsLeft) }}</td>
+                                <tr v-for="r in affected" :key="r.name" :class="{ off: !r.gone.length }">
+                                    <th scope="row"><label class="add-choice"><input type="checkbox" :checked="!without.includes(r.name)" @change="useFilter(r.name, $event.target.checked)">{{ r.name }}</label></th>
+                                    <td class="gone">{{ r.gone.length.toLocaleString() }}</td><td>{{ r.left.toLocaleString() }}</td><td>{{ hours(r.secondsLeft) }}</td>
                                 </tr>
                             </tbody>
-                            <tfoot><tr><th scope="row">Total</th><td>{{ target.total_files.toLocaleString() }}</td><td>{{ fileIds.length.toLocaleString() }}</td><td>{{ left.toLocaleString() }}</td><td>{{ hours(secondsLeft) }}</td></tr></tfoot>
                         </table>
+                        <p v-if="untouched.length" class="mt-3 text-gray-600">{{ affected.length ? 'Nothing to remove from' : 'No frames are past these limits in' }} {{ untouched.map(r => r.name).join(', ') }}.</p>
                     </div>
                     <p v-if="count.unknown" class="mt-3 text-gray-600">{{ dashCount(count.unknown, 'frame') }} couldn't be measured, or not yet, and will stay.</p>
-                    <p class="mt-3 text-gray-600">Only the links in the set's folder are removed. Your original FITS files stay.</p>
                 </div>
 
-                <div class="flex flex-wrap justify-end gap-2 px-5 py-3 border-t bg-gray-50 rounded-b-lg">
-                    <button type="button" data-dialog-close class="dash-button" @click="close">Cancel</button>
-                    <button type="submit" class="dash-button danger" :disabled="!fileIds.length || checking || busy">{{ busy ? 'Removing…' : fileIds.length ? 'Remove ' + dashCount(fileIds.length, 'frame') + '…' : 'Nothing to remove' }}</button>
+                <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3 border-t bg-gray-50 rounded-b-lg">
+                    <p v-if="found" aria-live="polite"><strong>{{ left.toLocaleString() }} of {{ target.total_files.toLocaleString() }} frames left, {{ hours(secondsLeft) }}</strong>
+                        <span class="block text-xs text-gray-600">Your original FITS files stay.</span></p>
+                    <div class="flex flex-wrap gap-2 ml-auto">
+                        <button type="button" data-dialog-close class="dash-button" @click="close">Cancel</button>
+                        <button type="submit" class="dash-button danger" :disabled="!fileIds.length || checking || busy">{{ busy ? 'Removing…' : fileIds.length ? 'Remove ' + dashCount(fileIds.length, 'frame') + '…' : 'Nothing to remove' }}</button>
+                    </div>
                 </div>
             </form>
         </div>
@@ -108,7 +114,7 @@ const QualityRemoval = {
 
     methods: {
         dashCount,
-        hours: (seconds) => `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`,
+        hours: (seconds) => `${seconds >= 3600 ? `${Math.floor(seconds / 3600)}h ` : ''}${Math.floor(seconds % 3600 / 60)}m`,
         countText(key) { return this.use[key] && this.found ? dashCount(this.count[key], 'frame') : ''; },
         useFilter(name, on) { this.without = this.without.filter(n => n !== name).concat(on ? [] : name); },
 
