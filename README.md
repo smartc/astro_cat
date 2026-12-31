@@ -186,6 +186,8 @@ A processing set collects the files for one project in its own folder. Files are
 
 **Find Matching Frames** looks for light frames that aren't in the set but point at the same place with the same camera angle, whatever their target is called. You choose how much they must overlap, how far they may be turned, and whether to include other cameras and telescopes. A frame turned by half a circle counts as the same, as it was taken on the other side of the meridian. It needs the positions that the astrometry server found (see the Configuration page). Tick the ones you want and add them, then use Find Calibration.
 
+**Find Mosaic Panels** looks for light frames beside those of the set, which could be other panels of a mosaic. A panel counts when it overlaps the set, or another panel that counts, by at least 10%, with the same camera angle. You can change these limits. Later nights of the same panel are listed together. Add the panels you tick to the set, or put them in a new one. Stack each panel separately: in one set, WBPP stacks panels with the same filter together, unless a grouping keyword tells them apart.
+
 **Calibration Scoring** rates how well the calibration frames in the set suit its lights.
 
 To take light frames out of a set, tick them under **Framing of the light frames** on its page, by imaging session and target. Calibration that nothing else in the set needs goes with them. Only the links are removed, never your original files.

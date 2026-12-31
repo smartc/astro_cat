@@ -499,3 +499,7 @@ section[aria-label="Matching frames"] { scroll-margin-top: 9rem; }
 .row-remove:hover { text-decoration: underline; }
 .row-remove:disabled { color: #6b7280; }
 @media (max-width: 639px) { .row-remove { min-width: 1.5rem; min-height: 1.5rem; } .row-remove::after { content: '✕'; } }
+
+/* Mosaic panels */
+.mosaic-map { flex: 1 1 300px; max-width: 520px; min-width: 0; align-self: flex-start; }
+@media (min-width: 1024px) { .mosaic-map { position: sticky; top: 8rem; } }

@@ -134,6 +134,72 @@ def framings(found: List[Panel]) -> List[Panel]:
     return sorted(result, key=lambda p: -len(p.files))
 
 
+SAME_PANEL = 0.6  # overlap; panels of a mosaic share less, and later nights of one panel more
+MOSAIC_TURNED = 5  # degrees between nights of one panel
+LEAST_SHARED = 0.05  # of the smaller frame, to be neighbours in a mosaic
+
+
+class MosaicPanel(NamedTuple):
+    """Light frames of a panel beside those of a set, from any number of nights."""
+    panel: Panel  # the night with the most lights, which gives the position
+    nights: List[Panel]
+    neighbours: List[tuple]  # (whether it's in the set, its index, overlap, degrees turned)
+
+
+def shared(a: Solution, b: Solution) -> float:
+    """The overlap of two frames, as a part of the smaller one."""
+    return max(overlap(a, b), overlap(b, a))
+
+
+def mosaic(own: List[Panel], others: List[Panel]) -> List[MosaicPanel]:
+    """The panels that touch the framings of a set, or that touch another one of these panels.
+
+    Panels at the same place as one of the set are left out, as they aren't beside it.
+    """
+    places: List[List[Panel]] = []
+    # The solved nights first, as their position is exact
+    for p in sorted(others, key=lambda p: (-p.exact, -len(p.files))):
+        if any(shared(p.solution, o.solution) >= SAME_PANEL for o in own):
+            continue
+        near = [(overlap(place[0].solution, p.solution), i) for i, place in enumerate(places)
+                if rig(place[0]) == rig(p) and abs(turned(place[0].solution, p.solution)) < MOSAIC_TURNED]
+        best, i = max(near, default=(0, 0))
+        if best >= SAME_PANEL:
+            places[i].append(p)
+        else:
+            places.append([p])
+
+    found, last, links = [], [], {}
+    waiting = list(range(len(places)))
+
+    def neighbours(place, frames) -> List[tuple]:
+        parts = ((i, shared(f, place[0].solution), abs(turned(f, place[0].solution))) for i, f in frames)
+        return [(i, part, angle) for i, part, angle in parts if LEAST_SHARED <= part < SAME_PANEL]
+
+    for w in waiting:
+        touching = neighbours(places[w], enumerate(o.solution for o in own))
+        if touching:
+            last.append(w)
+            links[w] = [(True, *n) for n in touching]
+    while last:
+        found += last
+        waiting = [w for w in waiting if w not in links]
+        last = [w for w in waiting if neighbours(places[w], ((i, places[i][0].solution) for i in last))]
+        links.update({w: [] for w in last})
+    order = {w: i for i, w in enumerate(found)}
+    for w in found:
+        links[w] += [(False, order[i], part, angle) for i, part, angle in neighbours(
+            places[w], ((i, places[i][0].solution) for i in found if i != w))]
+    return [MosaicPanel(places[w][0], places[w], links[w]) for w in found]
+
+
+def direction(a: Solution, b: Solution) -> str:
+    """Where frame b is from frame a on the sky."""
+    east, north = _project(b.ra, b.dec, a)
+    names = ('North', 'Northeast', 'East', 'Southeast', 'South', 'Southwest', 'West', 'Northwest')
+    return names[round(math.degrees(math.atan2(east, north)) / 45) % 8]
+
+
 def _corners(s: Solution, on: Solution) -> np.ndarray:
     """The corners of a frame in pixels of another one."""
     steps = [pixel_matrix(s) @ np.array([x * s.width / 2, y * s.height / 2]) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]

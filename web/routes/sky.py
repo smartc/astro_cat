@@ -189,6 +189,52 @@ def get_matching_frames(session_id: str, db: Session = Depends(get_db_session), 
 
     Each has its overlap with every framing of the set, and how far it's turned from it.
     """
+    framings, others, unsolved = _own_and_others(db, session_id)
+    found = []
+    for p in others:
+        fits = [(frame_matches.overlap(f.solution, p.solution), frame_matches.turned(f.solution, p.solution)) for f in framings]
+        if any(overlap >= LEAST_OVERLAP for overlap, _ in fits):
+            found.append((p, fits))
+    found.sort(key=lambda m: (str(m[0].files[0].obs_date), m[0].files[0].id), reverse=True)
+
+    outlines = _outlines([f.solution for f in framings] + [p.solution for p, _ in found])
+    describe = _describer(db, db_service, [p for p, _ in found])
+    return {
+        'framings': [_framing(p, outline) for p, outline in zip(framings, outlines)],
+        'matches': [{
+            **_panel(p), 'outline': outline, 'exact': p.exact, **describe(p),
+            'fits': [{'overlap': round(overlap, 3), 'turned': round(abs(turned), 1)} for overlap, turned in fits],
+        } for (p, fits), outline in zip(found, outlines[len(framings):])],
+        'unsolved': unsolved,
+    }
+
+
+@router.get("/processing-sessions/{session_id}/mosaic-panels")
+def get_mosaic_panels(session_id: str, db: Session = Depends(get_db_session), db_service=Depends(get_db_service)) -> dict:
+    """Light frames beside those of a processing set, which could be other panels of a mosaic.
+
+    Each panel lists its neighbours: 'own' and a number for a framing of the set, or the number of another panel.
+    The page follows them from the set, with the limits chosen there.
+    """
+    own, others, unsolved = _own_and_others(db, session_id)
+    found = [m for m in frame_matches.mosaic(own, others) if apart(own[0].solution, m.panel.solution) <= MAP_LIMIT]
+    outlines = _outlines([f.solution for f in own] + [m.panel.solution for m in found])
+    describe = _describer(db, db_service, [p for m in found for p in m.nights])
+    return {
+        'own': [_framing(p, outline) for p, outline in zip(own, outlines)],
+        'panels': [{
+            **_panel(m.panel), 'outline': outline, 'exact': m.panel.exact,
+            'direction': frame_matches.direction(own[0].solution, m.panel.solution),
+            'neighbours': [{'to': f'own{i}' if in_set else i, 'overlap': round(overlap, 3), 'turned': round(turned, 1)}
+                           for in_set, i, overlap, turned in m.neighbours],
+            'sessions': sorted(({'key': p.files[0].id, **describe(p)} for p in m.nights), key=lambda s: str(s['date']), reverse=True),
+        } for m, outline in zip(found, outlines[len(own):])],
+        'unsolved': unsolved,
+    }
+
+
+def _own_and_others(db: Session, session_id: str) -> tuple:
+    """The framings of a set, the panels of all other light frames, and how many targets of sessions aren't solved."""
     if not db.get(ProcessingSession, session_id):
         raise HTTPException(status_code=404, detail="Processing set not found")
     in_set = {i for i, in db.query(ProcessingSessionFile.fits_file_id).filter(
@@ -202,38 +248,39 @@ def get_matching_frames(session_id: str, db: Session = Depends(get_db_session), 
             own.append(p._replace(files=mine))
         if rest:
             others.append(p._replace(files=rest))
-    framings = frame_matches.framings(own)
-    found = []
-    for p in others:
-        fits = [(frame_matches.overlap(f.solution, p.solution), frame_matches.turned(f.solution, p.solution)) for f in framings]
-        if any(overlap >= LEAST_OVERLAP for overlap, _ in fits):
-            found.append((p, fits))
-    found.sort(key=lambda m: (str(m[0].files[0].obs_date), m[0].files[0].id), reverse=True)
+    solved = {(p.files[0].imaging_session_id, p.files[0].object) for p in panels}
+    lights = {(s, t) for s, t in db.query(FitsFile.imaging_session_id, FitsFile.object).filter(*light_frames()).distinct()}
+    return frame_matches.framings(own), others, len(lights - solved)
 
-    frames = [f.solution for f in framings] + [p.solution for p, _ in found]
+
+def _outlines(frames: List[Solution]) -> list:
+    """The corners of each frame on one map. None for those far from the first one."""
     outlines = [None] * len(frames)
     near = [i for i, frame in enumerate(frames) if apart(frames[0], frame) <= MAP_LIMIT]
     if near:
         for i, outline in zip(near, map_of([frames[i] for i in near])[1]):
             outlines[i] = outline
-    file_ids = [f.id for p, _ in found for f in p.files]
+    return outlines
+
+
+def _describer(db: Session, db_service, panels: List[frame_matches.Panel]):
+    """A function that describes the light frames of any of these panels."""
+    file_ids = [f.id for p in panels for f in p.files]
     sets = _sets_of(db, file_ids)
     quality = {f['id']: f for target in frame_quality.by_target(
         db, light_frames(), FitsFile.id.in_(file_ids), frame_quality.load_limits(db_service)).values() for f in target['frames_list']}
-    solved = {(p.files[0].imaging_session_id, p.files[0].object) for p in panels}
-    lights = {(s, t) for s, t in db.query(FitsFile.imaging_session_id, FitsFile.object).filter(*light_frames()).distinct()}
-    return {
-        'framings': [{**_panel(p), 'outline': outline, 'targets': sorted({display_name(f.object) for f in p.files}),
-                      'lights': len(p.files)} for p, outline in zip(framings, outlines)],
-        'matches': [{
-            **_panel(p), 'outline': outline, 'exact': p.exact,
+
+    def describe(p: frame_matches.Panel) -> dict:
+        return {
             'session_id': p.files[0].imaging_session_id, 'name': display_name(p.files[0].object), 'date': p.files[0].obs_date,
-            'fits': [{'overlap': round(overlap, 3), 'turned': round(abs(turned), 1)} for overlap, turned in fits],
             'filters': _by_filter(p.files, quality),
             'sets': sorted({s for f in p.files for s in sets.get(f.id, ())}, key=lambda s: s[1]),
-        } for (p, fits), outline in zip(found, outlines[len(framings):])],
-        'unsolved': len(lights - solved),
-    }
+        }
+    return describe
+
+
+def _framing(p: frame_matches.Panel, outline) -> dict:
+    return {**_panel(p), 'outline': outline, 'targets': sorted({display_name(f.object) for f in p.files}), 'lights': len(p.files)}
 
 
 def _panel(p: frame_matches.Panel) -> dict:
