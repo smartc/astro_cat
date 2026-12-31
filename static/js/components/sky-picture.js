@@ -229,7 +229,10 @@ const SkyFramings = {
 
     template: `
         <div>
-            <h4 class="text-sm font-semibold">Framing of the light frames</h4>
+            <div class="flex flex-wrap items-baseline justify-between gap-x-4">
+                <h4 class="text-sm font-semibold">Framing of the light frames</h4>
+                <span class="planner-links text-sm ml-auto"><slot name="link"></slot></span>
+            </div>
             <div class="flex flex-wrap gap-6 mt-2">
                 <div v-if="map" style="flex: 1 1 280px; max-width: 420px; min-width: 0">
                     <svg ref="map" class="sky-framings" :class="{ dimmed: marked !== null }" :viewBox="'0 0 ' + map.width + ' ' + map.height" role="img" :aria-label="'Map of ' + framings.length + ' framings. North is up, east is left.'" @mouseleave="over = null">

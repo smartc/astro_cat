@@ -18,18 +18,19 @@ def frame_bytes(f) -> int:
     return (f.width_pixels or 0) * (f.height_pixels or 0) * 2
 
 
-def by_group(rows: List[Tuple], group_of: Callable[[object], Hashable]) -> Tuple[Dict[Hashable, dict], dict]:
+def by_group(rows: List[Tuple], group_of: Callable[[object], Hashable], order: List[Hashable]) -> Tuple[Dict[Hashable, dict], dict]:
     """
     The calibration for each group of light frames.
 
     Args:
         rows: (ProcessingSessionFile, FitsFile) pairs of the whole set
         group_of: The group of a light frame, or None to leave it out
+        order: The groups as they are listed
 
     Returns:
         For each group the 'files' of each kind, how many lights have none ('missing'), and
-        'bytes'. A file that several groups use is divided between them, so that the bytes of
-        all groups add up to the size on disk. Then the number and bytes of files without lights.
+        'bytes'. A file that several groups use only counts for the first of them, so that the bytes
+        of all groups add up to the size on disk. Then the number and bytes of files without lights.
     """
     lights = [(p, f) for p, f in rows if f.frame_type == 'LIGHT']
     flats = [(p, f) for p, f in rows if f.frame_type == 'FLAT']
@@ -54,23 +55,25 @@ def by_group(rows: List[Tuple], group_of: Callable[[object], Hashable]) -> Tuple
             needs[group, 'DARK', f.gain, ('DARK', f.camera, f.exposure)] += 1
             needs[group, 'BIAS', f.gain, ('BIAS', f.camera)] += 1
 
-    result, users = {}, defaultdict(set)
+    result = {group: {'files': {k: set() for k in KINDS}, 'missing': Counter(), 'bytes': 0} for group in order}
     for (group, kind, gain, key), count in needs.items():
-        found = result.setdefault(group, {'files': {k: set() for k in KINDS}, 'missing': Counter(), 'bytes': 0})
+        found = result[group]
         files = [f for f in sets.get(key, ()) if None in (gain, f.gain) or f.gain == gain]
         if not files:
             found['missing'][kind] += count
-        for f in files:
-            found['files'][kind].add(f.id)
-            users[f.id].add(group)
+        found['files'][kind].update(f.id for f in files)
 
+    first = {}
+    for group in order:
+        for i in set().union(*result[group]['files'].values()):
+            first.setdefault(i, group)
     unused = {'count': 0, 'bytes': 0}
     for _, f in rows:
         if f.frame_type not in KINDS:
             continue
-        for group in users[f.id]:
-            result[group]['bytes'] += frame_bytes(f) / len(users[f.id])
-        if not users[f.id]:
+        if f.id in first:
+            result[first[f.id]]['bytes'] += frame_bytes(f)
+        else:
             unused['count'] += 1
             unused['bytes'] += frame_bytes(f)
     return result, unused

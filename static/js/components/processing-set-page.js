@@ -240,8 +240,10 @@ const ProcessingSetPage = {
 
                         <!-- How the lights are framed, and which imaging sessions they are from -->
                         <div v-if="framing && (framing.framings.length || framing.unplaced)" class="bg-white border border-gray-200 rounded-lg p-4 mb-6">
-                            <session-sky v-if="framing.framings.length" :key="'sky' + currentSessionDetails.id" class="mb-6" kind="processing-set" :id="currentSessionDetails.id"></session-sky>
-                            <sky-framings :key="currentSessionDetails.id" :framings="framing.framings" :map="framing.map" :unplaced="framing.unplaced" :busy="removing" @remove="removeLights"></sky-framings>
+                            <session-sky v-if="framing.framings.length" :key="'sky' + currentSessionDetails.id" class="mb-6" kind="processing-set" :id="currentSessionDetails.id" link-elsewhere @planner="planner = $event"></session-sky>
+                            <sky-framings :key="currentSessionDetails.id" :framings="framing.framings" :map="framing.map" :unplaced="framing.unplaced" :busy="removing" @remove="removeLights">
+                                <template #link><a v-if="planner" :href="planner" :target="SessionPages.mainTab">Open in Planner</a></template>
+                            </sky-framings>
                         </div>
 
                         <matching-frames ref="matching" :key="'match' + currentSessionDetails.id" :set-id="currentSessionDetails.id" class="bg-white border border-gray-200 rounded-lg p-4 mb-6" @added="lightsAdded" @calibration="findCalibrationFromDetails"></matching-frames>
@@ -285,7 +287,7 @@ const ProcessingSetPage = {
                                                 <th v-if="table.image" scope="col">Used time</th>
                                                 <th scope="col" title="Estimated from the dimensions of the frames">Size (Lights)</th>
                                                 <th v-for="[kind, name] in CALIBRATION" :key="kind" scope="col" class="calibration" :title="'In this set, for these light frames: ' + name">{{ { bias: 'Bias', darks: 'Dark', flats: 'Flat' }[kind] }}</th>
-                                                <th scope="col" title="Files that several lines use are divided between them, so each file counts once">Size (Calibration)</th>
+                                                <th scope="col" title="On the first line that uses the files, so each file counts once">Size (Calibration)</th>
                                                 <th scope="col">Total size</th>
                                             </tr>
                                         </thead>
@@ -303,7 +305,7 @@ const ProcessingSetPage = {
                                                 <td v-if="table.image">{{ formatExposureTime(row.used * row.exposure) }}</td>
                                                 <td>{{ fileSize(row.bytes) }}</td>
                                                 <td v-for="[kind, name] in CALIBRATION" :key="kind" class="calibration" :class="{ missing: row.calibration.missing[kind] }" :title="missingText(row, name, row.calibration.missing[kind])">{{ row.calibration[kind].toLocaleString() }}<span v-if="row.calibration.missing[kind]" class="sr-only"> ({{ missingText(row, name, row.calibration.missing[kind]) }})</span></td>
-                                                <td>{{ fileSize(row.calibration.bytes) }}</td>
+                                                <td>{{ row.calibration.bytes ? fileSize(row.calibration.bytes) : '–' }}</td>
                                                 <td>{{ fileSize(row.bytes + row.calibration.bytes) }}</td>
                                             </tr>
                                         </tbody>
@@ -325,7 +327,7 @@ const ProcessingSetPage = {
                                         </tfoot>
                                         <caption v-if="table.image">Used in the final image {{ table.image }}</caption>
                                     </table></div>
-                                    <p v-if="table.shared" class="mt-2 text-xs text-gray-600">Calibration frames count in every line that uses them, but only once in the totals. Their size is divided between those lines.</p>
+                                    <p v-if="table.shared" class="mt-2 text-xs text-gray-600">Each line counts all the calibration frames that fit it. Their size is only on the first line that uses them.</p>
                                     <p v-if="table.missing" class="mt-2 text-sm frame-missing">Red: no matching calibration in this set for some of the light frames.{{ table.partly.length ? ' ' + table.partly.join('. ') + '.' : '' }}</p>
                                     <p v-if="currentSessionDetails.unused_calibration.count" class="mt-2 text-xs text-gray-600">{{ dashCount(currentSessionDetails.unused_calibration.count, 'calibration frame') }} in this set, {{ fileSize(currentSessionDetails.unused_calibration.bytes) }}, {{ currentSessionDetails.unused_calibration.count === 1 ? "isn't" : "aren't" }} the best match for any of the light frames, and {{ currentSessionDetails.unused_calibration.count === 1 ? "isn't" : "aren't" }} counted here.</p>
                                     <div class="flex flex-wrap gap-2 mt-3">
@@ -598,6 +600,7 @@ const ProcessingSetPage = {
             picture: null,  // where the session's picture points
             framing: null,  // how the light frames are framed
             removing: false,
+            planner: '',  // address with the target of this set
             ticked: [],  // lines of the frames tables
             quality: null,  // of the light frames, by target
             pictureFailed: false,
@@ -765,6 +768,7 @@ const ProcessingSetPage = {
             this.finalImages = null;
             this.picture = null;
             this.framing = null;
+            this.planner = '';
             this.choosingImage = false;
             this.saving = null;
             await this.refreshPicture(sessionId);

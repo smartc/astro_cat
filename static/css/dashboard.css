@@ -361,7 +361,8 @@
 .planner-sky > p { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; color: #e5e7eb; text-align: center; }
 
 /* The framing and season in the session windows */
-.session-sky { display: flex; flex-wrap: wrap; gap: 12px 20px; min-height: 295px; }
+.session-sky { display: flex; flex-wrap: wrap; gap: 12px 20px; min-height: 270px; }
+.session-sky.linked { min-height: 295px; }
 .picture-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-left: auto; }
 .session-sky.none { display: none; }
 .session-sky h4 { flex: 1 1 100%; }

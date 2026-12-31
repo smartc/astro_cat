@@ -3,7 +3,9 @@
  */
 
 const SessionSky = {
-    props: { kind: String, id: String, target: String },
+    // link-elsewhere: the page shows the link to the planner itself, from the event
+    props: { kind: String, id: String, target: String, linkElsewhere: Boolean },
+    emits: ['planner'],
 
     data: () => ({ PLANNER, SessionPages, shot: null, state: 'waiting', failed: false }),
 
@@ -80,6 +82,7 @@ const SessionSky = {
             try {
                 this.shot = (await axios.get(`/api/acquisition/${this.kind}/${encodeURIComponent(this.id)}`, { params: { target: this.target } })).data;
                 this.state = this.shot ? 'ready' : 'none';
+                if (this.shot) this.$emit('planner', this.planner);
             } catch (error) {
                 console.error('Error loading the framing:', error);
                 this.state = 'none';
@@ -88,7 +91,7 @@ const SessionSky = {
     },
 
     template: `
-        <div class="session-sky" :class="{ none: state === 'none' }">
+        <div class="session-sky" :class="{ none: state === 'none', linked: !linkElsewhere }">
             <h4 class="font-semibold text-gray-800">Framing and season</h4>
             <template v-if="shot">
                 <div class="framing" :title="'The frame around ' + shot.target + ' on the sky survey (DSS2, CDS)'">
@@ -121,7 +124,7 @@ const SessionSky = {
                         <div class="ends months" aria-hidden="true"><span v-for="(m, i) in 'JFMAMJJASOND'" :key="i">{{ m }}</span></div>
                     </figure>
                     </template>
-                    <p class="planner-links text-sm text-right"><a :href="planner" :target="SessionPages.mainTab">Open in Planner</a></p>
+                    <p v-if="!linkElsewhere" class="planner-links text-sm text-right"><a :href="planner" :target="SessionPages.mainTab">Open in Planner</a></p>
                 </div>
             </template>
         </div>
