@@ -185,9 +185,12 @@ LEAST_OVERLAP = 0.25  # of a frame of the set; the page can ask for more
 
 @router.get("/processing-sessions/{session_id}/matching-frames")
 def get_matching_frames(session_id: str, db: Session = Depends(get_db_session), db_service=Depends(get_db_service)) -> dict:
-    """Light frames that aren't in a processing set, but point at the same part of the sky.
+    """Light frames that aren't in a processing set, but point at the same part of the sky or beside it.
 
-    Each has its overlap with every framing of the set, and how far it's turned from it.
+    Matches have their overlap with every framing of the set, and how far they're turned from it.
+    Panels could make a mosaic with the set. Each lists its neighbours: 'own' and a number for a framing of the
+    set, or the number of another panel. The page follows them from the set, with the limits chosen there.
+    A session can be a match and in a panel, if it overlaps only a part of the set.
     """
     framings, others, unsolved = _own_and_others(db, session_id)
     found = []
@@ -196,39 +199,28 @@ def get_matching_frames(session_id: str, db: Session = Depends(get_db_session), 
         if any(overlap >= LEAST_OVERLAP for overlap, _ in fits):
             found.append((p, fits))
     found.sort(key=lambda m: (str(m[0].files[0].obs_date), m[0].files[0].id), reverse=True)
+    # Without those too far away for the map
+    panels = frame_matches.mosaic(framings, others)
+    near = {i for i, m in enumerate(panels) if apart(framings[0].solution, m.panel.solution) <= MAP_LIMIT}
+    numbers = {i: n for n, i in enumerate(sorted(near))}
+    panels = [(m, [n for n in m.neighbours if n[0] or n[1] in near]) for i, m in enumerate(panels) if i in near]
 
-    outlines = _outlines([f.solution for f in framings] + [p.solution for p, _ in found])
-    describe = _describer(db, db_service, [p for p, _ in found])
+    outlines = _outlines([f.solution for f in framings] + [p.solution for p, _ in found] + [m.panel.solution for m, _ in panels])
+    describe = _describer(db, db_service, [p for p, _ in found] + [p for m, _ in panels for p in m.nights])
     return {
         'framings': [_framing(p, outline) for p, outline in zip(framings, outlines)],
         'matches': [{
             **_panel(p), 'outline': outline, 'exact': p.exact, **describe(p),
             'fits': [{'overlap': round(overlap, 3), 'turned': round(abs(turned), 1)} for overlap, turned in fits],
         } for (p, fits), outline in zip(found, outlines[len(framings):])],
-        'unsolved': unsolved,
-    }
-
-
-@router.get("/processing-sessions/{session_id}/mosaic-panels")
-def get_mosaic_panels(session_id: str, db: Session = Depends(get_db_session), db_service=Depends(get_db_service)) -> dict:
-    """Light frames beside those of a processing set, which could be other panels of a mosaic.
-
-    Each panel lists its neighbours: 'own' and a number for a framing of the set, or the number of another panel.
-    The page follows them from the set, with the limits chosen there.
-    """
-    own, others, unsolved = _own_and_others(db, session_id)
-    found = [m for m in frame_matches.mosaic(own, others) if apart(own[0].solution, m.panel.solution) <= MAP_LIMIT]
-    outlines = _outlines([f.solution for f in own] + [m.panel.solution for m in found])
-    describe = _describer(db, db_service, [p for m in found for p in m.nights])
-    return {
-        'own': [_framing(p, outline) for p, outline in zip(own, outlines)],
         'panels': [{
             **_panel(m.panel), 'outline': outline, 'exact': m.panel.exact,
-            'direction': frame_matches.direction(own[0].solution, m.panel.solution),
-            'neighbours': [{'to': f'own{i}' if in_set else i, 'overlap': round(overlap, 3), 'turned': round(turned, 1)}
-                           for in_set, i, overlap, turned in m.neighbours],
-            'sessions': sorted(({'key': p.files[0].id, **describe(p)} for p in m.nights), key=lambda s: str(s['date']), reverse=True),
-        } for m, outline in zip(found, outlines[len(own):])],
+            'direction': frame_matches.direction(framings[0].solution, m.panel.solution),
+            'away': [frame_matches.frames_away(f.solution, m.panel.solution) for f in framings],
+            'neighbours': [{'to': f'own{i}' if in_set else numbers[i], 'overlap': round(overlap, 3), 'turned': round(turned, 1)}
+                           for in_set, i, overlap, turned in neighbours],
+            'sessions': sorted((describe(p) for p in m.nights), key=lambda s: str(s['date']), reverse=True),
+        } for (m, neighbours), outline in zip(panels, outlines[len(framings) + len(found):])],
         'unsolved': unsolved,
     }
 
@@ -272,7 +264,7 @@ def _describer(db: Session, db_service, panels: List[frame_matches.Panel]):
 
     def describe(p: frame_matches.Panel) -> dict:
         return {
-            'session_id': p.files[0].imaging_session_id, 'name': display_name(p.files[0].object), 'date': p.files[0].obs_date,
+            'key': p.files[0].id, 'session_id': p.files[0].imaging_session_id, 'name': display_name(p.files[0].object), 'date': p.files[0].obs_date,
             'filters': _by_filter(p.files, quality),
             'sets': sorted({s for f in p.files for s in sets.get(f.id, ())}, key=lambda s: s[1]),
         }

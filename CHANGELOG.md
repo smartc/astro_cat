@@ -13,8 +13,8 @@
 
 ### Added
 
-- Find Matching Frames on the page of a processing set: light frames that aren't in the set but point at the same place with the same camera angle, with a map, their quality, and a button to add them. Matches can be limited to those taken within 1 day to 1 year of the set's nearest night, as can mosaic panels.
-- **Find Mosaic Panels** on the page of a processing set: light frames beside those of the set, with at least 10% overlap and the same camera angle. Panels that only touch another panel are found too, so all of a 2x2 or 3x3 mosaic is. They are shown on a map, with the filters, hours and quality of each, and can be added to the set or put in a new one.
+- Find Matching Frames on the page of a processing set: light frames that aren't in the set but point at the same place with the same camera angle, with a map, their quality, and a button to add them. Matches can be limited to those taken within 1 day to 1 year of the set's nearest night.
+- Find Matching Frames can also look for the panels of a mosaic around the set, up to 2×2, 3×3 or any size. Panels overlap by at least 10%, and those that only touch another panel are found too. They are shown on a map, with the filters, hours and quality of each, and can be added to the set or put in a new one.
 - **Remove frames by quality** under each target of a processing set, with limits for star size, eccentricity and signal that you can change for that time. Only the links in the set's folder are removed.
 - The frames table of a processing set shows the size of the files, estimated from the dimensions of the frames, and has a **Remove** link for each filter and exposure, which asks first.
 - Final Images shows how many frames WBPP left out and why, if its log is in the set's `intermediate/logs` folder.

@@ -238,8 +238,6 @@ const ProcessingSetPage = {
 
                         <matching-frames ref="matching" :key="'match' + currentSessionDetails.id" :set-id="currentSessionDetails.id" class="bg-white border border-gray-200 rounded-lg p-4 mb-6" @added="lightsAdded" @calibration="findCalibrationFromDetails"></matching-frames>
 
-                        <mosaic-panels :key="'mosaic' + currentSessionDetails.id" :set-id="currentSessionDetails.id" class="bg-white border border-gray-200 rounded-lg p-4 mb-6" @added="lightsAdded" @calibration="findCalibrationFromDetails"></mosaic-panels>
-
                         <final-images :set-id="currentSessionDetails.id" @loaded="historyImages = $event"></final-images>
 
                         <!-- Notes -->
@@ -603,7 +601,6 @@ const ProcessingSetPage = {
         'session-sky': SessionSky,
         'final-images': FinalImages,
         'matching-frames': MatchingFrames,
-        'mosaic-panels': MosaicPanels,
         'quality-removal': QualityRemoval
     },
 

@@ -85,7 +85,6 @@ const ApiService = {
         getIds: (params) => axios.get('/api/processing-sessions/ids', { params }),
         getFiles: (sessionId) => axios.get(`/api/processing-sessions/${sessionId}/files`),
         getMatchingFrames: (sessionId) => axios.get(`/api/processing-sessions/${encodeURIComponent(sessionId)}/matching-frames`),
-        getMosaicPanels: (sessionId) => axios.get(`/api/processing-sessions/${encodeURIComponent(sessionId)}/mosaic-panels`),
         getSky: (sessionId) => axios.get(`/api/processing-sessions/${encodeURIComponent(sessionId)}/sky`),
         getSaveSolution: (sessionId) => axios.get(`/api/processing-sessions/${encodeURIComponent(sessionId)}/save-solution`),
         saveSolution: (sessionId, file) => axios.post(`/api/processing-sessions/${encodeURIComponent(sessionId)}/save-solution`, { file }),

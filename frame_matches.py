@@ -200,6 +200,13 @@ def direction(a: Solution, b: Solution) -> str:
     return names[round(math.degrees(math.atan2(east, north)) / 45) % 8]
 
 
+def frames_away(a: Solution, b: Solution) -> Optional[float]:
+    """How far frame b is from frame a, in widths or heights of a, whichever is more."""
+    x, y = (float(v) for v in to_pixels(b.ra, b.dec, a))
+    away = max(abs(x / a.width - 0.5), abs(y / a.height - 0.5))
+    return None if math.isnan(away) else round(away, 2)
+
+
 def _corners(s: Solution, on: Solution) -> np.ndarray:
     """The corners of a frame in pixels of another one."""
     steps = [pixel_matrix(s) @ np.array([x * s.width / 2, y * s.height / 2]) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
