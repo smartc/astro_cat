@@ -17,7 +17,7 @@ const MatchingFrames = {
     emits: ['added', 'calibration'],
 
     data: () => ({ TIME_LIMITS, MOSAICS, dashDate, dashLights, SessionPages, result: null, loading: false, error: '',
-                   size: 1, framing: '', overlap: 0.8, shared: 0.1, turned: 5, days: 0, sameRig: true,
+                   size: 1, framing: '', overlap: 0.8, shared: 0.1, turned: 5, days: 0, sameRig: true, rig: '', solving: false,
                    without: [], ticked: [], over: null, adding: false, message: '' }),
 
     computed: {
@@ -32,13 +32,14 @@ const MatchingFrames = {
                     overlap: fit.overlap < this.overlap,
                     turned: fit.turned > this.turned,
                     time: !this.inTime(m),
-                    rig: this.sameRig && !this.isSameRig(m, this.result.framings[fit.i]),
+                    rig: !this.rightRig(m, [this.result.framings[fit.i]]),
                 } })).sort((a, b) => this.count(a.fails) - this.count(b.fails) || b.overlap - a.overlap || a.turned - b.turned);
                 return { ...m, fit: fits[0] };
             }).filter(m => m.fit.overlap > 0);
         },
         fitting() { return this.all.filter(m => !this.count(m.fit.fails)); },
         matches() { return this.withFilters(this.fitting); },
+        rigs() { return [...new Set([...this.result.matches, ...this.result.panels].map(this.rigOf))].sort(); },
 
         reached() { return this.reach(this.size); },
         // The other panels in the order they were reached, with a letter each
@@ -55,7 +56,7 @@ const MatchingFrames = {
         rows() {
             if (this.size === 1) return this.matches.map(m => ({ ...m, index: m.key, sessions: [m] }));
             const [first] = this.own;
-            return (this.matches.length ? [{ index: 'own', camera: first.camera, telescope: first.telescope, exact: true, sessions: this.matches }] : []).concat(this.panels);
+            return (this.matches.length ? [{ index: 'own', camera: first.camera || [...new Set(this.matches.map(this.rigOf))].join(', '), telescope: first.telescope, exact: true, sessions: this.matches }] : []).concat(this.panels);
         },
         sessions() { return this.rows.flatMap(r => r.sessions); },
         chosen() { return !this.result ? [] : this.sessions.filter(s => this.ticked.includes(s.key)); },
@@ -120,8 +121,13 @@ const MatchingFrames = {
             <p v-if="error" role="alert" class="mt-3 text-sm text-red-700">{{ error }}</p>
 
             <template v-if="result">
-                <p v-if="!result.framings.length" class="mt-3 text-sm">AstroCat doesn't know where this set's light frames point, so there is nothing to compare with.</p>
+                <template v-if="!result.framings.length">
+                    <p class="mt-3 text-sm">AstroCat doesn't know yet where this set points, so there is nothing to compare with.
+                        <template v-if="!result.can_solve">Add a light frame to the set, or a picture to its <code>final</code> folder, and plate solve that.</template></p>
+                    <button v-if="result.can_solve" type="button" class="dash-button small primary mt-3" :disabled="solving" @click="solve">{{ solving ? 'Solving, this can take a few minutes…' : 'Plate solve this set' }}</button>
+                </template>
                 <template v-else>
+                    <p v-if="result.image" class="mt-3 text-sm">This set has no light frames to compare with, so its final image is used: <span class="break-all">{{ result.image }}</span>. Overlap is a part of the image or of the light frame, whichever is smaller.</p>
                     <div class="match-limits">
                         <label>Mosaic
                             <select v-model="size"><option v-for="[n, name] in MOSAICS" :key="n" :value="n">{{ name }}</option></select>
@@ -141,10 +147,13 @@ const MatchingFrames = {
                         <label>Rotation
                             <select v-model.number="turned"><option v-for="n in [1, 2, 5, 10, 20]" :key="n" :value="n">within {{ n }}°</option><option :value="90">any</option></select>
                         </label>
-                        <label>Taken
+                        <label v-if="!result.image">Taken
                             <select v-model.number="days"><option :value="0">any time</option><option v-for="[n, name] in TIME_LIMITS" :key="n" :value="n">within {{ name }}</option></select>
                         </label>
-                        <label class="match-check"><input v-model="sameRig" type="checkbox">Same camera and telescope</label>
+                        <label v-if="result.image">Equipment
+                            <select v-model="rig"><option value="">any</option><option v-for="name in rigs" :key="name" :value="name">{{ name }}</option></select>
+                        </label>
+                        <label v-else class="match-check"><input v-model="sameRig" type="checkbox">Same camera and telescope</label>
                     </div>
                     <div v-if="filterNames.length > 1" class="flex flex-wrap items-center gap-x-5 text-sm">
                         <label v-for="name in filterNames" :key="name" class="add-choice"><input type="checkbox" :checked="!without.includes(name)" @change="useFilter(name, $event.target.checked)">{{ name }}</label>
@@ -166,7 +175,7 @@ const MatchingFrames = {
                                     <text v-for="m in map.shapes" :key="'letter' + m.index" :x="m.middle[0]" :y="m.middle[1]" :font-size="map.letters" :opacity="over === null || over === m.index ? 1 : 0.3" text-anchor="middle" dominant-baseline="central" fill="#fff" font-weight="700" pointer-events="none">{{ m.letter }}</text>
                                 </template>
                             </svg>
-                            <p class="text-xs text-gray-600 mt-1">North is up, east is left. The dashed line is this set.</p>
+                            <p class="text-xs text-gray-600 mt-1">North is up, east is left. The dashed line is {{ result.image ? 'the final image' : 'this set' }}.</p>
                         </div>
                         <div style="flex: 2 1 320px; min-width: 0">
                             <label v-if="rows.length > 1" class="add-choice text-sm font-semibold">
@@ -188,7 +197,7 @@ const MatchingFrames = {
                                             <div v-for="s in r.sessions" :key="s.key" class="flex gap-2 py-1">
                                                 <input :id="'part' + s.key" type="checkbox" :checked="ticked.includes(s.key)" @change="tick([s], $event.target.checked)">
                                                 <div style="min-width: 0">
-                                                    <label :for="'part' + s.key" class="cursor-pointer">{{ s.date ? dashDate(s.date) : 'No date' }} · {{ total([s]) }} <span class="text-gray-600">({{ filtersOf(s) }}) · {{ apartText(s) }}</span></label>
+                                                    <label :for="'part' + s.key" class="cursor-pointer">{{ s.date ? dashDate(s.date) : 'No date' }} · {{ total([s]) }} <span class="text-gray-600">({{ filtersOf(s) }})<template v-if="!result.image"> · {{ apartText(s) }}</template></span></label>
                                                     <match-links :session="s"></match-links>
                                                 </div>
                                             </div>
@@ -232,7 +241,12 @@ const MatchingFrames = {
         dashCount,
         count: (fails) => Object.values(fails).filter(Boolean).length,
         isSameRig: (a, b) => a.camera === b.camera && a.telescope === b.telescope,
-        rightRig(panel) { return !this.sameRig || this.own.some(f => this.isSameRig(f, panel)); },
+        // A final image doesn't say what it was taken with, so any can be chosen for it
+        rightRig(panel, own = this.own) {
+            if (this.result.image) return !this.rig || this.rigOf(panel) === this.rig;
+            return !this.sameRig || own.some(f => this.isSameRig(f, panel));
+        },
+        rigOf: ({ camera, telescope }) => [camera, telescope].filter(Boolean).join(' · '),
         inTime(session) { return !this.days || daysApart(session.date, this.dates) <= this.days; },
         withFilters(sessions) {
             return sessions.map(s => ({ ...s, filters: s.filters.filter(f => !this.without.includes(f.name)) })).filter(s => s.filters.length);
@@ -267,7 +281,7 @@ const MatchingFrames = {
             return `${row.index === 'own' ? 'This set\'s panel' : `Panel ${row.letter}`} · ${names}`;
         },
         placeOf(row) {
-            if (this.size === 1) return `${Math.floor(row.fit.overlap * 100)}% overlap, turned ${row.fit.turned}°, ${this.apartText(row)}`;
+            if (this.size === 1) return `${Math.floor(row.fit.overlap * 100)}% overlap, turned ${row.fit.turned}°${this.result.image ? '' : `, ${this.apartText(row)}`}`;
             if (row.index === 'own') return `At least ${Math.floor(Math.min(...row.sessions.map(s => s.fit.overlap)) * 100)}% overlap with this set`;
             const beside = typeof row.from.to === 'string' ? 'this set' : `panel ${this.allPanels.find(p => p.index === row.from.to).letter}`;
             return `${row.direction} of this set · ${Math.floor(row.from.overlap * 100)}% overlap with ${beside}, turned ${row.from.turned}°`;
@@ -329,10 +343,33 @@ const MatchingFrames = {
                 if (request !== this.request) return;
                 if (this.framing !== '' && !data.framings[this.framing]) this.framing = '';
                 Object.assign(this, { result: data, ticked: [], over: null });
+                // An image is often cut, so ask for less at first
+                if (data.image && this.overlap === 0.8) this.overlap = 0.5;
             } catch (error) {
                 if (request === this.request) this.error = `Failed to search: ${error.response?.data?.detail || error.message}`;
             } finally {
                 if (request === this.request) this.loading = false;
+            }
+        },
+
+        // The astrometry server can take minutes, so ask now and then whether it's done
+        async solve() {
+            const request = this.request = (this.request || 0) + 1;
+            this.solving = true;
+            this.error = '';
+            try {
+                let { data } = await ApiService.processingSessions.solve(this.setId);
+                while (data.state === 'solving' && request === this.request) {
+                    await new Promise(done => setTimeout(done, 2000));
+                    ({ data } = await ApiService.processingSessions.getSolve(this.setId));
+                }
+                if (request !== this.request) return;
+                if (data.state === 'done') await this.search();
+                else this.error = data.message || 'Solving stopped.';
+            } catch (error) {
+                if (request === this.request) this.error = error.response?.data?.detail || `Failed to solve: ${error.message}`;
+            } finally {
+                this.solving = false;
             }
         },
 
@@ -361,6 +398,8 @@ const MatchingFrames = {
             modals.showAddToNewModal = true;
         },
     },
+
+    beforeUnmount() { this.request = (this.request || 0) + 1; },
 };
 
 window.MatchingFrames = MatchingFrames;

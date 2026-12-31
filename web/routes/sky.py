@@ -21,7 +21,7 @@ import frame_quality
 import sky_solver
 import xisf
 from models import FinalSolution, FitsFile, ProcessingSession, ProcessingSessionFile, SkySolution
-from sky_catalog import Solution, directions, map_of, objects_in
+from sky_catalog import Solution, directions, find, map_of, objects_in
 from thumbnails import chosen_final, final_images
 from web.dependencies import get_config, get_db_service, get_db_session
 from web.routes.overview import display_name, light_frames, solved_lights
@@ -191,11 +191,18 @@ def get_matching_frames(session_id: str, db: Session = Depends(get_db_session), 
     Panels could make a mosaic with the set. Each lists its neighbours: 'own' and a number for a framing of the
     set, or the number of another panel. The page follows them from the set, with the limits chosen there.
     A session can be a match and in a panel, if it overlaps only a part of the set.
+
+    A set without light frames whose position is known is compared by its final image. That can be cut, enlarged
+    or a mosaic itself, so the overlap is then a part of whichever is smaller, the image or the light frame.
     """
     framings, others, unsolved = _own_and_others(db, session_id)
+    image = None if framings else _solved_image(db, db.get(ProcessingSession, session_id))
+    if image:
+        framings = [frame_matches.Panel(image['solution'], True, [])]
+    overlap_with = frame_matches.shared if image else frame_matches.overlap
     found = []
     for p in others:
-        fits = [(frame_matches.overlap(f.solution, p.solution), frame_matches.turned(f.solution, p.solution)) for f in framings]
+        fits = [(overlap_with(f.solution, p.solution), frame_matches.turned(f.solution, p.solution)) for f in framings]
         if any(overlap >= LEAST_OVERLAP for overlap, _ in fits):
             found.append((p, fits))
     found.sort(key=lambda m: (str(m[0].files[0].obs_date), m[0].files[0].id), reverse=True)
@@ -209,6 +216,8 @@ def get_matching_frames(session_id: str, db: Session = Depends(get_db_session), 
     describe = _describer(db, db_service, [p for p, _ in found] + [p for m, _ in panels for p in m.nights])
     return {
         'framings': [_framing(p, outline) for p, outline in zip(framings, outlines)],
+        'image': image and image['file'],
+        'can_solve': not framings and _to_solve(db, session_id) is not None,
         'matches': [{
             **_panel(p), 'outline': outline, 'exact': p.exact, **describe(p),
             'fits': [{'overlap': round(overlap, 3), 'turned': round(abs(turned), 1)} for overlap, turned in fits],
@@ -245,6 +254,16 @@ def _own_and_others(db: Session, session_id: str) -> tuple:
     return frame_matches.framings(own), others, len(lights - solved)
 
 
+def _solved_image(db: Session, ps: ProcessingSession) -> Optional[dict]:
+    """The final image that is shown for a set, or else its newest one, whose position is known."""
+    shown = chosen_final(ps.folder_path, ps.thumbnail_file)
+    for image in sorted(final_images(ps.folder_path), key=lambda i: i['file'] != shown['file']):
+        solution = sky_solver.final_solution(db, image['path'])
+        if solution:
+            return {'file': image['file'], 'solution': solution}
+    return None
+
+
 def _outlines(frames: List[Solution]) -> list:
     """The corners of each frame on one map. None for those far from the first one."""
     outlines = [None] * len(frames)
@@ -277,7 +296,7 @@ def _framing(p: frame_matches.Panel, outline) -> dict:
 
 
 def _panel(p: frame_matches.Panel) -> dict:
-    camera, telescope = frame_matches.rig(p)
+    camera, telescope = frame_matches.rig(p) if p.files else (None, None)
     return {'camera': camera, 'telescope': telescope, 'rotation': _rotation(p.solution)}
 
 
@@ -304,6 +323,78 @@ def _sets_of(db: Session, file_ids: List[int]) -> Dict[int, list]:
         if file_id in wanted:
             sets.setdefault(file_id, []).append((set_id, name))
     return sets
+
+
+# ----------------------------------------------------------------------------
+# Solving one set now, when the user asks
+# ----------------------------------------------------------------------------
+
+_solving = {}  # session ID: {'state': 'solving', 'done' or 'failed', 'message'}
+_solving_lock = threading.Lock()
+
+
+def _to_solve(db: Session, session_id: str):
+    """What can tell where a set points: ('light', condition) or ('image', path). None if it has neither."""
+    in_set = FitsFile.id.in_(db.query(ProcessingSessionFile.fits_file_id).filter(
+        ProcessingSessionFile.processing_session_id == session_id))
+    if db.query(FitsFile.id).filter(*light_frames(), in_set, FitsFile.imaging_session_id.isnot(None)).first():
+        return 'light', in_set
+    ps = db.get(ProcessingSession, session_id)
+    final = chosen_final(ps.folder_path, ps.thumbnail_file)
+    return ('image', final['path']) if final else None
+
+
+@router.post("/processing-sessions/{session_id}/solve")
+def solve_set(session_id: str, db: Session = Depends(get_db_session)) -> dict:
+    """Find out where a set points, from one of its light frames or else its final image. This goes on in the background."""
+    ps = db.get(ProcessingSession, session_id)
+    if not ps:
+        raise HTTPException(status_code=404, detail="Processing set not found")
+    if not _to_solve(db, session_id):
+        raise HTTPException(status_code=400, detail="This set has no light frames and no final image to solve")
+    settings = sky_solver.load_settings()
+    if not settings['enabled'] or not settings['url'] or not _solver():
+        raise HTTPException(status_code=400, detail="Solving is turned off on the Configuration page")
+    with _solving_lock:
+        if any(s['state'] == 'solving' for s in _solving.values()):
+            raise HTTPException(status_code=409, detail="Another set is being solved. Try again when it's done.")
+        _solving[session_id] = {'state': 'solving', 'message': None}
+    server = sky_solver.AstrometryServer(settings['url'], settings['api_key'])
+    position = find(ps.primary_target) or find(ps.name)
+    threading.Thread(target=_solve_set, args=(session_id, server, position), daemon=True).start()
+    return _solving[session_id]
+
+
+@router.get("/processing-sessions/{session_id}/solve")
+def get_solve_set(session_id: str) -> dict:
+    return _solving.get(session_id, {'state': None, 'message': None})
+
+
+def _solve_set(session_id: str, server, position):
+    solver = _solver()
+    try:
+        with solver.db_manager.get_session() as db:
+            kind, what = _to_solve(db, session_id)
+            if kind == 'light':
+                # Forget the frames that failed, or none may be left to try
+                ids = [i for i, in db.query(FitsFile.id).filter(*light_frames(), what)]
+                db.query(SkySolution).filter(SkySolution.solved == False, SkySolution.fits_file_id.in_(ids)).delete(  # noqa: E712
+                    synchronize_session=False)
+                db.commit()
+                frames = sky_solver.waiting(db, [*light_frames(), FitsFile.id.in_(ids)], solver.quarantine)
+        if kind == 'light':
+            # With nothing left to try, the background work was faster
+            solved = solver.solve_frame(server, frames[0]) if frames else True
+        else:
+            # The position is a guess from the name of the set, so try without it too
+            solved = any(solver.solve_one_final(server, what, *guess) for guess in ([position] if position else []) + [(None, None)])
+        _solving[session_id] = {'state': 'done', 'message': None} if solved else {
+            'state': 'failed', 'message': "The astrometry server couldn't solve it."}
+    except sky_solver.ServerProblem as e:
+        _solving[session_id] = {'state': 'failed', 'message': f'{e}.'}
+    except Exception:
+        logger.exception(f"Could not solve processing set {session_id}")
+        _solving[session_id] = {'state': 'failed', 'message': 'Something went wrong. The log has the details.'}
 
 
 # ----------------------------------------------------------------------------
