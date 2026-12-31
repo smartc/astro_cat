@@ -125,6 +125,24 @@ createApp({
             this.changeTab('planner');
         },
 
+        // For links on the pages of sessions and sets, instead of loading this page again
+        showAddress(url) {
+            const { pathname, searchParams, href } = new URL(url, window.location);
+            if (pathname !== '/') { window.location.href = href; return; }
+            const tab = searchParams.get('tab');
+            this.menuOpen = false;
+            this.changeTab(this.tabs.includes(tab) ? tab : 'dashboard');
+            this.usePlannerAddress(searchParams);
+        },
+
+        // Other pages link to the planner with a target. It leaves the address, or it would come back after choosing another one
+        usePlannerAddress(params) {
+            const [ra, dec] = ['ra', 'dec'].map(name => parseFloat(params.get(name)));
+            if (this.activeTab !== 'planner' || !(ra >= 0 && ra < 360 && Math.abs(dec) <= 90)) return;
+            this.plannerTarget = { key: params.get('target'), name: params.get('name') || 'Position', ra, dec };
+            window.history.replaceState({ tab: 'planner' }, '', '/?tab=planner');
+        },
+
         showImagingSessionsOf(target) {
             this.imagingSessionFilters = { ...emptyImagingSessionFilters(), objects: [target] };
             this.imagingSessionPagination.page = 1;
@@ -344,7 +362,9 @@ createApp({
         if (urlTab && this.tabs.includes(urlTab)) {
             this.activeTab = urlTab;
         }
-        
+        this.usePlannerAddress(urlParams);
+        window.name = SessionPages.mainTab;
+        window.showAddress = (url) => this.showAddress(url);
 
         // Store bound handlers
         this.keyboardHandler = (e) => {

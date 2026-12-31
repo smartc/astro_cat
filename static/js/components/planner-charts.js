@@ -14,6 +14,10 @@ const plannerTip = (x, width) => {
 // Sky survey picture around a position, with the sides in arcminutes
 const plannerPicture = ({ ra, dec }, width, height) => `/api/planner/picture?ra=${ra}&dec=${dec}&width=${width.toFixed(1)}&height=${height.toFixed(1)}`;
 
+// Aladin Lite at a position in degrees, with the width to show in degrees too
+const aladinAddress = (ra, dec, width) => 'https://aladin.cds.unistra.fr/AladinLite/?' + new URLSearchParams({
+    target: `${ra.toFixed(5)} ${dec < 0 ? '' : '+'}${dec.toFixed(5)}`, fov: Math.max(0.5, width).toFixed(2), survey: 'P/DSS2/color' });
+
 const plannerHours = (hours) => {
     const minutes = Math.round(hours * 60);
     if (minutes < 60) return `${minutes} min`;

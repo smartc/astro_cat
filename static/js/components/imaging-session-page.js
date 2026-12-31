@@ -27,7 +27,7 @@ const ImagingSessionPage = {
                         <span class="ml-3 text-gray-600">Loading session details...</span>
                     </div>
 
-                    <p v-else-if="deleted" class="py-8 text-center text-gray-600">This imaging session was deleted. <a href="/?tab=imaging-sessions" class="text-blue-600 hover:underline">All imaging sessions</a></p>
+                    <p v-else-if="deleted" class="py-8 text-center text-gray-600">This imaging session was deleted. <a href="/?tab=imaging-sessions" :target="SessionPages.mainTab" class="text-blue-600 hover:underline">All imaging sessions</a></p>
 
                     <!-- Error State -->
                     <div v-else-if="detailsError" class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">

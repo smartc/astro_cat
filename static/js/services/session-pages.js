@@ -1,8 +1,10 @@
 /**
  * The pages of one imaging session and of one processing set. Each kind has a browser tab of its
- * own, which is used again for the next one. Also tells the other open tabs when data has changed.
+ * own, which is used again for the next one. Links to the other pages go back to the main tab.
+ * Also tells the other open tabs when data has changed.
  */
 const SessionPages = (() => {
+    const mainTab = 'astrocat-main';  // the name that app.js gives the dashboard's tab
     const tabOf = (kind) => `astrocat-${kind}`;
     const channel = window.BroadcastChannel ? new BroadcastChannel('astrocat') : null;
     let sending = null, picture = false;
@@ -19,6 +21,21 @@ const SessionPages = (() => {
         const page = window.open(url, tab);
         if (page) page.focus();
         else offer(url, tab);
+    }
+
+    // An open dashboard changes to the page by itself, and keeps what was filled in on it
+    function openMain(url) {
+        if (window.name === mainTab) { window.location.href = url; return; }
+        document.getElementById('open-page')?.remove();
+        const page = window.open('', mainTab);
+        if (!page) { offer(url, mainTab); return; }
+        try {
+            if (page.showAddress) page.showAddress(url);
+            else page.location.href = url;
+        } catch {  // the tab has gone to another website
+            page.location.href = url;
+        }
+        page.focus();
     }
 
     // Browsers can block a new tab when the click was too long ago
@@ -38,12 +55,15 @@ const SessionPages = (() => {
         const link = event.target.closest?.('a[target^="astrocat-"]');
         if (!link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
-        go(link.href, link.target);
+        if (link.target === mainTab) openMain(link.href);
+        else go(link.href, link.target);
     }, true);
 
     return {
         address,
         tabOf,
+        mainTab,
+        openMain,
         open: (kind, id, list) => go(address(kind, id, list), tabOf(kind)),
 
         // Several changes at once are sent as one

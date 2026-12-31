@@ -2,6 +2,9 @@
  * The page of one processing set
  */
 
+// As named in the set's details, and in sentences
+const CALIBRATION = [['bias', 'bias frames'], ['darks', 'darks'], ['flats', 'flats']];
+
 const ProcessingSetPage = {
     template: `
         <div data-dialog>
@@ -32,7 +35,7 @@ const ProcessingSetPage = {
                         <span class="ml-3 text-gray-600">Loading set details...</span>
                     </div>
                     
-                    <p v-else-if="deleted" class="py-8 text-center text-gray-600">This processing set was deleted. <a href="/?tab=processing-sessions" class="text-blue-600 hover:underline">All processing sets</a></p>
+                    <p v-else-if="deleted" class="py-8 text-center text-gray-600">This processing set was deleted. <a href="/?tab=processing-sessions" :target="SessionPages.mainTab" class="text-blue-600 hover:underline">All processing sets</a></p>
                     <p v-else-if="loadError" class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700" role="alert">{{ loadError }}</p>
 
                     <div v-else-if="currentSessionDetails">
@@ -217,10 +220,16 @@ const ProcessingSetPage = {
 
                         <!-- Picture, and where it points -->
                         <div v-if="picture" class="bg-white border border-gray-200 rounded-lg p-4 mb-6">
-                            <sky-picture v-if="picture.sky" :sky="picture.sky" :src="largePicture" :alt="pictureName"></sky-picture>
+                            <sky-picture v-if="picture.sky" :sky="picture.sky" :src="largePicture" :alt="pictureName">
+                                <template #links><span class="planner-links picture-links">
+                                    <a v-if="currentSessionDetails.target" :href="AstroBin.search(currentSessionDetails.target)" target="_blank" rel="noopener">Search AstroBin</a>
+                                    <a :href="aladin" target="_blank" rel="noopener">Open in Aladin</a>
+                                </span></template>
+                            </sky-picture>
                             <template v-else>
                                 <img v-if="!pictureFailed" class="block mx-auto rounded-lg" style="max-width: 100%; max-height: 70vh; min-height: 120px; background: #0b1020" :src="largePicture" :alt="pictureName" @error="pictureFailed = true">
                                 <p v-else class="text-sm text-gray-600">This picture can't be shown.</p>
+                                <p v-if="currentSessionDetails.target" class="planner-links mt-3 text-sm text-right"><a :href="AstroBin.search(currentSessionDetails.target)" target="_blank" rel="noopener">Search AstroBin</a></p>
                             </template>
                             <p class="text-sm text-gray-600 mt-2 break-words">{{ pictureName }}</p>
                             <div v-if="picture.can_save || saving" class="flex flex-wrap items-center gap-3 mt-2 text-sm text-gray-600">
@@ -263,9 +272,10 @@ const ProcessingSetPage = {
                                 
                                 <div class="p-6">
                                     <!-- Frames by filter and exposure, and how many went into the final image -->
-                                    <div v-for="table in [frameTable(obj)]" class="frame-table-box"><table class="frame-table">
+                                    <template v-for="table in [frameTable(obj)]"><div class="frame-table-box"><table class="frame-table wide">
                                         <thead>
                                             <tr>
+                                                <th scope="col" class="tick"><input type="checkbox" :aria-label="'All frames of ' + obj.name" :checked="table.ticked.length === table.rows.length" :indeterminate="table.ticked.length > 0 && table.ticked.length < table.rows.length" @change="tickAll(table, $event.target.checked)"></th>
                                                 <th scope="col" class="filter">Filter</th>
                                                 <th scope="col" class="exposure">Exposure</th>
                                                 <th scope="col">Frames</th>
@@ -273,14 +283,17 @@ const ProcessingSetPage = {
                                                 <th v-if="table.image" scope="col">Used</th>
                                                 <th scope="col">Total time</th>
                                                 <th v-if="table.image" scope="col">Used time</th>
-                                                <th scope="col" title="Estimated from the dimensions of the frames">Size</th>
-                                                <th scope="col"><span class="sr-only">Remove</span></th>
+                                                <th scope="col" title="Estimated from the dimensions of the frames">Size (Lights)</th>
+                                                <th v-for="[kind, name] in CALIBRATION" :key="kind" scope="col" class="calibration" :title="'In this set, for these light frames: ' + name">{{ { bias: 'Bias', darks: 'Dark', flats: 'Flat' }[kind] }}</th>
+                                                <th scope="col" title="Files that several lines use are divided between them, so each file counts once">Size (Calibration)</th>
+                                                <th scope="col">Total size</th>
                                             </tr>
                                         </thead>
                                         <tbody v-for="filter in table.filters" :key="filter.name">
                                             <!-- On a phone the name has a line of its own -->
-                                            <tr class="filter-line"><th scope="rowgroup" :colspan="5 + (table.image ? 2 : 0) + (table.measured ? 1 : 0)">{{ filter.name }}</th></tr>
+                                            <tr class="filter-line"><th scope="rowgroup" :colspan="10 + (table.image ? 2 : 0) + (table.measured ? 1 : 0)">{{ filter.name }}</th></tr>
                                             <tr v-for="(row, i) in filter.rows" :key="row.exposure">
+                                                <td class="tick"><input v-model="ticked" type="checkbox" :value="row.key" :aria-label="filter.name + ', ' + row.exposure + 's'"></td>
                                                 <th v-if="!i" scope="rowgroup" class="filter" :rowspan="filter.rows.length">{{ filter.name }}</th>
                                                 <td class="exposure">{{ row.exposure }}s</td>
                                                 <td>{{ row.count.toLocaleString() }}</td>
@@ -289,11 +302,14 @@ const ProcessingSetPage = {
                                                 <td>{{ formatExposureTime(row.count * row.exposure) }}</td>
                                                 <td v-if="table.image">{{ formatExposureTime(row.used * row.exposure) }}</td>
                                                 <td>{{ fileSize(row.bytes) }}</td>
-                                                <td><button type="button" class="row-remove" :disabled="removing" :aria-label="'Remove ' + filter.name + ', ' + row.exposure + 's'" title="Remove these frames from the set" @click="removeRow(filter.name, row)"></button></td>
+                                                <td v-for="[kind, name] in CALIBRATION" :key="kind" class="calibration" :class="{ missing: row.calibration.missing[kind] }" :title="missingText(row, name, row.calibration.missing[kind])">{{ row.calibration[kind].toLocaleString() }}<span v-if="row.calibration.missing[kind]" class="sr-only"> ({{ missingText(row, name, row.calibration.missing[kind]) }})</span></td>
+                                                <td>{{ fileSize(row.calibration.bytes) }}</td>
+                                                <td>{{ fileSize(row.bytes + row.calibration.bytes) }}</td>
                                             </tr>
                                         </tbody>
                                         <tfoot>
                                             <tr>
+                                                <td class="tick"></td>
                                                 <th scope="row" class="total">Total</th>
                                                 <td class="filter"></td>
                                                 <td>{{ obj.total_files.toLocaleString() }}</td>
@@ -302,12 +318,20 @@ const ProcessingSetPage = {
                                                 <td>{{ getTotalObjectTime(obj) }}</td>
                                                 <td v-if="table.image">{{ formatExposureTime(table.usedSeconds) }}</td>
                                                 <td>{{ fileSize(table.bytes) }}</td>
-                                                <td></td>
+                                                <td v-for="[kind] in CALIBRATION" :key="kind" class="calibration">{{ obj.calibration[kind].toLocaleString() }}</td>
+                                                <td>{{ fileSize(obj.calibration.bytes) }}</td>
+                                                <td>{{ fileSize(table.bytes + obj.calibration.bytes) }}</td>
                                             </tr>
                                         </tfoot>
                                         <caption v-if="table.image">Used in the final image {{ table.image }}</caption>
                                     </table></div>
-                                    <button v-if="quality?.targets[obj.name]?.measured" type="button" class="dash-button small mt-3" @click="$refs.qualityRemoval.open(obj, quality.limits)">Remove frames by quality…</button>
+                                    <p v-if="table.shared" class="mt-2 text-xs text-gray-600">Calibration frames count in every line that uses them, but only once in the totals. Their size is divided between those lines.</p>
+                                    <p v-if="table.missing" class="mt-2 text-sm frame-missing">Red: no matching calibration in this set for some of the light frames.{{ table.partly.length ? ' ' + table.partly.join('. ') + '.' : '' }}</p>
+                                    <p v-if="currentSessionDetails.unused_calibration.count" class="mt-2 text-xs text-gray-600">{{ dashCount(currentSessionDetails.unused_calibration.count, 'calibration frame') }} in this set, {{ fileSize(currentSessionDetails.unused_calibration.bytes) }}, {{ currentSessionDetails.unused_calibration.count === 1 ? "isn't" : "aren't" }} the best match for any of the light frames, and {{ currentSessionDetails.unused_calibration.count === 1 ? "isn't" : "aren't" }} counted here.</p>
+                                    <div class="flex flex-wrap gap-2 mt-3">
+                                    <button type="button" class="dash-button small danger" :disabled="!table.ticked.length || removing" @click="removeRows(table)">{{ table.ticked.length ? 'Remove ' + dashCount(table.tickedFrames, 'frame') + '…' : 'Remove…' }}</button>
+                                    <button v-if="quality?.targets[obj.name]?.measured" type="button" class="dash-button small" @click="$refs.qualityRemoval.open(obj, quality.limits)">Remove frames by quality…</button>
+                                    </div></template>
                                     <frame-quality v-if="quality?.targets[obj.name]" class="mt-6" :quality="quality.targets[obj.name]" :limits="quality.limits"></frame-quality>
                                 </div>
                             </div>
@@ -554,7 +578,7 @@ const ProcessingSetPage = {
     
     data() {
         return {
-            SessionPages,
+            SessionPages, AstroBin, CALIBRATION, dashCount,
             shownId: null,
             deleted: false,
             loadError: null,
@@ -574,6 +598,7 @@ const ProcessingSetPage = {
             picture: null,  // where the session's picture points
             framing: null,  // how the light frames are framed
             removing: false,
+            ticked: [],  // lines of the frames tables
             quality: null,  // of the light frames, by target
             pictureFailed: false,
             saving: null,  // writing the picture's position into its XISF file
@@ -604,6 +629,8 @@ const ProcessingSetPage = {
     },
 
     computed: {
+        // As much sky as the picture has, with a little around it
+        aladin() { const { ra, dec, field } = this.picture.sky; return aladinAddress(ra, dec, Math.max(...field) / 60 * 1.3); },
         largePicture() { return this.$root.thumbnail.processingSession(this.currentSessionDetails.id) + '&large=true'; },
         pictureName() {
             if (this.picture.picture === 'light') return 'A light frame. There is no final image yet.';
@@ -668,6 +695,7 @@ const ProcessingSetPage = {
                 // The next set may have been opened meanwhile
                 if (this.shownId !== sessionId) return;
                 this.currentSessionDetails = data;
+                this.ticked = [];
                 this.astrobinInput = data.astrobin_url ? null : '';
                 this.webdavInfo = this.nativeFilePath = this.imagingSessions = this.processedFilesStats = this.historyImages = null;
                 this.loadFinalImages(sessionId);
@@ -1017,17 +1045,33 @@ const ProcessingSetPage = {
             const filters = obj.filters.map(f => ({
                 name: f.filter,
                 rows: f.exposure_breakdown.map(e => ({
+                    key: JSON.stringify([obj.name, f.filter, e.exposure]), name: `${f.filter}, ${e.exposure}s`, calibration: e.calibration,
                     exposure: e.exposure, count: e.count, ids: e.file_ids, bytes: e.bytes, used: used(f.filter, e.exposure), flagged: flagged(e.file_ids),
                 })),
             }));
-            const rows = filters.flatMap(f => f.rows);
+            const rows = filters.flatMap(f => f.rows), ticked = rows.filter(r => this.ticked.includes(r.key));
             return {
+                rows, ticked, tickedFrames: ticked.reduce((sum, r) => sum + r.count, 0),
+                shared: CALIBRATION.some(([kind]) => rows.reduce((sum, r) => sum + r.calibration[kind], 0) > obj.calibration[kind]),
+                missing: rows.some(r => CALIBRATION.some(([kind]) => r.calibration.missing[kind])),
+                // A 0 speaks for itself, but not a number that is only for some of the lights
+                partly: rows.flatMap(r => CALIBRATION.filter(([kind]) => r.calibration[kind] && r.calibration.missing[kind])
+                    .map(([kind, name]) => `${r.name}: ${this.missingText(r, name, r.calibration.missing[kind])}`)),
                 filters, image: image?.name, measured: measured.size > 0,
                 flagged: rows.reduce((sum, r) => sum + (r.flagged || 0), 0),
                 used: rows.reduce((sum, r) => sum + r.used, 0),
                 bytes: rows.reduce((sum, r) => sum + r.bytes, 0),
                 usedSeconds: rows.reduce((sum, r) => sum + r.used * r.exposure, 0),
             };
+        },
+
+        missingText({ count }, name, missing) {
+            return !missing ? null : missing < count ? `${missing} of ${count} lights have no ${name}` : `no ${name}`;
+        },
+
+        tickAll({ rows }, on) {
+            const keys = rows.map(r => r.key);
+            this.ticked = this.ticked.filter(key => !keys.includes(key)).concat(on ? keys : []);
         },
 
         fileSize(bytes) {
@@ -1050,10 +1094,11 @@ const ProcessingSetPage = {
             await this.takeOut(id, (dryRun) => ApiService.processingSessions.removeLights(id, groups, dryRun));
         },
 
-        // One line of the table of frames
-        async removeRow(filter, { exposure, ids }) {
-            const id = this.currentSessionDetails.id;
-            await this.takeOut(id, (dryRun) => ApiService.processingSessions.removeLightFiles(id, ids, dryRun), `all ${filter}, ${exposure}s: `);
+        // The ticked lines of a table of frames
+        async removeRows({ ticked }) {
+            const id = this.currentSessionDetails.id, ids = ticked.flatMap(r => r.ids), keys = ticked.map(r => r.key);
+            const removed = await this.takeOut(id, (dryRun) => ApiService.processingSessions.removeLightFiles(id, ids, dryRun), `all ${ticked.map(r => r.name).join('; ')}: `);
+            if (removed) this.ticked = this.ticked.filter(key => !keys.includes(key));
         },
 
         async removeByQuality(fileIds) {
@@ -1086,6 +1131,7 @@ const ProcessingSetPage = {
             this.$root.loadImagingSessions();
             if (this.currentSessionDetails?.id === id) await this.refresh();
             await window.refreshStats();
+            return true;
         },
 
         async removeObjectFromSession(objectName) {

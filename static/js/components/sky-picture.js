@@ -133,6 +133,7 @@ const SkyPicture = {
                     <button v-if="sky.objects.length" type="button" class="dash-button small" :aria-pressed="labels" @click="labels = !labels">{{ labels ? 'Hide labels' : 'Show labels' }}</button>
                     <span>{{ arcminutes(sky.field[0]) }} × {{ arcminutes(sky.field[1]) }}</span>
                     <span>{{ sky.scale }}″/px</span>
+                    <slot name="links"></slot>
                 </div>
                 <sky-place class="mt-2" :ra="sky.ra" :dec="sky.dec" :rotation="sky.rotation"></sky-place>
             </div>

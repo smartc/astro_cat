@@ -116,6 +116,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `final_images.py` | The final images of a processing set (`final_images` table): keeps their histories, writes them into the set's notes between two markers, and makes AstroBin's acquisition CSV on demand. Raise `VERSION` when the wording or tracing changes |
 | `wbpp.py` | Which light frames are in the masters that WBPP made, and its log's reasons for leaving others out. `final_images.py` uses it when an image's history doesn't lead to its frames. Only reads |
 | `flat_grouping.py` | Groups a session's lights with their flats in `raw/FLATSET_<date>` |
+| `calibration_use.py` | Which bias, darks and flats of a processing set go with which of its light frames, for the frames table. Each file's size counts once |
 | `validation.py` | Scores files for metadata completeness |
 | `equipment_catalog.py` | The cameras and telescopes in the database. `load_config()` and `web.app` use its lists for matching; call `use_equipment()` after a change in the web app |
 | `equipment_manager.py` | The form that matching uses for cameras and telescopes, and reading the old JSON files |
@@ -136,7 +137,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 
 Each file corresponds to a logical API group mounted in `web/app.py`. All routes return JSON, except the thumbnails in `overview.py`, which also serves targets and imaging history. The frontend in `static/` is a Vue 3 SPA that calls these endpoints via `static/js/services/api-service.js`.
 
-One imaging session or processing set has a page of its own (`/imaging-session?id=`, `/processing-set?id=`): `static/session.html` with `static/js/session-page.js` as its root. Open them through `static/js/services/session-pages.js`, which reuses one browser tab for each kind and tells the other tabs about changes. Shared dialogs run under both roots, so what they use of `$root` must exist in both.
+One imaging session or processing set has a page of its own (`/imaging-session?id=`, `/processing-set?id=`): `static/session.html` with `static/js/session-page.js` as its root. Open them through `static/js/services/session-pages.js`, which reuses one browser tab for each kind, takes the menu's links back to the main tab, and tells the other tabs about changes. Shared dialogs run under both roots, so what they use of `$root` must exist in both.
 
 ### Configuration
 

@@ -5,7 +5,7 @@
 const SessionSky = {
     props: { kind: String, id: String, target: String },
 
-    data: () => ({ PLANNER, shot: null, state: 'waiting', failed: false }),
+    data: () => ({ PLANNER, SessionPages, shot: null, state: 'waiting', failed: false }),
 
     // Worked out when it comes into view
     mounted() {
@@ -23,6 +23,11 @@ const SessionSky = {
         picture() {
             const { width, height } = this.box, { scale } = this.shot.framing;
             return width * scale / 60 > 1200 ? null : plannerPicture(this.shot.framing, width * scale / 60, height * scale / 60);
+        },
+        // The dashboard reads the target from the address
+        planner() {
+            const { key, target, framing: { ra, dec } } = this.shot;
+            return '/?' + new URLSearchParams({ tab: 'planner', target: key, name: target, ra, dec });
         },
         night() {
             const { times, target, moon, dark, taken } = this.shot.night;
@@ -92,7 +97,8 @@ const SessionSky = {
                         <polygon v-for="(corners, i) in shot.framing.frames" :key="i" :points="corners.map(c => c.join(',')).join(' ')"/>
                     </svg>
                 </div>
-                <div v-if="shot.night" class="charts">
+                <div class="charts">
+                    <template v-if="shot.night">
                     <figure v-if="night">
                         <figcaption><b v-if="shot.targets > 1">{{ shot.target }}: </b>{{ nightText }}</figcaption>
                         <svg viewBox="0 0 200 46" preserveAspectRatio="none" role="img" aria-label="Altitude from sunset to sunrise. The thick part is when light frames were taken">
@@ -114,6 +120,8 @@ const SessionSky = {
                         </svg>
                         <div class="ends months" aria-hidden="true"><span v-for="(m, i) in 'JFMAMJJASOND'" :key="i">{{ m }}</span></div>
                     </figure>
+                    </template>
+                    <p class="planner-links text-sm text-right"><a :href="planner" :target="SessionPages.mainTab">Open in Planner</a></p>
                 </div>
             </template>
         </div>

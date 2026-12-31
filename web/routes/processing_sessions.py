@@ -12,11 +12,12 @@ from pathlib import Path
 from typing import Optional, List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Body
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 from sqlalchemy import desc, func
 from typing import List
 from pydantic import BaseModel, Field
 
+import calibration_use
 import filter_catalog
 from models import ProcessingSession, ProcessingSessionFile, ProcessedFile, FitsFile
 from thumbnails import chosen_final, final_images
@@ -175,6 +176,15 @@ async def get_processing_session_ids(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+def _calibration(groups) -> dict:
+    """The number of calibration frames for some groups of light frames together, and their size."""
+    return {
+        **{name: len(set().union(*(g['files'][kind] for g in groups))) for kind, name in calibration_use.KINDS.items()},
+        'missing': {name: sum(g['missing'][kind] for g in groups) for kind, name in calibration_use.KINDS.items()},
+        'bytes': round(sum(g['bytes'] for g in groups)),
+    }
+
+
 @router.get("/{session_id}")
 async def get_processing_session(
     session_id: str,
@@ -231,6 +241,17 @@ async def get_processing_session(
         ).all()
         filter_labels = filter_catalog.labels(session, {row.filter_id for row in light_frame_summary})
 
+        # The calibration that goes with each line of the table
+        columns = (FitsFile.frame_type, FitsFile.object, FitsFile.filter, FitsFile.filter_id, FitsFile.exposure, FitsFile.camera,
+                   FitsFile.telescope, FitsFile.gain, FitsFile.binning_x, FitsFile.binning_y, FitsFile.rotator_angle, FitsFile.obs_date,
+                   FitsFile.imaging_session_id, FitsFile.width_pixels, FitsFile.height_pixels)
+        rows = session.query(ProcessingSessionFile, FitsFile).join(
+            FitsFile, FitsFile.id == ProcessingSessionFile.fits_file_id
+        ).options(load_only(*columns)).filter(ProcessingSessionFile.processing_session_id == session_id).all()
+        calibration, unused_calibration = calibration_use.by_group(rows, lambda f: None if f.exposure is None else (
+            'UNKNOWN' if f.object is None else f.object,
+            filter_labels.get(f.filter_id, 'No Filter' if f.filter is None else f.filter), f.exposure))
+
         # Build hierarchical structure from aggregated data
         objects_data = {}
 
@@ -274,7 +295,8 @@ async def get_processing_session(
                         'count': len(file_ids),
                         'total': exp_time * len(file_ids),
                         'file_ids': file_ids,
-                        'bytes': filter_info['bytes'][exp_time]
+                        'bytes': filter_info['bytes'][exp_time],
+                        'calibration': _calibration([calibration[obj_name, filter_name, exp_time]]),
                     })
                 
                 filters_list.append({
@@ -288,7 +310,8 @@ async def get_processing_session(
             objects_list.append({
                 'name': obj_name,
                 'total_files': obj_data['total_files'],
-                'filters': filters_list
+                'filters': filters_list,
+                'calibration': _calibration([c for key, c in calibration.items() if key[0] == obj_name]),
             })
         
         objects_list.sort(key=lambda x: x['total_files'], reverse=True)
@@ -302,6 +325,9 @@ async def get_processing_session(
             "name": ps.name,
             "objects": objects,
             "objects_detail": objects_list,  # NEW: detailed breakdown
+            "unused_calibration": unused_calibration,
+            # The main target. A set without light frames is named after its own
+            "target": display_name(next(iter([o['name'] for o in objects_list] + objects + ps.name.split()), '')),
             "total_files": sum(frame_counts.values()),
             "lights": frame_counts['LIGHT'],
             "darks": frame_counts['DARK'],

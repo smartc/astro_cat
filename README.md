@@ -192,7 +192,7 @@ Tick **Mosaic** and choose its size to find the panels around the set too. A pan
 
 To take light frames out of a set, tick them under **Framing of the light frames** on its page, by imaging session and target. Calibration that nothing else in the set needs goes with them. Only the links are removed, never your original files.
 
-**Remove** next to a filter and exposure takes out all its frames, and asks first. **Remove frames by quality** under a target takes out the frames past your limits for star size, eccentricity and signal. The limits start as those on the Configuration page, and you can change them, leave some out, or keep all frames of a filter. Find Matching Frames lists the removed frames again, so you can put them back.
+The table under each target shows the frames for each filter and exposure, with the bias, darks and flats in the set that fit them, and a red number where some light frames have none. Calibration frames that several lines use count in each of them, but their size is divided between them, so the sizes add up to what is in the set. Tick the lines to take out and click **Remove**, which asks first. **Remove frames by quality** under a target takes out the frames past your limits for star size, eccentricity and signal. The limits start as those on the Configuration page, and you can change them, leave some out, or keep all frames of a filter. Find Matching Frames lists the removed frames again, so you can put them back.
 
 To delete a set, use **Delete Set** at the bottom of its page. Its files and notes are kept unless you tick them.
 

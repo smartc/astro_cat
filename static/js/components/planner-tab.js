@@ -52,7 +52,7 @@ const PlannerTab = {
         searched() { return this.target.name === 'Position' ? '' : AstroBin.search(this.target.name); },
         aladin() {
             const { ra, dec, size } = this.target;
-            return 'https://aladin.cds.unistra.fr/AladinLite/?' + new URLSearchParams({ target: `${ra.toFixed(5)} ${dec < 0 ? '' : '+'}${dec.toFixed(5)}`, fov: Math.max(0.5, (size || 0) / 60 * 1.6).toFixed(2), survey: 'P/DSS2/color' });
+            return aladinAddress(ra, dec, (size || 0) / 60 * 1.6);
         },
         details() {
             const { common, kind, size, mag, ra, dec } = this.target;

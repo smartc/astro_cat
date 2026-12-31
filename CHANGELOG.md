@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Imaging sessions and processing sets open as full pages instead of dialogs. Each has a browser tab of its own, which is used again for the next one you open. The pages have their own address, so you can bookmark them, and the lists in the other tabs follow the changes you make there.
+- Imaging sessions and processing sets open as full pages instead of dialogs. Each has a browser tab of its own, which is used again for the next one you open. The pages have their own address, so you can bookmark them, and the lists in the other tabs follow the changes you make there. The menu on these pages goes back to the main tab if it's still open.
 
 ### Fixed
 
@@ -17,7 +17,8 @@
 - Find Matching Frames works for sets without light frames, from the position of their final image. **Plate solve this set** finds the position when it isn't known yet.
 - Find Matching Frames can also look for the panels of a mosaic around the set, up to 2×2, 3×3 or any size. Panels overlap by at least 10%, and those that only touch another panel are found too. They are shown on a map, with the filters, hours and quality of each, and can be added to the set or put in a new one.
 - **Remove frames by quality** under each target of a processing set, with limits for star size, eccentricity and signal that you can change for that time. Only the links in the set's folder are removed.
-- The frames table of a processing set shows the size of the files, estimated from the dimensions of the frames, and has a **Remove** link for each filter and exposure, which asks first.
+- The frames table of a processing set shows how many bias, darks and flats fit each filter and exposure, in red where some light frames have none, and the size of the lights, of the calibration and of both. Sizes are estimated from the dimensions of the frames, and shared calibration files count once. Tick the lines to remove from the set.
+- Links on the page of a processing set to search AstroBin for its target, and to open its position in Aladin and in the planner. Imaging sessions have the link to the planner too.
 - Final Images shows how many frames WBPP left out and why, if its log is in the set's `intermediate/logs` folder.
 - Clear Sky Charts in the planner, by Dark Dragons Astronomy (https://darkdragonsastro.com). They are off, and can be turned on for each location in North America on the Configuration page. The planner shows every hour of the chart with a score, and the overview also says GO, MAYBE or NO for now, tonight and tomorrow, by the same rules as in SkyDisplay, the night chart has cloud, transparency and seeing for each hour, and for a target it says how much of the usable time is clear. The scoring can be changed on the Configuration page. Charts that SkyDisplay's `forecast_verify` already collects are read from its database, without asking the website.
 - Sky Tonight on the overview: sunset, darkness, sunrise, moonrise and moonset at your default location, with the Clear Sky Chart if it's on. The planner has the same for the location you choose.

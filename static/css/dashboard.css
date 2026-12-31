@@ -260,7 +260,7 @@
 .filter-unknown select { max-width: 100%; }
 
 /* Final images of a processing set */
-.frame-table-box { overflow-x: auto; }
+.frame-table-box { position: relative; overflow-x: auto; }
 .frame-table { width: 100%; max-width: 760px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 .frame-table th, .frame-table td { padding: 5px 0 5px 12px; text-align: right; white-space: nowrap; color: #374151; }
 .frame-table thead th { font-weight: 500; font-size: 13px; color: #4b5563; border-bottom: 1px solid #d1d5db; }
@@ -271,6 +271,12 @@
 .frame-table tfoot th, .frame-table tfoot td { font-weight: 700; color: #1f2937; }
 .frame-table caption { caption-side: bottom; padding-top: 8px; text-align: left; font-size: 13px; color: #4b5563; overflow-wrap: anywhere; }
 .frame-table .filter-line { display: none; }
+.frame-table.wide { max-width: 1240px; }
+.frame-table.wide thead th { white-space: normal; vertical-align: bottom; }
+.frame-table .tick { width: 28px; padding-left: 0; text-align: left; }
+.frame-table .tick input { display: block; width: 16px; height: 16px; }
+.frame-table .missing, .frame-missing { color: #b91c1c; }
+.frame-table .missing { font-weight: 700; }
 @media (max-width: 640px) {
     .frame-table-box { margin: 0 -18px; }
     .frame-table { font-size: 11px; }
@@ -280,6 +286,8 @@
     .frame-table th, .frame-table td { padding-left: 3px; }
     .frame-table thead th { font-size: 10px; white-space: normal; vertical-align: bottom; }
     .frame-table .total, .frame-table .exposure { padding-left: 0; text-align: left; }
+    .frame-table.wide th, .frame-table.wide td { padding-left: 8px; }
+    .frame-table.wide .tick, .frame-table.wide .filter-line th { padding-left: 0; }
 }
 .final-image { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; padding: 16px 0; border-top: 1px solid #e5e7eb; }
 .final-image:first-of-type { margin-top: 12px; }
@@ -353,7 +361,8 @@
 .planner-sky > p { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; color: #e5e7eb; text-align: center; }
 
 /* The framing and season in the session windows */
-.session-sky { display: flex; flex-wrap: wrap; gap: 12px 20px; min-height: 270px; }
+.session-sky { display: flex; flex-wrap: wrap; gap: 12px 20px; min-height: 295px; }
+.picture-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-left: auto; }
 .session-sky.none { display: none; }
 .session-sky h4 { flex: 1 1 100%; }
 .session-sky .framing { position: relative; flex: 0 1 300px; aspect-ratio: 4 / 3; align-self: flex-start; overflow: hidden; border-radius: 8px; background: #0b1020; }
@@ -502,11 +511,6 @@ section[aria-label="Matching frames"] { scroll-margin-top: 9rem; }
 .removal-table .gone { font-weight: 600; color: #b91c1c; }
 .removal-table .off td { color: #6b7280; font-weight: 400; }
 @media (max-width: 639px) { .removal-limit { grid-template-columns: 1fr auto; padding: 0.375rem 0; } .removal-limit > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; padding-left: 1.875rem; } }
-.row-remove { color: #b91c1c; }
-.row-remove::after { content: 'Remove'; }
-.row-remove:hover { text-decoration: underline; }
-.row-remove:disabled { color: #6b7280; }
-@media (max-width: 639px) { .row-remove { min-width: 1.5rem; min-height: 1.5rem; } .row-remove::after { content: '✕'; } }
 
 /* Map of the matching frames */
 .match-map { flex: 1 1 240px; max-width: 360px; min-width: 0; align-self: flex-start; }
