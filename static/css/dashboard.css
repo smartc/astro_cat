@@ -485,3 +485,11 @@ section[aria-label="Matching frames"] { scroll-margin-top: 9rem; }
 .match-check { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; }
 .match-check input, .match-row input { flex: none; width: 1.25rem; height: 1.25rem; }
 .match-row { display: flex; gap: 0.625rem; padding: 0.5rem; border-bottom: 1px solid #f3f4f6; overflow-wrap: anywhere; }
+
+/* Removing frames by quality */
+.removal-limit { display: grid; grid-template-columns: 10rem 1fr auto; align-items: center; gap: 0.25rem 0.75rem; padding: 0.375rem 0; border-bottom: 1px solid #f3f4f6; }
+.removal-limit input[type=number] { width: 4.5rem; padding: 0.25rem 0.5rem; border: 1px solid #d1d5db; border-radius: 0.25rem; }
+.removal-limit input[type=number]:disabled { background: #f3f4f6; color: #6b7280; }
+.removal-count { font-weight: 600; white-space: nowrap; }
+.quality-table tfoot th, .quality-table tfoot td { font-weight: 700; }
+@media (max-width: 639px) { .removal-limit { grid-template-columns: 1fr auto; } .removal-limit > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; } }

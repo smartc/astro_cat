@@ -17,12 +17,13 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import frame_matches
+import frame_quality
 import sky_solver
 import xisf
 from models import FinalSolution, FitsFile, ProcessingSession, ProcessingSessionFile, SkySolution
 from sky_catalog import Solution, directions, map_of, objects_in
 from thumbnails import chosen_final, final_images
-from web.dependencies import get_config, get_db_session
+from web.dependencies import get_config, get_db_service, get_db_session
 from web.routes.overview import display_name, light_frames, solved_lights
 
 logger = logging.getLogger(__name__)
@@ -183,7 +184,7 @@ LEAST_OVERLAP = 0.25  # of a frame of the set; the page can ask for more
 
 
 @router.get("/processing-sessions/{session_id}/matching-frames")
-def get_matching_frames(session_id: str, db: Session = Depends(get_db_session)) -> dict:
+def get_matching_frames(session_id: str, db: Session = Depends(get_db_session), db_service=Depends(get_db_service)) -> dict:
     """Light frames that aren't in a processing set, but point at the same part of the sky.
 
     Each has its overlap with every framing of the set, and how far it's turned from it.
@@ -215,7 +216,10 @@ def get_matching_frames(session_id: str, db: Session = Depends(get_db_session)) 
     if near:
         for i, outline in zip(near, map_of([frames[i] for i in near])[1]):
             outlines[i] = outline
-    sets = _sets_of(db, [f.id for p, _ in found for f in p.files])
+    file_ids = [f.id for p, _ in found for f in p.files]
+    sets = _sets_of(db, file_ids)
+    quality = {f['id']: f for target in frame_quality.by_target(
+        db, light_frames(), FitsFile.id.in_(file_ids), frame_quality.load_limits(db_service)).values() for f in target['frames_list']}
     solved = {(p.files[0].imaging_session_id, p.files[0].object) for p in panels}
     lights = {(s, t) for s, t in db.query(FitsFile.imaging_session_id, FitsFile.object).filter(*light_frames()).distinct()}
     return {
@@ -225,7 +229,7 @@ def get_matching_frames(session_id: str, db: Session = Depends(get_db_session)) 
             **_panel(p), 'outline': outline, 'exact': p.exact,
             'session_id': p.files[0].imaging_session_id, 'name': display_name(p.files[0].object), 'date': p.files[0].obs_date,
             'fits': [{'overlap': round(overlap, 3), 'turned': round(abs(turned), 1)} for overlap, turned in fits],
-            'filters': _by_filter(p.files),
+            'filters': _by_filter(p.files, quality),
             'sets': sorted({s for f in p.files for s in sets.get(f.id, ())}, key=lambda s: s[1]),
         } for (p, fits), outline in zip(found, outlines[len(framings):])],
         'unsolved': len(lights - solved),
@@ -237,12 +241,16 @@ def _panel(p: frame_matches.Panel) -> dict:
     return {'camera': camera, 'telescope': telescope, 'rotation': _rotation(p.solution)}
 
 
-def _by_filter(files) -> List[dict]:
+def _by_filter(files, quality: Dict[int, dict]) -> List[dict]:
     filters = {}
     for f in files:
-        part = filters.setdefault(f.filter or 'No filter', {'name': f.filter or 'No filter', 'seconds': 0, 'file_ids': []})
+        part = filters.setdefault(f.filter or 'No filter', {'name': f.filter or 'No filter', 'seconds': 0, 'file_ids': [], 'quality': []})
         part['seconds'] += f.exposure or 0
         part['file_ids'].append(f.id)
+        if f.id in quality:
+            q = quality[f.id]
+            part['quality'].append({**{name: q[name] and round(q[name], 3) for name in ('pixels', 'size', 'eccentricity', 'signal')},
+                                    'state': q['state'], 'flagged': bool(q['flags'])})
     return sorted(filters.values(), key=lambda f: -f['seconds'])
 
 

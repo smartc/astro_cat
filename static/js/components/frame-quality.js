@@ -164,7 +164,7 @@ const FrameQuality = {
                 <div v-if="flagged.length" class="mt-4">
                     <button type="button" class="flex w-full text-left py-2 font-semibold" :aria-expanded="listOpen" @click="listOpen = !listOpen">{{ listOpen ? '▾' : '▸' }} Flagged frames ({{ flagged.length.toLocaleString() }})</button>
                     <template v-if="listOpen">
-                    <p class="text-gray-600">Flags only point out frames to look at. Nothing is removed.</p>
+                    <p class="text-gray-600">Flags only point out frames to look at. Nothing is removed by itself.</p>
                     <ul>
                         <li v-for="f in listed" :key="f.id" class="py-2 border-b border-gray-100">
                             <span class="block break-all">{{ f.file }}</span>

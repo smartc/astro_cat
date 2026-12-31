@@ -13,7 +13,9 @@
 
 ### Added
 
-- Find Matching Frames on the page of a processing set: light frames that aren't in the set but point at the same place with the same camera angle, with a map, and a button to add them.
+- Find Matching Frames on the page of a processing set: light frames that aren't in the set but point at the same place with the same camera angle, with a map, their quality, and a button to add them.
+- **Remove frames by quality** under each target of a processing set, with limits for star size, eccentricity and signal that you can change for that time. Only the links in the set's folder are removed.
+- The frames table of a processing set shows the size of the files, estimated from the dimensions of the frames.
 - Final Images shows how many frames WBPP left out and why, if its log is in the set's `intermediate/logs` folder.
 - Clear Sky Charts in the planner, by Dark Dragons Astronomy (https://darkdragonsastro.com). They are off, and can be turned on for each location in North America on the Configuration page. The planner shows every hour of the chart with a score, and the overview also says GO, MAYBE or NO for now, tonight and tomorrow, by the same rules as in SkyDisplay, the night chart has cloud, transparency and seeing for each hour, and for a target it says how much of the usable time is clear. The scoring can be changed on the Configuration page. Charts that SkyDisplay's `forecast_verify` already collects are read from its database, without asking the website.
 - Sky Tonight on the overview: sunset, darkness, sunrise, moonrise and moonset at your default location, with the Clear Sky Chart if it's on. The planner has the same for the location you choose.

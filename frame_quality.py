@@ -3,7 +3,7 @@ Compares light frames by their measured stars, and flags the ones that stand out
 
 A frame is compared with all frames of the same target, equipment, filter and
 exposure in the catalog, not only those of its own night. Flags are only
-shown. Nothing is left out or removed because of them.
+shown. Frames leave a processing set because of them only when the user asks.
 """
 
 import threading

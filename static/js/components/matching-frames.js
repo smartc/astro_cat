@@ -84,7 +84,7 @@ const MatchingFrames = {
                     <div v-if="shown.length" class="flex flex-wrap gap-6 mt-2">
                         <div v-if="map" style="flex: 1 1 240px; max-width: 360px; min-width: 0">
                             <svg class="sky-framings" :viewBox="map.box" role="img" aria-label="Map of the matches around the framing of this set. North is up, east is left.">
-                                <polygon v-for="m in shown" :key="m.index" class="sky-framing" :class="{ marked: over === m.index || ticked.includes(m.index) }" :points="m.outline.join(' ')" vector-effect="non-scaling-stroke" @mouseenter="over = m.index" @mouseleave="over = null" @click="tick(m, !ticked.includes(m.index))"></polygon>
+                                <polygon v-for="m in shown" :key="m.index" class="sky-framing" :class="{ marked: over === m.index }" :points="m.outline.join(' ')" vector-effect="non-scaling-stroke" @mouseenter="over = m.index" @mouseleave="over = null" @click="tick(m, !ticked.includes(m.index))"></polygon>
                                 <polygon v-for="f in map.own" :key="'own' + f.i" :points="f.outline.join(' ')" fill="none" stroke="#ffffff" stroke-dasharray="5 4" vector-effect="non-scaling-stroke" pointer-events="none"></polygon>
                             </svg>
                             <p class="text-xs text-gray-600 mt-1">North is up, east is left. The dashed line is this set.</p>
@@ -101,6 +101,7 @@ const MatchingFrames = {
                                             <strong>{{ m.date ? dashDate(m.date) : 'No date' }} · {{ m.name }}</strong> · {{ [m.camera, m.telescope].filter(Boolean).join(' · ') }}
                                             <span class="block">{{ total([m]) }} <span class="text-gray-600">({{ filtersOf(m) }})</span></span>
                                             <span class="block text-gray-600">{{ Math.floor(m.fit.overlap * 100) }}% overlap, turned {{ m.fit.turned }}°<template v-if="!m.exact"> · approximate, from the position in the file headers</template></span>
+                                            <span class="block text-gray-600">Quality: {{ qualityOf(m) }}</span>
                                         </label>
                                         <span v-if="m.sets.length" class="block text-gray-600">Used in <template v-for="([id, name], i) in m.sets" :key="id">{{ i ? ', ' : '' }}<a class="text-blue-600 hover:underline" :href="SessionPages.address('processing-set', id)" :target="SessionPages.tabOf('processing-set')">{{ name }}</a></template></span>
                                         <a class="text-blue-600 hover:underline" :href="SessionPages.address('imaging-session', m.session_id)" :target="SessionPages.tabOf('imaging-session')">Imaging session</a>
@@ -125,6 +126,20 @@ const MatchingFrames = {
         count: (fails) => Object.values(fails).filter(Boolean).length,
         isSameRig: (a, b) => a.camera === b.camera && a.telescope === b.telescope,
         filtersOf: ({ filters }) => filters.map(f => filters.length > 1 ? `${f.name} ${(f.seconds / 3600).toFixed(1)} h` : f.name).join(', '),
+        // The middle frame's figures, as under Quality
+        qualityOf({ filters }) {
+            const frames = filters.flatMap(f => f.quality), measured = frames.filter(f => f.state !== 'waiting');
+            if (!measured.length) return 'not measured yet';
+            const middle = (name) => {
+                const values = measured.map(f => f[name]).filter(v => v !== null).sort((a, b) => a - b), half = values.length / 2;
+                return values.length ? (values[Math.ceil(half) - 1] + values[Math.floor(half)]) / 2 : null;
+            };
+            const q = Object.fromEntries(['pixels', 'size', 'eccentricity', 'signal'].map(name => [name, middle(name)]));
+            const few = measured.filter(f => f.state === 'few stars').length, left = frames.length - measured.length;
+            return [`${qualityText.size(q)} stars`, `eccentricity ${qualityText.eccentricity(q)}`, `signal ${qualityText.signal(q)}`,
+                    `${measured.filter(f => f.flagged).length.toLocaleString()} of ${frames.length.toLocaleString()} flagged`,
+                    few && `${few.toLocaleString()} with too few stars`, left && `${left.toLocaleString()} not measured yet`].filter(Boolean).join(' · ');
+        },
         total(matches) {
             const parts = matches.flatMap(m => m.filters);
             return dashLights(parts.reduce((sum, f) => sum + f.file_ids.length, 0), parts.reduce((sum, f) => sum + f.seconds, 0));

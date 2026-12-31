@@ -99,7 +99,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `sky_solver.py` | Optional. Sends one frame per target and session to an astrometry server in the background, and keeps the answers in `sky_solutions`. Final images without a PixInsight solution are sent too (`final_solutions`). Settings are in `solver.json`, not `config.json`, because they may hold a key |
 | `star_quality.py` | Measures the stars and sky of a light frame. Raise `VERSION` when its figures would change, and all frames are measured again |
 | `quality_worker.py` | Runs `star_quality.py` as a low-priority program for new light frames, after an import. The figures are in `frame_quality` |
-| `frame_quality.py` | Compares light frames by those figures and flags the ones past the limits, which are `quality.*` in the system settings. Flags are only shown |
+| `frame_quality.py` | Compares light frames by those figures and flags the ones past the limits, which are `quality.*` in the system settings. Flags are only shown, and take frames out of a processing set only when the user asks |
 | `sky_catalog.py` | Which objects of `catalogs/deep_sky.csv` are in a solved frame, and where |
 | `sites.py` | The places to plan for (`observing_sites`). The first is made from the latest light frames' headers |
 | `frame_matches.py` | Light frames framed like those of a processing set, for Find Matching Frames. Only one frame per target and session is solved, so frames of a session that moved are split into panels by their headers. `web/routes/sky.py` has the endpoint |

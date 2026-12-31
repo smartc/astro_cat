@@ -216,7 +216,9 @@ async def get_processing_session(
             FitsFile.exposure,
             func.count(FitsFile.id).label('file_count'),
             func.sum(FitsFile.exposure).label('total_exposure'),
-            func.group_concat(FitsFile.id).label('file_ids')
+            func.group_concat(FitsFile.id).label('file_ids'),
+            # Raw frames have 2 bytes for each pixel, and the header adds next to nothing
+            func.sum(FitsFile.width_pixels * FitsFile.height_pixels * 2).label('bytes')
         ).join(ProcessingSessionFile).filter(
             ProcessingSessionFile.processing_session_id == session_id,
             FitsFile.frame_type == 'LIGHT',
@@ -257,6 +259,8 @@ async def get_processing_session(
 
             objects_data[obj_name]['filter_data'][filter_name]['total_exposure'] += total_exp
             objects_data[obj_name]['filter_data'][filter_name]['exposures'].setdefault(exp_time, []).extend(file_ids)
+            sizes = objects_data[obj_name]['filter_data'][filter_name].setdefault('bytes', {})
+            sizes[exp_time] = sizes.get(exp_time, 0) + (row.bytes or 0)
         
         # Convert to frontend format
         objects_list = []
@@ -269,7 +273,8 @@ async def get_processing_session(
                         'exposure': exp_time,
                         'count': len(file_ids),
                         'total': exp_time * len(file_ids),
-                        'file_ids': file_ids
+                        'file_ids': file_ids,
+                        'bytes': filter_info['bytes'][exp_time]
                     })
                 
                 filters_list.append({
@@ -967,6 +972,18 @@ def remove_lights(
     chosen = {(g.session_id, g.object) for g in groups}
     return _remove_lights(processing_manager, session_id,
                           lambda f: (f.imaging_session_id, f.object) in chosen, dry_run)
+
+
+@router.post("/{session_id}/remove-light-files")
+def remove_light_files(
+    session_id: str,
+    file_ids: List[int] = Body(...),
+    dry_run: bool = Query(False, description="Only say what would be removed"),
+    processing_manager = Depends(get_processing_manager)
+):
+    """Take these light frames out of a processing set, with the calibration that only they needed."""
+    chosen = set(file_ids)
+    return _remove_lights(processing_manager, session_id, lambda f: f.id in chosen, dry_run)
 
 
 @router.delete("/{session_id}/objects/{object_name}")
