@@ -275,11 +275,12 @@ const ProcessingSetPage = {
                                                 <th scope="col">Total time</th>
                                                 <th v-if="table.image" scope="col">Used time</th>
                                                 <th scope="col" title="Estimated from the dimensions of the frames">Size</th>
+                                                <th scope="col"><span class="sr-only">Remove</span></th>
                                             </tr>
                                         </thead>
                                         <tbody v-for="filter in table.filters" :key="filter.name">
                                             <!-- On a phone the name has a line of its own -->
-                                            <tr class="filter-line"><th scope="rowgroup" :colspan="4 + (table.image ? 2 : 0) + (table.measured ? 1 : 0)">{{ filter.name }}</th></tr>
+                                            <tr class="filter-line"><th scope="rowgroup" :colspan="5 + (table.image ? 2 : 0) + (table.measured ? 1 : 0)">{{ filter.name }}</th></tr>
                                             <tr v-for="(row, i) in filter.rows" :key="row.exposure">
                                                 <th v-if="!i" scope="rowgroup" class="filter" :rowspan="filter.rows.length">{{ filter.name }}</th>
                                                 <td class="exposure">{{ row.exposure }}s</td>
@@ -289,6 +290,7 @@ const ProcessingSetPage = {
                                                 <td>{{ formatExposureTime(row.count * row.exposure) }}</td>
                                                 <td v-if="table.image">{{ formatExposureTime(row.used * row.exposure) }}</td>
                                                 <td>{{ fileSize(row.bytes) }}</td>
+                                                <td><button type="button" class="row-remove" :disabled="removing" :aria-label="'Remove ' + filter.name + ', ' + row.exposure + 's'" title="Remove these frames from the set" @click="removeRow(filter.name, row)"></button></td>
                                             </tr>
                                         </tbody>
                                         <tfoot>
@@ -301,6 +303,7 @@ const ProcessingSetPage = {
                                                 <td>{{ getTotalObjectTime(obj) }}</td>
                                                 <td v-if="table.image">{{ formatExposureTime(table.usedSeconds) }}</td>
                                                 <td>{{ fileSize(table.bytes) }}</td>
+                                                <td></td>
                                             </tr>
                                         </tfoot>
                                         <caption v-if="table.image">Used in the final image {{ table.image }}</caption>
@@ -1015,7 +1018,7 @@ const ProcessingSetPage = {
             const filters = obj.filters.map(f => ({
                 name: f.filter,
                 rows: f.exposure_breakdown.map(e => ({
-                    exposure: e.exposure, count: e.count, bytes: e.bytes, used: used(f.filter, e.exposure), flagged: flagged(e.file_ids),
+                    exposure: e.exposure, count: e.count, ids: e.file_ids, bytes: e.bytes, used: used(f.filter, e.exposure), flagged: flagged(e.file_ids),
                 })),
             }));
             const rows = filters.flatMap(f => f.rows);
@@ -1048,13 +1051,19 @@ const ProcessingSetPage = {
             await this.takeOut(id, (dryRun) => ApiService.processingSessions.removeLights(id, groups, dryRun));
         },
 
+        // One line of the table of frames
+        async removeRow(filter, { exposure, ids }) {
+            const id = this.currentSessionDetails.id;
+            await this.takeOut(id, (dryRun) => ApiService.processingSessions.removeLightFiles(id, ids, dryRun), `all ${filter}, ${exposure}s: `);
+        },
+
         async removeByQuality(fileIds) {
             const id = this.currentSessionDetails.id;
             await this.takeOut(id, (dryRun) => ApiService.processingSessions.removeLightFiles(id, fileIds, dryRun));
         },
 
         // Asks first, with what a dry run says would go
-        async takeOut(id, remove) {
+        async takeOut(id, remove, what = '') {
             this.removing = true;
             try {
                 const { data } = await remove(true);
@@ -1065,7 +1074,7 @@ const ProcessingSetPage = {
                     .map(([type, name]) => dashCount(data.calibration[type], name)).join(', ');
                 if (calibration) notes.push(`Calibration that nothing else in the set needs will go too: ${calibration}.`);
                 notes.push('Only the links in the set\'s folder are removed. Your original FITS files stay, and you can add them again.');
-                if (!confirm(`Remove ${dashLights(data.lights, data.hours * 3600)} from this set?\n\n${notes.join('\n\n')}`)) return;
+                if (!confirm(`Remove ${what}${dashLights(data.lights, data.hours * 3600)} from this set?\n\n${notes.join('\n\n')}`)) return;
                 await remove(false);
                 this.$refs.qualityRemoval?.close();
             } catch (error) {
@@ -1076,7 +1085,7 @@ const ProcessingSetPage = {
             }
             this.$root.loadProcessingSessions();
             this.$root.loadImagingSessions();
-            if (this.currentSessionDetails?.id === id) await this.show(id);
+            if (this.currentSessionDetails?.id === id) await this.refresh();
             await window.refreshStats();
         },
 

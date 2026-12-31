@@ -27,7 +27,7 @@ const MatchingFrames = {
         shown() {
             return this.fitting.map(m => ({ ...m, filters: m.filters.filter(f => !this.without.includes(f.name)) })).filter(m => m.filters.length);
         },
-        chosen() { return this.shown.filter(m => this.ticked.includes(m.index)); },
+        chosen() { return !this.result ? [] : this.shown.filter(m => this.ticked.includes(m.index)); },
         fileIds() { return this.chosen.flatMap(m => m.filters.flatMap(f => f.file_ids)); },
         hidden() {
             const only = (key) => this.all.filter(m => m.fit.fails[key] && this.count(m.fit.fails) === 1).length;
@@ -42,13 +42,19 @@ const MatchingFrames = {
             const points = [...own, ...this.shown].flatMap(f => f.outline);
             const [xs, ys] = [0, 1].map(k => points.map(p => p[k])), [left, top] = [Math.min(...xs), Math.min(...ys)];
             const [width, height] = [Math.max(...xs) - left, Math.max(...ys) - top], edge = Math.max(width, height) * 0.03;
-            return { box: [left - edge, top - edge, width + 2 * edge, height + 2 * edge].join(' '), own };
+            return { box: [left - edge, top - edge, width + 2 * edge, height + 2 * edge].join(' '), own,
+                     // Small frames are on top of large ones, so that each can be reached
+                     shapes: [...this.shown].sort((a, b) => outlineArea(b.outline) - outlineArea(a.outline)),
+                     marked: this.shown.find(m => m.index === this.over) };
         },
     },
 
     template: `
         <section aria-label="Matching frames">
-            <h4 class="text-sm font-semibold">Matching frames</h4>
+            <div class="flex items-center justify-between gap-3">
+                <h4 class="text-sm font-semibold">Matching frames</h4>
+                <button v-if="result || loading" type="button" class="dash-button small" :disabled="adding" @click="close">{{ chosen.length || loading ? 'Cancel' : 'Close' }}</button>
+            </div>
             <p class="text-sm text-gray-600 mt-1">Light frames that aren't in this set, but point at the same place with the same camera angle. The name of their target doesn't matter.</p>
             <button v-if="!result" type="button" class="dash-button small mt-3" :disabled="loading" @click="search">{{ loading ? 'Searching…' : 'Find matching frames' }}</button>
             <p v-if="error" role="alert" class="mt-3 text-sm text-red-700">{{ error }}</p>
@@ -83,8 +89,9 @@ const MatchingFrames = {
 
                     <div v-if="shown.length" class="flex flex-wrap gap-6 mt-2">
                         <div v-if="map" style="flex: 1 1 240px; max-width: 360px; min-width: 0">
-                            <svg class="sky-framings" :viewBox="map.box" role="img" aria-label="Map of the matches around the framing of this set. North is up, east is left.">
-                                <polygon v-for="m in shown" :key="m.index" class="sky-framing" :class="{ marked: over === m.index }" :points="m.outline.join(' ')" vector-effect="non-scaling-stroke" @mouseenter="over = m.index" @mouseleave="over = null" @click="tick(m, !ticked.includes(m.index))"></polygon>
+                            <svg class="sky-framings" :class="{ dimmed: map.marked }" :viewBox="map.box" role="img" aria-label="Map of the matches around the framing of this set. North is up, east is left.">
+                                <polygon v-for="m in map.shapes" :key="m.index" class="sky-framing" :points="m.outline.join(' ')" vector-effect="non-scaling-stroke" @mouseenter="over = m.index" @mouseleave="over = null" @click="tick(m, !ticked.includes(m.index))"></polygon>
+                                <polygon v-if="map.marked" class="sky-framing marked" :points="map.marked.outline.join(' ')" vector-effect="non-scaling-stroke"></polygon>
                                 <polygon v-for="f in map.own" :key="'own' + f.i" :points="f.outline.join(' ')" fill="none" stroke="#ffffff" stroke-dasharray="5 4" vector-effect="non-scaling-stroke" pointer-events="none"></polygon>
                             </svg>
                             <p class="text-xs text-gray-600 mt-1">North is up, east is left. The dashed line is this set.</p>
@@ -115,6 +122,7 @@ const MatchingFrames = {
                     <strong v-if="chosen.length" aria-live="polite">{{ total(chosen) }}</strong>
                     <button v-if="shown.length" type="button" class="dash-button small primary" :disabled="!chosen.length || adding" @click="add">{{ adding ? 'Adding…' : 'Add to this set' }}</button>
                     <button type="button" class="dash-button small" :disabled="loading || adding" @click="search">{{ loading ? 'Searching…' : 'Search again' }}</button>
+                    <button type="button" class="dash-button small" :disabled="adding" @click="close">{{ chosen.length || loading ? 'Cancel' : 'Close' }}</button>
                 </div>
             </template>
             <p v-if="message" role="status" class="mt-3 text-sm">{{ message }} <button type="button" class="text-blue-600 hover:underline" @click="$emit('calibration')">Find their calibration frames</button></p>
@@ -147,17 +155,25 @@ const MatchingFrames = {
         tick({ index }, on) { this.ticked = this.ticked.filter(i => i !== index).concat(on ? index : []); },
         useFilter(name, on) { this.without = this.without.filter(n => n !== name).concat(on ? [] : name); },
 
+        // Back to the button, with nothing ticked and the limits as they were at first
+        close() {
+            this.request = (this.request || 0) + 1;  // ignore a reply that is still on its way
+            Object.assign(this, this.$options.data());
+        },
+
         async search() {
+            const request = this.request = (this.request || 0) + 1;
             this.loading = true;
             this.error = '';
             try {
                 const { data } = await ApiService.processingSessions.getMatchingFrames(this.setId);
+                if (request !== this.request) return;
                 Object.assign(this, { result: data, ticked: [], over: null });
                 if (this.framing !== '' && !data.framings[this.framing]) this.framing = '';
             } catch (error) {
-                this.error = `Failed to search: ${error.response?.data?.detail || error.message}`;
+                if (request === this.request) this.error = `Failed to search: ${error.response?.data?.detail || error.message}`;
             } finally {
-                this.loading = false;
+                if (request === this.request) this.loading = false;
             }
         },
 

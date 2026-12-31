@@ -176,6 +176,11 @@ const FRAMINGS_LISTED = 3;  // framings listed before "Show all"
 // One target's light frames from one imaging session
 const keyOf = (group) => `${group.session_id}|${group.object}`;
 
+const outlineArea = (points) => Math.abs(points.reduce((sum, [x, y], i) => {
+    const [a, b] = points[(i + 1) % points.length];
+    return sum + x * b - a * y;
+}, 0)) / 2;
+
 const SkyFramings = {
     components: { 'sky-place': SkyPlace },
     props: ['framings', 'map', 'unplaced', 'busy'],
@@ -226,7 +231,7 @@ const SkyFramings = {
             <h4 class="text-sm font-semibold">Framing of the light frames</h4>
             <div class="flex flex-wrap gap-6 mt-2">
                 <div v-if="map" style="flex: 1 1 280px; max-width: 420px; min-width: 0">
-                    <svg ref="map" class="sky-framings" :viewBox="'0 0 ' + map.width + ' ' + map.height" role="img" :aria-label="'Map of ' + framings.length + ' framings. North is up, east is left.'" @mouseleave="over = null">
+                    <svg ref="map" class="sky-framings" :class="{ dimmed: marked !== null }" :viewBox="'0 0 ' + map.width + ' ' + map.height" role="img" :aria-label="'Map of ' + framings.length + ' framings. North is up, east is left.'" @mouseleave="over = null">
                         <g fill="none" stroke="#7dd3fc" stroke-opacity="0.55">
                             <ellipse v-for="o in objects" :key="o.name" :cx="o.cx" :cy="o.cy" :rx="o.rx" :ry="o.ry" :transform="'rotate(' + o.turn + ' ' + o.cx + ' ' + o.cy + ')'" vector-effect="non-scaling-stroke"></ellipse>
                         </g>
@@ -277,10 +282,7 @@ const SkyFramings = {
 
     methods: {
         arcminutes,
-        area: (points) => Math.abs(points.reduce((sum, [x, y], i) => {
-            const [a, b] = points[(i + 1) % points.length];
-            return sum + x * b - a * y;
-        }, 0)) / 2,
+        area: outlineArea,
         dashDate,
         dashLights,
         filtersOf: ({ filters }) => filters.length === 1 ? filters[0].name : filters.map(f => `${f.name} ${(f.seconds / 3600).toFixed(1)} h`).join(', '),

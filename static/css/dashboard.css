@@ -170,6 +170,7 @@
 .copy-field:hover { background: #e5e7eb; }
 .sky-framings { display: block; width: 100%; max-height: 420px; border-radius: 0.5rem; background: #0b1020; }
 .sky-framing { fill: #93c5fd; fill-opacity: 0.08; stroke: #93c5fd; stroke-width: 1.5; cursor: pointer; }
+.sky-framings.dimmed .sky-framing:not(.marked) { fill-opacity: 0.02; stroke-opacity: 0.2; }
 .sky-framing.marked { fill: #fbbf24; fill-opacity: 0.25; stroke: #fbbf24; stroke-width: 3; pointer-events: none; }
 .framing-marked { background: #fef3c7; box-shadow: inset 3px 0 #f59e0b; }
 .sky-compass { position: absolute; right: 8px; bottom: 8px; width: 12%; min-width: 48px; max-width: 80px; }
@@ -271,12 +272,12 @@
 .frame-table .filter-line { display: none; }
 @media (max-width: 640px) {
     .frame-table-box { margin: 0 -18px; }
-    .frame-table { font-size: 12px; }
+    .frame-table { font-size: 11px; }
     .frame-table .filter { display: none; }
     .frame-table .filter-line { display: table-row; }
     .frame-table .filter-line th { padding: 8px 0 0; text-align: left; white-space: normal; }
-    .frame-table th, .frame-table td { padding-left: 5px; }
-    .frame-table thead th { font-size: 11px; white-space: normal; vertical-align: bottom; }
+    .frame-table th, .frame-table td { padding-left: 3px; }
+    .frame-table thead th { font-size: 10px; white-space: normal; vertical-align: bottom; }
     .frame-table .total, .frame-table .exposure { padding-left: 0; text-align: left; }
 }
 .final-image { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; padding: 16px 0; border-top: 1px solid #e5e7eb; }
@@ -493,3 +494,8 @@ section[aria-label="Matching frames"] { scroll-margin-top: 9rem; }
 .removal-count { font-weight: 600; white-space: nowrap; }
 .quality-table tfoot th, .quality-table tfoot td { font-weight: 700; }
 @media (max-width: 639px) { .removal-limit { grid-template-columns: 1fr auto; } .removal-limit > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; } }
+.row-remove { color: #b91c1c; }
+.row-remove::after { content: 'Remove'; }
+.row-remove:hover { text-decoration: underline; }
+.row-remove:disabled { color: #6b7280; }
+@media (max-width: 639px) { .row-remove { min-width: 1.5rem; min-height: 1.5rem; } .row-remove::after { content: '✕'; } }

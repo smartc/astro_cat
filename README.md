@@ -190,7 +190,7 @@ A processing set collects the files for one project in its own folder. Files are
 
 To take light frames out of a set, tick them under **Framing of the light frames** on its page, by imaging session and target. Calibration that nothing else in the set needs goes with them. Only the links are removed, never your original files.
 
-**Remove frames by quality** under a target takes out the frames past your limits for star size, eccentricity and signal. The limits start as those on the Configuration page, and you can change them, leave some out, or keep all frames of a filter. Find Matching Frames lists the removed frames again, so you can put them back.
+**Remove** next to a filter and exposure takes out all its frames, and asks first. **Remove frames by quality** under a target takes out the frames past your limits for star size, eccentricity and signal. The limits start as those on the Configuration page, and you can change them, leave some out, or keep all frames of a filter. Find Matching Frames lists the removed frames again, so you can put them back.
 
 To delete a set, use **Delete Set** at the bottom of its page. Its files and notes are kept unless you tick them.
 
