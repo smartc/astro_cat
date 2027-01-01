@@ -614,6 +614,21 @@ class ObservingHorizon(Base):
     with_lowest = Column(Boolean)  # the planner's lowest altitude counts too
 
 
+class SchedulerComputer(Base):
+    """A computer with N.I.N.A. and Target Scheduler, and the last answers from it. See target_scheduler.py"""
+    __tablename__ = 'scheduler_computers'
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(50), nullable=False)
+    address = Column(String(255), nullable=False)
+    horizon_id = Column(Integer)  # the one of its pier, to compare N.I.N.A.'s with
+    offset_low = Column(Float, nullable=False, default=5)  # horizon offsets that are normal for it
+    offset_high = Column(Float, nullable=False, default=10)
+    reading = Column(Text)  # JSON
+    read_at = Column(DateTime)
+    error = Column(Text)  # why the last try failed
+
+
 class PlannerWishList(Base):
     """One of the planner's wish lists, for example for one telescope."""
     __tablename__ = 'planner_wish_lists'

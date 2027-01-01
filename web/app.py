@@ -365,7 +365,7 @@ from web.routes import (
     login,
     passkeys,
     sky,
-    quality, filters, final_images, planner, acquisition, wish_list, sites as site_routes,
+    quality, filters, final_images, planner, acquisition, wish_list, projects, sites as site_routes,
 )
 
 # Register all routers
@@ -394,6 +394,7 @@ app.include_router(final_images.router)
 app.include_router(planner.router)
 app.include_router(acquisition.router)
 app.include_router(wish_list.router)
+app.include_router(projects.router)
 app.include_router(site_routes.router)
 
 logger.info("✓ All routes registered")

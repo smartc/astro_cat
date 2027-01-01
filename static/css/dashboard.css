@@ -517,3 +517,37 @@ section[aria-label="Matching frames"] { scroll-margin-top: 9rem; }
 .match-map { flex: 1 1 240px; max-width: 360px; min-width: 0; align-self: flex-start; }
 .match-map.mosaic { flex-basis: 300px; max-width: 520px; }
 @media (min-width: 1024px) { .match-map { position: sticky; top: 8rem; } }
+
+/* Projects of Target Scheduler */
+.project, .project-head { border-bottom: 1px solid #e5e7eb; }
+.project-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; padding: 10px 0; font-size: 0.875rem; }
+.project-row small { display: block; font-size: 0.8125rem; color: #4b5563; }
+.project-row .name { flex: 1 1 210px; display: flex; align-items: center; gap: 8px; min-height: 2.5rem; text-align: left; color: #111827; }
+.project-row .name .arrow { width: 12px; color: #6b7280; }
+.project-row .taken { flex: 1 1 190px; }
+.project-row .season { flex: 2 1 300px; position: relative; height: 26px; }
+.project-row .season i { position: absolute; left: 0; border-radius: 4px; }
+.project-row .season .open { top: 2px; height: 22px; background: #dbe7f7; }
+.project-row .season .need { top: 9px; height: 8px; }
+.project-row .verdict { flex: 0 0 225px; }
+.project-head { color: #4b5563; font-size: 0.8125rem; padding: 6px 0; }
+.project-head .name { min-height: 0; color: inherit; }
+.project-head .season { display: flex; height: auto; }
+.project-bar { display: block; height: 8px; border-radius: 4px; background: #e5e7eb; overflow: hidden; }
+.project-bar i { display: block; height: 100%; background: #2563eb; }
+.project-mark { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 9999px; background: #fef3c7; color: #78350f; font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
+.project-caution { margin-bottom: 10px; padding: 8px 12px; border-radius: 6px; background: #fef3c7; color: #78350f; font-size: 0.875rem; }
+.project-detail { margin-bottom: 12px; padding: 12px 16px; border-radius: 8px; background: #f9fafb; font-size: 0.875rem; }
+.project-target + .project-target { margin-top: 14px; }
+.project-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 20px; padding: 4px 0; }
+.project-plan .template { flex: 0 0 190px; }
+.project-plan .exposure { flex: 0 0 150px; color: #4b5563; }
+.project-plan .project-bar { flex: 1 1 160px; }
+.project-plan .count { flex: 0 0 150px; }
+@media (max-width: 759px) {
+    .project-head { display: none; }
+    .project-row .verdict { flex-basis: 100%; }
+    .project-plan .project-bar { flex-basis: 100%; }
+}
+.projects .link, .scheduler .link { color: #1f3a5f; text-decoration: underline; }
+.scheduler .link.text-red-700 { color: #b91c1c; }

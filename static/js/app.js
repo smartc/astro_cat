@@ -19,6 +19,7 @@ createApp({
         'sky-map-tab': SkyMapTab,
         'targets-tab': TargetsTab,
         'planner-tab': PlannerTab,
+        'projects-tab': ProjectsTab,
         'files-tab': FilesTab,
         'imaging-sessions-tab': ImagingSessionsTab,
         'processing-sessions-tab': ProcessingSessionsTab,
@@ -46,7 +47,7 @@ createApp({
             appVersion: 'loading...',
             
             // Tab navigation
-            tabs: ['dashboard', 'files', 'imaging-sessions', 'processing-sessions', 'operations', 'equipment', 'configuration', 'account', 'sky-map', 'targets', 'planner'],
+            tabs: ['dashboard', 'files', 'imaging-sessions', 'processing-sessions', 'operations', 'equipment', 'configuration', 'account', 'sky-map', 'targets', 'planner', 'projects'],
             keyboardHandler: null,
             popstateHandler: null,
             

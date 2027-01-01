@@ -63,6 +63,15 @@ const ApiService = {
         getNight: (when, question) => axios.get(`/api/planner/night/${when}`, { params: question }),
     },
 
+    // Of Target Scheduler
+    projects: {
+        get: () => axios.get('/api/projects'),
+        refresh: () => axios.post('/api/projects/refresh'),
+        getComputers: () => axios.get('/api/projects/computers'),
+        saveComputer: (values, id) => id ? axios.put(`/api/projects/computers/${id}`, values) : axios.post('/api/projects/computers', values),
+        removeComputer: (id) => axios.delete(`/api/projects/computers/${id}`),
+    },
+
     finalImages: {
         getAll: (setId) => axios.get(`/api/final-images/${encodeURIComponent(setId)}`),
         acquisition: (setId, name) => axios.get(`/api/final-images/${encodeURIComponent(setId)}/${encodeURIComponent(name)}/acquisition.csv`, { responseType: 'text' }),

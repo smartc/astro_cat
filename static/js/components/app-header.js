@@ -51,6 +51,11 @@ const AppHeader = {
                                 <span v-html="icons.clock"></span>
                                 Planner
                             </a>
+
+                            <a @click="openTab('projects')" class="menu-item">
+                                <span v-html="icons.clipboard"></span>
+                                Projects
+                            </a>
                         
                             <a @click="navigateTo('/?tab=files')" class="menu-item">
                                 <span v-html="icons.files"></span>
@@ -130,7 +135,7 @@ const AppHeader = {
             menuOpen: false,
             userOpen: false,
             username: '',
-            mainPages: [['dashboard', 'Overview'], ['sky-map', 'Sky Map'], ['targets', 'Targets'], ['planner', 'Planner'],
+            mainPages: [['dashboard', 'Overview'], ['sky-map', 'Sky Map'], ['targets', 'Targets'], ['planner', 'Planner'], ['projects', 'Projects'],
                         ['imaging-sessions', 'Imaging Sessions'], ['processing-sessions', 'Processing Sets']]
         }
     },
