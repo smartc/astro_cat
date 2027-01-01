@@ -1,3 +1,6 @@
+// The Projects page is optional. This is the event that tells when it's turned on or off, and where the browser keeps it
+const PROJECTS_ON = 'fitscat_projects_on';
+
 /**
  * App Header Component - Shared across all pages
  * Uses the StarfieldBackground component for visual effect
@@ -11,9 +14,8 @@ const AppHeader = {
             
             <!-- Content layer (logo, menu, etc.) -->
             <div class="relative z-10 flex justify-between items-center px-4 h-full">
-                <div class="flex items-center space-x-3 cursor-pointer" @click="goToDashboard">
-                    <img src="/static/assets/logo.png" alt="AstroCat" style="width: 96px; height: 96px;">
-                    <h1 class="text-2xl font-bold">AstroCat</h1>
+                <div class="flex flex-shrink-0 items-center cursor-pointer" @click="goToDashboard">
+                    <h1 class="text-lg font-bold flex-shrink-0"><img src="/static/assets/logo.png" alt="AstroCat" style="width: 96px; max-width: none; height: 96px;"></h1>
                 </div>
                 
                 <nav class="header-nav" aria-label="Main pages">
@@ -50,6 +52,11 @@ const AppHeader = {
                             <a @click="openTab('planner')" class="menu-item">
                                 <span v-html="icons.clock"></span>
                                 Planner
+                            </a>
+
+                            <a v-if="projects" @click="openTab('projects')" class="menu-item">
+                                <span v-html="icons.clipboard"></span>
+                                Projects
                             </a>
                         
                             <a @click="navigateTo('/?tab=files')" class="menu-item">
@@ -130,12 +137,14 @@ const AppHeader = {
             menuOpen: false,
             userOpen: false,
             username: '',
-            mainPages: [['dashboard', 'Overview'], ['sky-map', 'Sky Map'], ['targets', 'Targets'], ['planner', 'Planner'],
+            projects: localStorage.getItem(PROJECTS_ON) === 'true',  // as it was the last time, until the server answers
+            allPages: [['dashboard', 'Overview'], ['sky-map', 'Sky Map'], ['targets', 'Targets'], ['planner', 'Planner'], ['projects', 'Projects'],
                         ['imaging-sessions', 'Imaging Sessions'], ['processing-sessions', 'Processing Sets']]
         }
     },
     
     computed: {
+        mainPages() { return this.allPages.filter(([tab]) => tab !== 'projects' || this.projects); },
         icons() {
             return window.Icons;
         },
@@ -150,6 +159,8 @@ const AppHeader = {
         // Clicks inside a page's frame only show up here as losing focus
         window.addEventListener('blur', this.closeMenus);
         document.addEventListener('keydown', this.closeOnEscape);
+        window.addEventListener(PROJECTS_ON, this.showProjects);
+        ApiService.projects.getStatus().then(({ data }) => this.showProjects({ detail: data.on }), () => {});
         const response = await fetch('/api/auth/status');
         if (response.ok) this.username = (await response.json()).username;
     },
@@ -158,9 +169,15 @@ const AppHeader = {
         document.removeEventListener('click', this.closeFromOutside);
         window.removeEventListener('blur', this.closeMenus);
         document.removeEventListener('keydown', this.closeOnEscape);
+        window.removeEventListener(PROJECTS_ON, this.showProjects);
     },
 
     methods: {
+        showProjects({ detail: on }) {
+            this.projects = on;
+            localStorage.setItem(PROJECTS_ON, on);
+        },
+
         toggle(menu) {
             const open = !this[menu];
             this.closeMenus();
