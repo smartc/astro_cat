@@ -21,6 +21,25 @@ const PROJECT_FILTER_NAMES = { l: 'L', lum: 'L', luminance: 'L', r: 'R', red: 'R
                                s: 'S', sii: 'S', s2: 'S', h: 'H', ha: 'H', halpha: 'H', o: 'O', oiii: 'O', o3: 'O' };
 // "Ha_4nm" and "Ha-3nm" are both H
 const projectFilter = (name) => PROJECT_FILTER_NAMES[name.toLowerCase().split(/[^a-z0-9]/)[0]];
+// By the names that Target Scheduler shows, with the values it lets one choose
+const PROJECT_SETTINGS = {
+    priority: { name: 'Priority', choices: [[0, 'Low'], [1, 'Normal'], [2, 'High']] },
+    minimum_time: { name: 'Minimum Time', choices: [5, 10, 20, 30, 60, 90, 120, 150, 180, 210, 240].map(m => [m, `${m} min`]) },
+    minimum_altitude: { name: 'Minimum Altitude', choices: [[0, 'Off'], ...Array.from({ length: 12 }, (_, i) => [5 * i + 5, `${5 * i + 5}°`])] },
+    maximum_altitude: { name: 'Maximum Altitude', choices: [[0, 'Off'], ...Array.from({ length: 8 }, (_, i) => [5 * i + 50, `${5 * i + 50}°`])] },
+    horizon: { name: 'Use Custom Horizon' },
+    offset: { name: 'Horizon Offset', unit: '°', most: 90, step: 'any' },
+    meridian: { name: 'Meridian Window', unit: ' min', most: 720 },
+    filter_switch: { name: 'Filter Switch Frequency', unit: '', most: 999 },
+    dither: { name: 'Dither After Every', unit: '', most: 999 },
+    smart: { name: 'Smart Exposure Selection' },
+    grader: { name: 'Enable Image Grader' },
+    flats: { name: 'Flats Handling', choices: [[0, 'Off'], ...[1, 2, 3, 5, 7, 10, 14].map(n => [n, String(n)]), [100, 'Target Completion'], [200, 'Use With Immediate']] },
+};
+const projectSetting = (key, value) => {
+    const { choices, unit } = PROJECT_SETTINGS[key];
+    return choices ? choices.find(c => c[0] === value)?.[1] ?? String(value) : unit === undefined ? (value ? 'on' : 'off') : `${value}${unit}`;
+};
 const usualPlans = () => Object.fromEntries(Object.entries(PROJECT_PLANS).map(([kind, { usual, filters }]) =>
     [kind, Object.entries(filters).map(([letter, count]) => ({ letter, on: true, lines: [{ seconds: usual, count }] }))]));
 
@@ -32,7 +51,7 @@ const usualPlans = () => Object.fromEntries(Object.entries(PROJECT_PLANS).map(([
 const ImportWishList = {
     props: { computers: Array, computer: String, profile: Object },
     emits: ['close'],
-    data: () => ({ lists: null, wishes: [], listId: null, left: [], error: '', done: false, rig: null, source: null, kind: null, plan: null, title: null, mixes: usualPlans(), PROJECT_PLANS, projectHours }),
+    data: () => ({ lists: null, wishes: [], listId: null, left: [], error: '', failed: '', done: false, rig: null, source: null, kind: null, plan: null, title: null, mixes: usualPlans(), settings: null, saving: false, PROJECT_PLANS, PROJECT_SETTINGS, projectHours }),
 
     computed: {
         listed() { return this.wishes.filter(w => w.list_id === this.listId); },
@@ -62,11 +81,30 @@ const ImportWishList = {
             const fits = (p) => p.mosaic === this.mosaic;
             return this.at.projects.map((p, i) => [p, i]).sort(([a, i], [b, j]) => fits(b) - fits(a) || a.targets.length - b.targets.length || j - i).map(([p]) => p);
         },
-        // "new" copies the settings of a project, "add" puts the targets in it
+        // "new" copies the settings of a project, "add" puts the targets in it. Otherwise it's a new one with the default settings
         into() {
-            const [, how, id] = /^(new|add) (.*)$/.exec(this.source ?? this.saved.source ?? '') || [];
+            const [, how, id] = /^(new|add) (.*)$/.exec(this.source ?? this.saved.into ?? '') || [];
             const project = this.at.projects.find(p => p.id === id);
-            return project ? { how, project } : { how: 'new', project: this.sources[0] };
+            if (project) return { how, project, changes: [] };
+            // The one with the fewest changes, where deleting its targets is one too
+            return this.sources.map(p => ({ how: 'default', project: p, changes: this.changes(p) }))
+                .map(c => [c, c.changes.length + (c.project.targets.length ? 1 : 0) + (c.project.mosaic !== this.mosaic ? 1 : 0)]).sort((a, b) => a[1] - b[1])[0][0];
+        },
+        // Those that were saved, or else what most projects of the profile have
+        defaults() {
+            const usual = (key) => {
+                const counts = new Map();
+                this.at.projects.forEach(p => counts.set(p.settings[key], (counts.get(p.settings[key]) || 0) + 1));
+                return [...counts].sort((a, b) => b[1] - a[1])[0][0];
+            };
+            return this.at.profile.defaults.project || Object.fromEntries(Object.keys(PROJECT_SETTINGS).map(key => [key, usual(key)]));
+        },
+        defaultPlans() { return { ...usualPlans(), ...this.at.profile.defaults.plans }; },
+        newSettings() { return JSON.stringify(this.settings) !== JSON.stringify(Object.fromEntries(Object.keys(this.settings).map(k => [k, this.defaults[k]]))); },
+        newPlans() { return this.how !== 'like' && JSON.stringify(this.mixes[this.how]) !== JSON.stringify(this.defaultPlans[this.how]); },
+        settingsText() {
+            const s = this.settings, say = (key) => projectSetting(key, s[key]);
+            return [`${say('priority')} priority`, `at least ${say('minimum_time')}`, s.horizon ? `horizon + ${say('offset')}` : 'no custom horizon', `dither every ${s.dither}`, `filter switch ${s.filter_switch}`].join(', ');
         },
 
         // Each set of exposure plans once, the most used first
@@ -125,18 +163,19 @@ const ImportWishList = {
         name() { return (this.title ?? this.usualTitle).trim(); },
 
         steps() {
-            const { how, project } = this.into, from = this.copied, steps = [];
-            if (how === 'new') {
+            const { how, project, changes } = this.into, from = this.copied, steps = [];
+            if (how !== 'add') {
                 steps.push(`Copy the project “${project.name}”, paste it on the profile, and name the copy “${this.name}”.`);
                 const many = project.targets.length;
                 if (many) steps.push(many === 1 ? 'Delete the target that came with the copy.' : `Delete the ${many} targets that came with the copy.`);
             }
-            const into = how === 'new' ? this.name : project.name;
+            if (changes.length) steps.push({ text: 'Change these settings of the copy:', parts: changes });
+            const into = how !== 'add' ? this.name : project.name;
             steps.push(`On the profile, open the import. Under Import Targets choose the file, the project “${into}”${from ? ` and the target template “${from.target.name}”` : ''}, and import it.`);
             if (from?.twice) steps.push(`This profile has more than one target named “${from.target.name}”. Check that the exposure plans are ${from.text}.`);
             if (this.how !== 'like' && this.closest?.edits.length) steps.push({ text: `Change the exposure plans of ${this.panels === 1 ? 'the new target' : `each of the ${this.panels} new targets`}:`, parts: this.closest.edits });
             if (from?.unsure) steps.push('Check that the exposure plans are turned on. AstroCat can\'t see that.');
-            if (how === 'new' && project.mosaic !== this.mosaic) steps.push(`Turn “Mosaic Project” ${this.mosaic ? 'on' : 'off'}.`);
+            if (how !== 'add' && project.mosaic !== this.mosaic) steps.push(`Turn “Mosaic Project” ${this.mosaic ? 'on' : 'off'}.`);
             if (project.state !== 'active') steps.push('Set the project to Active when it should be imaged.');
             return steps.map(step => step.text ? step : { text: step, parts: [] });
         },
@@ -145,7 +184,15 @@ const ImportWishList = {
     watch: {
         chosen() { this.done = false; },
         listId() { this.rig = this.title = null; },
-        at(now, before) { if (now?.key !== before?.key) this.source = this.plan = this.kind = null; },
+        at: {
+            immediate: true,
+            handler(now, before) {
+                if (!now || now.key === before?.key) return;
+                this.source = this.plan = this.kind = null;
+                this.settings = { ...this.defaults };
+                this.mixes = JSON.parse(JSON.stringify(this.defaultPlans));
+            },
+        },
     },
 
     async mounted() {
@@ -169,6 +216,21 @@ const ImportWishList = {
                 counts.set(p.desired, [...(counts.get(p.desired) || []), p.filter]);
             }
             return [...exposures].map(([seconds, counts]) => [...counts].map(([desired, filters]) => `${filters.join(', ')} ${desired}`).join(' + ') + ` × ${seconds} s`).join('; ');
+        },
+        changes(project) {
+            return Object.keys(PROJECT_SETTINGS).filter(key => this.settings[key] !== project.settings[key] && !(key === 'offset' && !this.settings.horizon))
+                .map(key => `${PROJECT_SETTINGS[key].name}: ${projectSetting(key, this.settings[key])} instead of ${projectSetting(key, project.settings[key])}`);
+        },
+        async saveDefaults(values) {
+            this.saving = true;
+            this.failed = '';
+            try {
+                this.at.profile.defaults = (await ApiService.projects.saveDefaults({ profile: this.at.profile.id, ...values })).data;
+            } catch (e) {
+                this.failed = 'The defaults could not be saved. Check the numbers.';
+            } finally {
+                this.saving = false;
+            }
         },
         // What to change in a target's plans to get the wanted ones
         edits(plans) {
@@ -215,7 +277,7 @@ const ImportWishList = {
             const { how, project } = this.into;
             const all = JSON.parse(localStorage.getItem(PROJECT_IMPORT) || '{}');
             // A project to add to is for this time only
-            all[this.at.key] = { source: how === 'new' ? `new ${project.id}` : all[this.at.key]?.source, kind: this.how, plan: this.how === 'like' ? this.copied?.key : all[this.at.key]?.plan };
+            all[this.at.key] = { into: how === 'new' ? `new ${project.id}` : how === 'add' ? all[this.at.key]?.into : '', kind: this.how, plan: this.how === 'like' ? this.copied?.key : all[this.at.key]?.plan };
             localStorage.setItem(PROJECT_IMPORT, JSON.stringify(all));
         },
     },
@@ -243,14 +305,30 @@ const ImportWishList = {
                                     <select :value="at.key" @change="rig = $event.target.value" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1"><option v-for="r in rigs" :key="r.key" :value="r.key">{{ r.name }}</option></select>
                                 </label>
                                 <label class="block">Project
-                                    <select :value="into.how + ' ' + into.project.id" @change="source = $event.target.value" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1">
+                                    <select :value="into.how === 'default' ? '' : into.how + ' ' + into.project.id" @change="source = $event.target.value" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1">
+                                        <option value="">New, with the default settings</option>
                                         <optgroup label="New project, with the settings of"><option v-for="p in sources" :key="p.id" :value="'new ' + p.id">New, like {{ p.name }}</option></optgroup>
                                         <optgroup label="Add to a project"><option v-for="p in at.projects" :key="p.id" :value="'add ' + p.id">Add to {{ p.name }}</option></optgroup>
                                     </select>
                                 </label>
-                                <label v-if="into.how === 'new'" class="block sm:col-span-2">Name of the new project
+                                <label v-if="into.how !== 'add'" class="block sm:col-span-2">Name of the new project
                                     <input :value="title ?? usualTitle" @input="title = $event.target.value" maxlength="100" required class="block w-full border border-gray-300 rounded px-3 py-2 mt-1">
                                 </label>
+                                <details v-if="into.how === 'default'" class="sm:col-span-2">
+                                    <summary class="cursor-pointer">Settings <span class="text-gray-600">{{ settingsText }}</span></summary>
+                                    <div class="grid sm:grid-cols-2 gap-3 mt-2">
+                                        <template v-for="(s, key) in PROJECT_SETTINGS" :key="key">
+                                            <label v-if="s.choices" class="block">{{ s.name }}
+                                                <select v-model="settings[key]" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1"><option v-if="!s.choices.some(c => c[0] === settings[key])" :value="settings[key]">{{ settings[key] }}</option><option v-for="[value, text] in s.choices" :key="value" :value="value">{{ text }}</option></select>
+                                            </label>
+                                            <label v-else-if="s.unit === undefined" class="add-choice"><input v-model="settings[key]" type="checkbox">{{ s.name }}</label>
+                                            <label v-else class="block">{{ s.name }}{{ s.unit.trim() && ' (' + s.unit.trim() + ')' }}
+                                                <input v-model.number="settings[key]" type="number" min="0" :max="s.most" :step="s.step || 1" required :disabled="key === 'offset' && !settings.horizon" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1">
+                                            </label>
+                                        </template>
+                                    </div>
+                                    <button v-if="newSettings" type="button" class="underline mt-2" :disabled="saving" @click="saveDefaults({ project: settings })">Save as the defaults of this profile</button>
+                                </details>
                                 <label v-if="kinds.length" class="block sm:col-span-2">Exposure plans
                                     <select :value="how" @change="kind = $event.target.value" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1"><option v-for="k in kinds" :key="k" :value="k">{{ k }}</option><option value="like">Like another target</option></select>
                                 </label>
@@ -267,12 +345,14 @@ const ImportWishList = {
                                             </div>
                                         </div>
                                     </div>
+                                    <button v-if="newPlans" type="button" class="underline mt-1" :disabled="saving" @click="saveDefaults({ plans: { [how]: mixes[how] } })">Save as the {{ how.toLowerCase() }} defaults of this profile</button>
                                 </div>
                                 <label v-else-if="copied" class="block sm:col-span-2">{{ kinds.length ? 'Like' : 'Exposure plans' }}
                                     <select :value="copied.key" @change="plan = $event.target.value" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1"><option v-for="p in plans" :key="p.key" :value="p.key">{{ p.text }} ({{ projectHours(p.hours) }}, like {{ p.target.name }})</option></select>
                                 </label>
                             </div>
                             <p v-if="each" class="mt-2">{{ panels === 1 ? '' : panels + ' targets with ' + projectHours(each) + ' each: ' }}<strong>{{ projectHours(hours) }}</strong> in all<template v-if="nights">, about {{ nights }} {{ nights === 1 ? 'night' : 'nights' }} at the average pace</template>.</p>
+                            <p v-if="failed" role="alert" class="mt-2 text-red-700">{{ failed }}</p>
                             <p class="mt-4 font-semibold">In Target Scheduler, after you download the file</p>
                             <ol class="list-decimal pl-5 mt-1 space-y-1"><li v-for="step in steps" :key="step.text">{{ step.text }}<ul v-if="step.parts.length" class="list-disc pl-5"><li v-for="part in step.parts" :key="part">{{ part }}</li></ul></li></ol>
                             <p v-if="chosen.length > 1" class="mt-2 text-gray-600">For a project for each target, repeat these steps and choose one target at a time under Import Type Filter.</p>

@@ -170,6 +170,14 @@ def is_on(db_service) -> bool:
     return bool(db_service.get_setting(ON_SETTING, False))
 
 
+# For new projects that are imported, for each profile: {profile id: {'project': {...}, 'plans': {...}}}
+DEFAULTS_SETTING = 'scheduler.import_defaults'
+
+
+def import_defaults(db_service) -> dict:
+    return json.loads(db_service.get_setting(DEFAULTS_SETTING, None) or '{}')
+
+
 def watch_minutes(db_service) -> int:
     return int(db_service.get_setting(WATCH_SETTING, WATCH_MINUTES))
 
@@ -290,6 +298,12 @@ def _cautions(project: dict, computer: SchedulerComputer) -> List[str]:
     return found
 
 
+# Names here, and in the answers of Target Scheduler
+SETTINGS = {'priority': 'Priority', 'minimum_time': 'MinimumTime', 'minimum_altitude': 'MinimumAltitude', 'maximum_altitude': 'MaximumAltitude',
+            'horizon': 'UseCustomHorizon', 'offset': 'HorizonOffset', 'meridian': 'MeridianWindow', 'filter_switch': 'FilterSwitchFrequency',
+            'dither': 'DitherEvery', 'smart': 'SmartExposureOrder', 'grader': 'EnableGrader', 'flats': 'FlatsHandling'}
+
+
 def _project(project: dict, profile: dict, computer, place, horizon, limits, today: date) -> dict:
     targets = [{'name': t['Name'], 'ra': t['RA'] * 15, 'dec': t['Dec'], 'rotation': t['Rotation'], 'active': t['Active'],
                 'plans': [_plan(e) for e in t['ExposurePlan']]} for t in project['Targets']]
@@ -298,7 +312,7 @@ def _project(project: dict, profile: dict, computer, place, horizon, limits, tod
     goal, left = _hours(plans, 'desired'), _hours(plans, 'left')
     state = project['State'].lower()
     result = {'id': project['Id'], 'name': project['Name'], 'profile': profile['name'], 'state': state, 'priority': project['Priority'],
-              'mosaic': project['Mosaic'], 'targets': targets, 'goal': round(goal, 2), 'taken': round(goal - left, 2), 'left': round(left, 2),
+              'mosaic': project['Mosaic'], 'settings': {ours: project.get(theirs) for ours, theirs in SETTINGS.items()}, 'targets': targets, 'goal': round(goal, 2), 'taken': round(goal - left, 2), 'left': round(left, 2),
               'cautions': _cautions(project, computer) if state in ('active', 'draft') else [], 'season': None, 'verdict': None}
     if not plans:
         result['verdict'] = 'empty'
@@ -370,7 +384,7 @@ def _tonight(preview: Optional[list]) -> Optional[list]:
     return parts
 
 
-def overview(db, place: Optional[planner.Site], limits: planner.Limits, our_horizons: Dict[int, object]) -> List[dict]:
+def overview(db, place: Optional[planner.Site], limits: planner.Limits, our_horizons: Dict[int, object], defaults: dict) -> List[dict]:
     """The computers with their projects, from the last reading."""
     computers = sorted(db.query(SchedulerComputer), key=lambda c: c.name.lower())
     readings = {c.id: json.loads(c.reading) for c in computers if c.reading}
@@ -392,7 +406,7 @@ def overview(db, place: Optional[planner.Site], limits: planner.Limits, our_hori
         active = [p for p in projects if p['state'] == 'active']
         shown.append({
             'id': c.id, 'name': c.name, 'read_at': c.read_at and c.read_at.isoformat() + 'Z', 'error': c.error, 'offline': c.error == OFFLINE,
-            'profiles': [{'name': p['name'], 'in_use': p['in_use'], 'camera': rigs[p['id']] and rigs[p['id']][0],
+            'profiles': [{'id': p['id'], 'defaults': defaults.get(p['id'], {}), 'name': p['name'], 'in_use': p['in_use'], 'camera': rigs[p['id']] and rigs[p['id']][0],
                           'telescope': rigs[p['id']] and rigs[p['id']][1]} for p in reading['profiles']],
             'projects': projects, 'left': round(sum(p['left'] for p in active), 1),
             'pace': rate and {'week': round(rate.week, 1), 'night': round(rate.night, 1), 'days': PACE_DAYS},
