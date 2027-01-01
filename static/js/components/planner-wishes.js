@@ -1,20 +1,26 @@
 /**
- * The wish lists, with the framing of each target. On the Projects page each list can belong to a profile of a computer.
+ * The wish lists, with the framing of each target, in the Planner. With the Projects page, each list can belong to a profile of a computer.
  */
 
 const PlannerWishes = {
-    props: { computers: Array },  // on the Projects page
+    emits: ['open'],
 
     // Naming is 'new' or 'rename' while the name of a list is typed
-    data: () => ({ removing: null, naming: '', name: '', downloaded: [], error: '', note: '' }),
+    data: () => ({ computers: [], removing: null, naming: '', name: '', downloaded: [], error: '', note: '' }),
 
-    watch: { 'list.id'() { this.removing = null; this.naming = this.note = ''; } },
+    watch: {
+        'list.id'() { this.removing = null; this.naming = this.note = ''; },
+        // They can have changed on the Configuration page
+        wanted: { immediate: true, handler(wanted) { if (wanted) this.loadComputers(); } },
+    },
 
     computed: {
         lists: () => WishLists.lists,
         list: () => WishLists.list,
         listed: () => WishLists.listed,
-        profiles() { return (this.computers || []).flatMap(c => c.profiles.map(p => ({ ...p, name: `${c.name} · ${p.name}` }))); },
+        projectsOn: () => ProjectsSwitch.on,
+        wanted() { return this.projectsOn && this.$root.activeTab === 'planner'; },
+        profiles() { return !this.projectsOn ? [] : this.computers.flatMap(c => c.profiles.map(p => ({ id: p.id, ...p.used, name: `${c.name} · ${p.name}` }))); },
         taken() { return this.listed.filter(w => this.downloaded.includes(w.id)); },
         last() { return this.lists.length === 1; },
         warning() { return this.listed.length ? `Delete it with ${this.listed.length} ${this.listed.length === 1 ? 'target' : 'targets'}?` : 'Delete it?'; },
@@ -30,9 +36,12 @@ const PlannerWishes = {
             }
         },
         openList(list) { WishLists.open(list); },
-        open(wish) {
-            WishLists.opened = { wish };
-            this.$root.changeTab('planner');
+        async loadComputers() {
+            try {
+                this.computers = (await ApiService.projects.getComputers()).data.computers;
+            } catch (e) {
+                this.error = 'The profiles of N.I.N.A. could not be loaded.';
+            }
         },
         // With the equipment of the profile, for the Planner
         setProfile(id) {
@@ -89,7 +98,7 @@ const PlannerWishes = {
         <section class="bg-white rounded-lg shadow-md p-5 mb-5" aria-label="Wish lists">
             <div class="flex flex-wrap items-center gap-3 mb-3">
                 <h3 class="text-lg font-bold text-gray-800 mr-auto">Wish lists</h3>
-                <button type="button" class="dash-button" :class="{ primary: computers }" title="A CSV file for the bulk import of targets" :disabled="!listed.length" @click="download">Download for Target Scheduler</button>
+                <button type="button" class="dash-button" :class="{ primary: projectsOn }" title="A CSV file for the bulk import of targets" :disabled="!listed.length" @click="download">Download for Target Scheduler</button>
             </div>
             <div class="flex flex-wrap items-center gap-3 mb-3 planner-lists">
                 <div class="dash-switch" role="group" aria-label="Wish list">
@@ -118,11 +127,11 @@ const PlannerWishes = {
             <p v-if="taken.length" role="status" class="mb-3 text-sm">Downloaded {{ taken.length === 1 ? taken[0].name : taken.length + ' targets' }}. Once {{ taken.length === 1 ? 'it is' : 'they are' }} in Target Scheduler, you can <button type="button" class="underline" @click="removeTaken">remove {{ taken.length === 1 ? 'it' : 'them' }} from this list</button> or <button type="button" class="underline" @click="downloaded = []">keep {{ taken.length === 1 ? 'it' : 'them' }}</button>.</p>
             <p v-if="note" role="status" class="mb-3 text-sm text-gray-700">{{ note }}</p>
             <p v-if="error" role="alert" class="mb-3 text-sm text-red-700">{{ error }}</p>
-            <p v-if="!listed.length" class="text-sm text-gray-600">No targets on this list yet. Add them {{ computers ? 'in the Planner, ' : '' }}from the suggestions{{ computers ? '' : ' below' }}, or when you frame a target.</p>
+            <p v-if="!listed.length" class="text-sm text-gray-600">No targets on this list yet. Add them from the suggestions below, or when you frame a target.</p>
             <div v-else class="frame-table-box"><table class="frame-table planner-list">
                 <thead><tr><th scope="col" class="total">Target</th><th scope="col">Telescope and camera</th><th scope="col">Panels</th><th scope="col">Rotation</th><th v-if="!last"></th><th></th></tr></thead>
                 <tbody><tr v-for="wish in listed" :key="wish.id">
-                    <th scope="row" class="total"><button type="button" @click="open(wish)">{{ wish.name }}</button> <small>{{ about(wish) }}</small></th>
+                    <th scope="row" class="total"><button type="button" @click="$emit('open', wish)">{{ wish.name }}</button> <small>{{ about(wish) }}</small></th>
                     <td>{{ wish.telescope }} · {{ wish.camera }}</td><td>{{ panels(wish) }}</td><td>{{ wish.rotation }}°</td>
                     <td v-if="!last"><select class="dash-button small" :aria-label="'Move or copy ' + wish.name" @change="send(wish, $event)"><option value="">Move or copy</option>
                         <optgroup label="Move to"><option v-for="l in others()" :key="l.id" :value="'move ' + l.id">{{ l.name }}</option></optgroup>

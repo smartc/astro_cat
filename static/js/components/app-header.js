@@ -1,6 +1,6 @@
 // The Projects page is optional. This is the event that tells when it's turned on or off, and where the browser keeps it
 const PROJECTS_ON = 'fitscat_projects_on';
-// As it was the last time, until the server answers. Without the Projects page, the wish lists are in the Planner
+// As it was the last time, until the server answers
 const ProjectsSwitch = Vue.reactive({ on: localStorage.getItem('fitscat_projects_on') === 'true' });
 
 /**

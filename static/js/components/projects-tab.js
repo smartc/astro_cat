@@ -105,11 +105,11 @@ const HorizonOverlay = {
 };
 
 const ProjectsTab = {
-    components: { 'dash-switch': DashSwitch, 'planner-wishes': PlannerWishes, 'horizon-overlay': HorizonOverlay },
+    components: { 'dash-switch': DashSwitch, 'horizon-overlay': HorizonOverlay },
 
     data() {
-        const { view = 'computers', computer = '', profiles = {}, which = 'active' } = JSON.parse(localStorage.getItem(PROJECT_FILTERS) || '{}');
-        return { computers: null, on: true, watch: 0, now: Date.now(), today: '', saving: false, reading: false, error: '', view, computer, profiles, which, overlays: [], open: [], targets: {}, projectHours };
+        const { computer = '', profiles = {}, which = 'active' } = JSON.parse(localStorage.getItem(PROJECT_FILTERS) || '{}');
+        return { computers: null, on: true, watch: 0, now: Date.now(), today: '', saving: false, reading: false, error: '', computer, profiles, which, overlays: [], open: [], targets: {}, projectHours };
     },
 
     computed: {
@@ -122,9 +122,7 @@ const ProjectsTab = {
                 return { ...c, projects, profile, left: projects.reduce((sum, p) => sum + (p.state === 'active' ? p.left : 0), 0) };
             });
         },
-        list: () => WishLists.list,
-        filters() { return JSON.stringify({ view: this.view, computer: this.computer, profiles: this.profiles, which: this.which }); },
-        views() { return [['computers', 'Computers'], ['wishes', 'Wish lists']]; },
+        filters() { return JSON.stringify({ computer: this.computer, profiles: this.profiles, which: this.which }); },
         choices() { return [['', 'All'], ...this.computers.map(c => [c.name, c.name])]; },
 
         // The months of the chart, each with the part of the width that it has
@@ -171,8 +169,6 @@ const ProjectsTab = {
         // What is known at once, and then what the computers say now
         async load() {
             this.error = '';
-            // On their own, as they don't need the computers
-            if (!WishLists.lists.length) WishLists.load().catch(() => { this.error = 'The wish lists could not be loaded.'; });
             try {
                 this.show((await ApiService.projects.get()).data);
             } catch (e) {
@@ -333,11 +329,8 @@ const ProjectsTab = {
 
     template: `
         <div class="projects">
-            <div class="flex flex-wrap items-center gap-3 mb-4">
-                <h2 class="text-2xl font-bold text-gray-800 mr-3">Projects</h2>
-                <dash-switch v-if="on && (computers || error)" v-model="view" :options="views" label="Page"></dash-switch>
-            </div>
-            <div v-if="view === 'computers' && computers?.length" class="flex flex-wrap items-center gap-3 mb-5">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">Projects</h2>
+            <div v-if="computers?.length" class="flex flex-wrap items-center gap-3 mb-5">
                 <p class="text-sm text-gray-600" style="flex: 1 1 300px">{{ summary }}</p>
                 <dash-switch v-if="computers.length > 1" v-model="computer" :options="choices" label="Computer"></dash-switch>
                 <dash-switch v-model="which" :options="[['active', 'Active'], ['all', 'All states']]" label="Projects to show"></dash-switch>
@@ -346,13 +339,12 @@ const ProjectsTab = {
             <p v-if="error" role="alert" class="mb-4 text-red-700">{{ error }}</p>
             <p v-if="!computers && !error" class="text-gray-600">Loading…</p>
             <p v-if="!on" class="bg-white rounded-lg shadow-md p-5 text-gray-700">This page shows the projects of Target Scheduler in N.I.N.A. It's turned off. You can turn it on under Target Scheduler on the <a href="/?tab=configuration" class="underline" @click.exact.prevent="$root.changeTab('configuration')">Configuration page</a>.</p>
-            <planner-wishes v-else-if="view === 'wishes' && (computers || error) && list" :computers="computers || []"></planner-wishes>
             <section v-else-if="computers && !computers.length" class="bg-white rounded-lg shadow-md p-5">
                 <h3 class="text-lg font-bold text-gray-800">No computers yet</h3>
                 <p class="mt-1 text-gray-600">Add the computers that run N.I.N.A. with Target Scheduler on the <a href="/?tab=configuration" class="underline" @click.exact.prevent="$root.changeTab('configuration')">Configuration page</a>, and turn on Target Scheduler's API in the preferences of the profile that you use.</p>
             </section>
 
-            <template v-if="computers && view === 'computers'">
+            <template v-if="computers">
             <section v-for="c in shown" :key="c.id" class="bg-white rounded-lg shadow-md p-5 mb-5" :aria-label="c.name">
                 <div class="flex flex-wrap gap-x-8 gap-y-3 mb-3 text-sm">
                     <div style="flex: 1 1 200px"><h3 class="text-lg font-bold text-gray-800">{{ c.name }}</h3><p class="text-gray-600">{{ read(c) }}</p>

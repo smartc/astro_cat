@@ -21,7 +21,7 @@
 
 ### Changed
 
-- With the Projects page turned on, the wish lists are there on a subpage of their own, instead of in the Planner. Each list can belong to a profile of a computer: the Planner then suggests targets for its telescope and camera. Without the Projects page, the lists stay in the Planner as before.
+- With the Projects page turned on, each wish list in the Planner can belong to a profile of a computer. The Planner then suggests targets for its telescope and camera.
 - The header shows only the logo, without the name beside it.
 
 ### Fixed

@@ -22,8 +22,6 @@ const PlannerTab = {
         list: () => WishLists.list,
         listed: () => WishLists.listed,
         listKey: () => WishLists.list && JSON.stringify([WishLists.list.id, WishLists.list.telescope, WishLists.list.camera]),
-        projectsOn: () => ProjectsSwitch.on,
-        opened: () => WishLists.opened,
         active() { return this.$root.activeTab === 'planner'; },
         changed() { return this.limits && JSON.stringify(this.limits) !== JSON.stringify(this.saved); },
         // Without one, the lowest altitude is the same all around
@@ -128,7 +126,6 @@ const PlannerTab = {
     watch: {
         // The suggestions change to the equipment of the list
         listKey(key, before) { if (before) this.rig = WishLists.rig || this.rig; },
-        opened(opened) { if (opened) this.openWish(opened.wish); },
         active: { immediate: true, handler(active) { if (active) this.gear ? this.refresh() : this.load(); } },
         '$root.plannerTarget'(target) {
             if (!target) return;
@@ -311,8 +308,6 @@ const PlannerTab = {
             localStorage.setItem(PLANNER_RIG, JSON.stringify(rig));
         },
 
-        openList(id) { WishLists.open({ id }); },
-
         suggest(target, date) {
             this.choose(target);
             this.date = date;
@@ -411,9 +406,9 @@ const PlannerTab = {
                 </div>
             </section>
 
-            <planner-wishes v-if="gear && list && !projectsOn" v-show="!target"></planner-wishes>
+            <planner-wishes v-if="gear && list" v-show="!target" @open="openWish"></planner-wishes>
 
-            <planner-suggestions v-if="gear" v-show="!target" :wishes="listed" :list="list" :lists="projectsOn ? lists : []" @open-list="openList" :rig="rig" @rig="keepRig" @wish="saveWish($event)" :gear="gear" :limits="valid" :above="above" :start="first" @pick="suggest" @error="error = message($event)"></planner-suggestions>
+            <planner-suggestions v-if="gear" v-show="!target" :wishes="listed" :list="list" :rig="rig" @rig="keepRig" @wish="saveWish($event)" :gear="gear" :limits="valid" :above="above" :start="first" @pick="suggest" @error="error = message($event)"></planner-suggestions>
 
             <template v-if="target && season">
                 <section class="bg-white rounded-lg shadow-md p-5 mb-5" aria-label="The year">

@@ -1,5 +1,5 @@
 /**
- * The wish lists, for every page that shows them. The Projects page has them if it's turned on, and otherwise the Planner.
+ * The planner's wish lists, for its parts that show or change them.
  */
 
 const PLANNER_LIST = 'fitscat_planner_list';  // the list that was open last
@@ -8,7 +8,6 @@ const WishLists = Vue.reactive({
     lists: [],
     wishes: [],
     listId: Number(localStorage.getItem(PLANNER_LIST)),
-    opened: null,  // { wish } that the Planner should show
 
     get list() { return this.lists.find(l => l.id === this.listId) || this.lists[0]; },
     get listed() { return this.wishes.filter(w => w.list_id === this.list?.id); },
