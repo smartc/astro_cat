@@ -180,7 +180,7 @@ Open **Quality** under a target on the page of an imaging session or processing 
 A processing set collects the files for one project in its own folder. Files are linked, not copied, so they take almost no extra space.
 
 1. **Choose lights** from Files or Imaging Sessions, and add them to a new or existing set. On the Imaging Sessions page, use **Add to set** on a card, or tick several cards and choose **Add to processing set**. You then choose which targets of each session to add.
-2. **Find Calibration** suggests matching darks, flats and bias. The best sets are ticked, and you can choose others. Flats are matched to each imaging session: its own when it has them, otherwise the closest within 90 days with the same camera, telescope and filter. If those were taken at a different camera angle, a set at the same angle is used instead when there is one within 30 days, with the same gain and binning. **Change** lets you pick others, and WBPP folders follow your choice. Darks and bias are the closest with the same gain as the lights, and can be any age.
+2. **Find Calibration** suggests matching darks, flats and bias. The best sets are ticked, and you can choose others. Flats are matched to each imaging session: its own when it has them, otherwise the closest within 90 days with the same camera, telescope, filter and gain. If those were taken at a different camera angle, a set at the same angle is used instead when there is one within 30 days, with the same binning. **Change** lets you pick others, and WBPP folders follow your choice. Darks and bias are the closest with the same gain as the lights, and can be any age. Sets with another gain are never ticked, but you can choose them.
 3. **Process** the files in PixInsight or another program. The set's folder is available on disk or over WebDAV.
 4. **Save results** in the set's `intermediate` or `final` folder. They are picked up the next time you back up processed files, or run `python main.py scan processed --all-sets`.
 5. **Track progress** with the set's status and Markdown notes.
@@ -212,6 +212,8 @@ raw/
 ```
 
 In WBPP, add the set's `raw` folder, then add `FLATSET` as a grouping keyword with **Pre** ticked and **Post** unticked. WBPP reads the value from the folder name, so no headers need to change.
+
+If a set has lights of one camera with different gains, also add `GAIN` as a grouping keyword with **Pre** ticked. WBPP reads it from the headers, and can otherwise mix darks or bias of different gains. Tick **Post** as well if you want a separate master light for each gain. Find Calibration tells you when a set needs this.
 
 - Files are re-sorted when you add files or remove an object.
 - Lights with no matching flats go in `FLATSET_none`.

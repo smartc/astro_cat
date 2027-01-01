@@ -1,7 +1,7 @@
 """Which bias, darks and flats of a processing set calibrate which of its light frames.
 
-Flats go by the FLATSET that flat_grouping puts the lights in, darks by camera, exposure
-and gain, and bias by camera and gain. A gain that isn't recorded fits any other.
+Flats go by gain and the FLATSET that flat_grouping puts the lights in, darks by camera,
+exposure and gain, and bias by camera and gain. A gain that isn't recorded fits any other.
 """
 
 from collections import Counter, defaultdict
@@ -51,14 +51,15 @@ def by_group(rows: List[Tuple], group_of: Callable[[object], Hashable], order: L
     for p, f in lights:
         group = group_of(f)
         if group is not None:
-            needs[group, 'FLAT', None, ('FLAT', assignment[p.id], f.camera, f.telescope, filters[f.id])] += 1
-            needs[group, 'DARK', f.gain, ('DARK', f.camera, f.exposure)] += 1
-            needs[group, 'BIAS', f.gain, ('BIAS', f.camera)] += 1
+            gain = flat_grouping.gain_of(f)
+            needs[group, 'FLAT', gain, ('FLAT', assignment[p.id], f.camera, f.telescope, filters[f.id])] += 1
+            needs[group, 'DARK', gain, ('DARK', f.camera, f.exposure)] += 1
+            needs[group, 'BIAS', gain, ('BIAS', f.camera)] += 1
 
     result = {group: {'files': {k: set() for k in KINDS}, 'missing': Counter(), 'bytes': 0} for group in order}
     for (group, kind, gain, key), count in needs.items():
         found = result[group]
-        files = [f for f in sets.get(key, ()) if None in (gain, f.gain) or f.gain == gain]
+        files = [f for f in sets.get(key, ()) if not flat_grouping.gain_mismatch(gain, flat_grouping.gain_of(f))]
         if not files:
             found['missing'][kind] += count
         found['files'][kind].update(f.id for f in files)

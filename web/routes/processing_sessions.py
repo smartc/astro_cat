@@ -632,6 +632,7 @@ async def get_calibration_matches(
             'already_has': matches.get('already_has', {'darks': False, 'flats': False, 'bias': False}),
             'flat_lights': matches['flat_lights'],
             'flat_sets': matches['flat_sets'],
+            'mixed_gains': matches.get('mixed_gains', []),
         }
         
         # Flats are matched to each imaging session's lights instead

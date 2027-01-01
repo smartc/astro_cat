@@ -418,7 +418,9 @@ class ProcessingSessionManager:
             setup = kinds.get(f.frame_type)
             if not setup:
                 continue
-            fits_gone, fits_left = (any(setup(light) == setup(f) for _, light in lights) for lights in (gone, left))
+            # Flats of another gain can still be in use; used_flats() knows
+            fits_gone, fits_left = (any(setup(light) == setup(f) and (f.frame_type == 'FLAT' or not flat_grouping.gain_mismatch(
+                flat_grouping.gain_of(light), flat_grouping.gain_of(f))) for _, light in lights) for lights in (gone, left))
             if (fits_gone and not fits_left) or p.id in only_before:
                 unneeded.append((p, f))
         return unneeded
@@ -556,10 +558,10 @@ class ProcessingSessionManager:
                     light_dates.add(f.obs_date)
                     
                 if f.camera and f.camera != 'UNKNOWN':
-                    needed_bias[f.camera].add(f.gain)
+                    needed_bias[f.camera].add(flat_grouping.gain_of(f))
                     
                     if f.exposure is not None:
-                        needed_darks[(f.camera, f.exposure)].add(f.gain)
+                        needed_darks[(f.camera, f.exposure)].add(flat_grouping.gain_of(f))
             
             logger.info(f"Calibration analysis for session {session_id}:")
             logger.info(f"  Already covered - Darks: {covered_darks}, Bias: {covered_bias}; flat files in session: {len(session_flats)}")
@@ -572,6 +574,9 @@ class ProcessingSessionManager:
                 'flat_lights': flat_lights,
                 'flat_sets': flat_sets,
                 'bias': self._find_matching_bias(session, needed_bias, light_dates, calibration_ids['BIAS']),
+                # Cameras whose lights have several gains, which WBPP must be told to keep apart
+                'mixed_gains': [{'camera': camera, 'gains': sorted(gains - {None})}
+                                for camera, gains in sorted(needed_bias.items()) if len(gains - {None}) > 1],
                 'already_has': {
                     'darks': len(covered_darks) > 0,
                     'flats': len(session_flats) > 0,
@@ -588,11 +593,11 @@ class ProcessingSessionManager:
     def _sets_by_session(self, files: List[FitsFile], light_gains: Set[Optional[int]], light_dates: Set[str],
                          session_ids: Set[int], **details) -> List[CalibrationMatch]:
         """
-        The darks or bias to choose from, one set per imaging session, closest first.
+        The darks or bias to choose from, one set per imaging session and gain, closest first.
 
         For each gain the lights use, the closest set with that gain is suggested,
-        unless the processing set already has one as good. Without a set with
-        that gain, the closest of the others is. Age is measured from the middle light night to the
+        unless the processing set already has one. A set with another gain never is,
+        but one whose gain isn't recorded can be. Age is measured from the middle light night to the
         middle of the set, with no limit.
         """
         def middle_date(dates):
@@ -610,10 +615,10 @@ class ProcessingSessionManager:
 
         by_session = defaultdict(list)
         for f in files:
-            by_session[f.imaging_session_id or 'UNKNOWN'].append(f)
+            by_session[f.imaging_session_id or 'UNKNOWN', flat_grouping.gain_of(f)].append(f)
 
         sets = []
-        for sid, set_files in by_session.items():
+        for (sid, set_gain), set_files in by_session.items():
             set_date = middle_date(f.obs_date for f in set_files)
             if set_date is None:
                 continue
@@ -622,12 +627,12 @@ class ProcessingSessionManager:
                 capture_date=set_date.strftime('%Y-%m-%d'),
                 file_count=len(set_files),
                 files=[f for f in set_files if f.id not in session_ids],
-                gains=sorted({f.gain for f in set_files if f.gain is not None}),
+                gains=[] if set_gain is None else [set_gain],
                 light_gains=sorted(g for g in light_gains if g is not None),
                 days_from_lights=abs((set_date - lights_date).days),
                 **details
             ))
-        sets.sort(key=lambda m: (m.days_from_lights, m.capture_session_id))
+        sets.sort(key=lambda m: (m.days_from_lights, m.capture_session_id, m.gains))
 
         def gain_rank(match, gain):
             if gain is None or gain in match.gains:
@@ -637,7 +642,7 @@ class ProcessingSessionManager:
         for gain in light_gains if sets else ():
             best = min(gain_rank(m, gain) for m in sets)
             fitting = [m for m in sets if gain_rank(m, gain) == best]
-            if not any(len(m.files) < m.file_count for m in fitting):
+            if best < 2 and not any(len(m.files) < m.file_count for m in fitting):
                 fitting[0].suggested = True
         return sets
 
@@ -663,8 +668,8 @@ class ProcessingSessionManager:
         Match flats to every imaging session, for each camera, telescope and filter.
 
         flat_grouping.rank_sets() orders the sets for each group of lights: one
-        imaging session at one camera angle. The first is the best match if it is
-        within max_days, unless another was picked before. The next ones, of any
+        imaging session at one camera angle and gain. The first is the best match if it is
+        within max_days and doesn't have another gain, unless another was picked before. The next ones, of any
         age, are offered as alternatives.
 
         Returns:
@@ -695,10 +700,10 @@ class ProcessingSessionManager:
             offered = set()
 
             for light_key, files in sorted(flat_grouping.split_sets(combo_lights).items(),
-                                           key=lambda item: (item[0][0], item[0][1], item[0][2] or 0)):
+                                           key=lambda item: (item[0][0], item[0][1], item[0][2] or 0, item[0][3] or 0)):
                 ranked = flat_grouping.rank_sets(light_key, files, flat_sets, prefer=in_session)
                 chosen = flat_grouping.find_set(picked.get(files[0].id), [key for key, _ in ranked])
-                best = ranked[0][0] if ranked and ranked[0][1] <= max_days else None
+                best = next((key for key, days in ranked[:1] if days <= max_days and not flat_grouping.gain_mismatch(light_key[3], key[3])), None)
                 options = [(key, days) for i, (key, days) in enumerate(ranked) if i < max_options or key == chosen]
                 offered.update(key for key, _ in options)
                 light_groups.append({
@@ -706,6 +711,7 @@ class ProcessingSessionManager:
                     'date': light_key[0],
                     'imaging_session_id': light_key[1],
                     'angle': light_key[2],
+                    'gain': light_key[3],
                     'lights': len(files),
                     'light_ids': [f.id for f in files],
                     'best': best and flat_grouping.set_id(best),
@@ -714,6 +720,7 @@ class ProcessingSessionManager:
                         'set': flat_grouping.set_id(key),
                         'days': days,
                         'angle_mismatch': flat_grouping.angle_mismatch(light_key[2], key[2]),
+                        'gain_mismatch': flat_grouping.gain_mismatch(light_key[3], key[3]),
                     } for key, days in options],
                 })
 
@@ -723,6 +730,7 @@ class ProcessingSessionManager:
                 'date': key[0],
                 'imaging_session_id': key[1],
                 'angle': key[2],
+                'gain': key[3],
                 'file_count': len(files),
                 'file_ids': [f.id for f in files if f.id not in session_ids],
             } for key, files in flat_sets.items() if key in offered]
