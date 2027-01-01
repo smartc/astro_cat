@@ -11,13 +11,13 @@ const TargetScheduler = {
         return target.name.replace(/^(M|NGC|IC|C|B) (?=\d)/, '$1').replace(/^Sh2-/, 'SH2-');
     },
 
-    // One row for each target, or for each panel of a mosaic
+    // One row for each target, or for each panel of a mosaic. The import can be limited to one type,
+    // so that is the name of the target, which takes a single target or mosaic out of a list
     csv(wishes) {
         const quoted = (text) => /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
         const rows = wishes.flatMap(w => mosaicPanels(w.ra, w.dec, [w.width, w.height], w.rotation, w.columns, w.rows, w.overlap).map((panel, _, { length }) => {
             const [, ra, dec] = /^(.*s) (.*)$/.exec(skyPosition(panel.ra, panel.dec));
-            const kind = w.target.kind || 'other';
-            return [kind[0].toUpperCase() + kind.slice(1), length > 1 ? `${w.name} ${panel.name}` : w.name, ra, dec, String(panel.rotation), '100'];
+            return [w.name, length > 1 ? `${w.name} ${panel.name}` : w.name, ra, dec, String(panel.rotation), '100'];
         }));
         return [['Type', 'Name', 'Ra', 'Dec', 'Rotation', 'ROI'], ...rows].map(row => row.map(quoted).join(',')).join('\r\n') + '\r\n';
     },

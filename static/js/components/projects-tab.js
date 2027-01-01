@@ -3,6 +3,7 @@
  */
 
 const PROJECT_FILTERS = 'fitscat_project_filters';  // what was chosen on the page, kept in the browser
+const PROJECT_IMPORT = 'fitscat_project_import';  // what was chosen for each profile, kept in the browser
 const PROJECT_MONTHS = 6;  // on the chart of the seasons
 const PROJECT_DAY = 86400000;
 
@@ -11,18 +12,101 @@ const projectDay = (text) => new Date(`${text.slice(0, 10)}T12:00:00`);
 const projectDate = (text) => projectDay(text).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const projectHours = (hours) => `${hours >= 100 ? Math.round(hours) : Number(hours.toFixed(1))} h`;
 
-/** Chooses targets of a wish list, and makes the file that Target Scheduler imports. */
+/**
+ * Chooses targets of a wish list, and makes the file that Target Scheduler imports.
+ * Target Scheduler can copy a project with its settings, and its import can copy the exposure plans
+ * of a target that is there already. So this finds the ones to copy, and lists the steps.
+ */
 const ImportWishList = {
+    props: { computers: Array, computer: String, profile: Object },
     emits: ['close'],
-    data: () => ({ lists: null, wishes: [], listId: null, left: [], error: '', done: false }),
+    data: () => ({ lists: null, wishes: [], listId: null, left: [], error: '', done: false, rig: null, source: null, plan: null, title: null, projectHours }),
 
     computed: {
         listed() { return this.wishes.filter(w => w.list_id === this.listId); },
         chosen() { return this.listed.filter(w => !this.left.includes(w.id)); },
         list() { return this.lists.find(l => l.id === this.listId); },
+
+        // One for each profile of each computer
+        rigs() {
+            return this.computers.flatMap(c => c.profiles.map(p => ({
+                key: `${c.id} ${p.name}`, computer: c, profile: p, name: `${c.name} · ${p.name}`, projects: c.projects.filter(o => o.profile === p.name),
+            }))).filter(r => r.projects.length);
+        },
+        // The one on the page, or else the one with the camera and telescope of the list
+        usualRig() {
+            const like = (r) => this.listed.filter(w => w.camera === r.profile.camera).length * 2 + this.listed.filter(w => w.telescope === r.profile.telescope).length;
+            const shown = (r) => r.computer.name === this.computer && (!this.profile || r.profile.name === this.profile.name);
+            return [...this.rigs].sort((a, b) => like(b) - like(a) || shown(b) - shown(a) || b.profile.in_use - a.profile.in_use)[0];
+        },
+        saved() { return JSON.parse(localStorage.getItem(PROJECT_IMPORT) || '{}')[this.at?.key] || {}; },
+        at() { return this.rigs.find(r => r.key === this.rig) || this.usualRig; },
+
+        panels() { return this.chosen.reduce((sum, w) => sum + w.columns * w.rows, 0); },
+        mosaic() { return this.chosen.length > 0 && this.chosen.every(w => w.columns * w.rows > 1); },
+
+        // The fewest targets to delete from the copy, and then the newest
+        sources() {
+            const fits = (p) => p.mosaic === this.mosaic;
+            return this.at.projects.map((p, i) => [p, i]).sort(([a, i], [b, j]) => fits(b) - fits(a) || a.targets.length - b.targets.length || j - i).map(([p]) => p);
+        },
+        // "new" copies the settings of a project, "add" puts the targets in it
+        into() {
+            const [, how, id] = /^(new|add) (.*)$/.exec(this.source ?? this.saved.source ?? '') || [];
+            const project = this.at.projects.find(p => p.id === id);
+            return project ? { how, project } : { how: 'new', project: this.sources[0] };
+        },
+
+        // Each set of exposure plans once, the most used first
+        plans() {
+            const sets = new Map(), names = {};
+            this.at.projects.forEach(project => project.targets.filter(t => t.plans.length).forEach(target => {
+                names[target.name] = (names[target.name] || 0) + 1;
+                const key = target.plans.map(p => `${p.template} ${p.exposure} ${p.desired}`).sort().join('|');
+                if (!sets.has(key)) sets.set(key, { key, used: new Set(), targets: [] });
+                sets.get(key).used.add(project.id);
+                sets.get(key).targets.push(target);
+            }));
+            // Target Scheduler lists the targets by name only, and its API doesn't say which plans are off. One that took frames was on
+            const unused = (t) => t.plans.filter(p => !p.acquired).length;
+            return [...sets.values()].map(({ key, used, targets }) => {
+                const target = [...targets].sort((a, b) => (names[a.name] > 1) - (names[b.name] > 1) || unused(a) - unused(b))[0];
+                return { key, used: used.size, target, twice: names[target.name] > 1, unsure: unused(target) > 0,
+                         hours: target.plans.reduce((sum, p) => sum + p.desired * p.exposure, 0) / 3600, text: this.describe(target.plans) };
+            }).sort((a, b) => b.used - a.used || a.target.name.localeCompare(b.target.name));
+        },
+        copied() { return this.plans.find(p => p.key === (this.plan ?? this.saved.plan)) || this.plans[0]; },
+        hours() { return (this.copied?.hours || 0) * this.panels; },
+        nights() { const pace = this.at.computer.pace; return pace ? Math.ceil(this.hours / pace.night) : 0; },
+
+        usualTitle() {
+            const one = this.chosen.length === 1 ? this.chosen[0] : null;
+            return one ? one.target.common || one.name : this.list?.name || '';
+        },
+        name() { return (this.title ?? this.usualTitle).trim(); },
+
+        steps() {
+            const { how, project } = this.into, from = this.copied, steps = [];
+            if (how === 'new') {
+                steps.push(`Copy the project “${project.name}”, paste it on the profile, and name the copy “${this.name}”.`);
+                const many = project.targets.length;
+                if (many) steps.push(many === 1 ? 'Delete the target that came with the copy.' : `Delete the ${many} targets that came with the copy.`);
+            }
+            const into = how === 'new' ? this.name : project.name;
+            steps.push(`On the profile, open the import. Under Import Targets choose the file, the project “${into}”${from ? ` and the target template “${from.target.name}”` : ''}, and import it.`);
+            if (from?.twice) steps.push(`This profile has more than one target named “${from.target.name}”. Check that the exposure plans are ${from.text}.`);
+            if (from?.unsure) steps.push('Check that the exposure plans are turned on. AstroCat can\'t see that.');
+            if (how === 'new' && project.mosaic !== this.mosaic) steps.push(`Turn “Mosaic Project” ${this.mosaic ? 'on' : 'off'}.`);
+            if (project.state !== 'active') steps.push('Set the project to Active when it should be imaged.');
+            return steps;
+        },
     },
 
-    watch: { chosen() { this.done = false; } },
+    watch: {
+        chosen() { this.done = false; },
+        listId() { this.rig = this.title = null; },
+        at(now, before) { if (now?.key !== before?.key) this.source = this.plan = null; },
+    },
 
     async mounted() {
         this.$refs.close.focus();
@@ -37,6 +121,26 @@ const ImportWishList = {
     },
 
     methods: {
+        // "L 240, R, G, B 80 × 60 s": the filters with the same exposure together
+        describe(plans) {
+            const exposures = new Map();
+            for (const p of plans) {
+                const counts = exposures.get(p.exposure) || exposures.set(p.exposure, new Map()).get(p.exposure);
+                counts.set(p.desired, [...(counts.get(p.desired) || []), p.filter]);
+            }
+            return [...exposures].map(([seconds, counts]) => [...counts].map(([desired, filters]) => `${filters.join(', ')} ${desired}`).join(' + ') + ` × ${seconds} s`).join('; ');
+        },
+        // The target in this profile that has nearly the same position
+        known(wish) {
+            const rad = Math.PI / 180;
+            for (const project of this.at?.projects || []) {
+                for (const t of project.targets) {
+                    const cos = Math.sin(t.dec * rad) * Math.sin(wish.dec * rad) + Math.cos(t.dec * rad) * Math.cos(wish.dec * rad) * Math.cos((t.ra - wish.ra) * rad);
+                    if (Math.acos(Math.min(1, cos)) / rad * 60 < Math.min(wish.width, wish.height) / 2) return project.name;
+                }
+            }
+            return '';
+        },
         tick(wish) { this.left = this.left.includes(wish.id) ? this.left.filter(id => id !== wish.id) : [...this.left, wish.id]; },
         about(wish) {
             const panels = wish.columns * wish.rows;
@@ -45,12 +149,18 @@ const ImportWishList = {
         download() {
             TargetScheduler.download(this.chosen, `AstroCat ${this.list.name} ${new Date().toLocaleDateString('sv')}`);
             this.done = true;
+            if (!this.at) return;
+            const { how, project } = this.into;
+            const all = JSON.parse(localStorage.getItem(PROJECT_IMPORT) || '{}');
+            // A project to add to is for this time only
+            all[this.at.key] = { source: how === 'new' ? `new ${project.id}` : all[this.at.key]?.source, plan: this.copied?.key };
+            localStorage.setItem(PROJECT_IMPORT, JSON.stringify(all));
         },
     },
 
     template: `
         <div data-dialog class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 300;">
-            <form class="bg-white rounded-lg w-full max-w-lg flex flex-col text-sm" style="max-height: 92vh;" role="dialog" aria-modal="true" aria-labelledby="import-title" @submit.prevent="download">
+            <form class="bg-white rounded-lg w-full max-w-2xl flex flex-col text-sm" style="max-height: 92vh;" role="dialog" aria-modal="true" aria-labelledby="import-title" @submit.prevent="download">
                 <h3 id="import-title" class="text-lg font-bold px-5 py-4 border-b">Import wish list</h3>
                 <div class="flex-1 overflow-y-auto px-5 py-4">
                     <p v-if="error" role="alert" class="text-red-700">{{ error }}</p>
@@ -62,9 +172,33 @@ const ImportWishList = {
                         <p v-if="!listed.length" class="text-gray-600">This list is empty. Add targets to it in the Planner.</p>
                         <label v-for="w in listed" :key="w.id" class="add-choice">
                             <input type="checkbox" :checked="!left.includes(w.id)" @change="tick(w)">
-                            <span class="flex-1"><strong>{{ w.name }}</strong> <span class="text-gray-600">{{ about(w) }}</span></span>
+                            <span class="flex-1"><strong>{{ w.name }}</strong> <span class="text-gray-600">{{ about(w) }}</span>
+                                <span v-if="known(w)" class="block" style="color: #b45309;">Already in the project {{ known(w) }}</span></span>
                         </label>
-                        <p class="mt-4 text-gray-600">Target Scheduler only takes new targets from a file. Download it, and then choose it for the bulk import of targets in the project that you want. The exposure plans are added there.</p>
+                        <template v-if="at && chosen.length">
+                            <div class="grid sm:grid-cols-2 gap-3 mt-4">
+                                <label class="block">Profile
+                                    <select :value="at.key" @change="rig = $event.target.value" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1"><option v-for="r in rigs" :key="r.key" :value="r.key">{{ r.name }}</option></select>
+                                </label>
+                                <label class="block">Project
+                                    <select :value="into.how + ' ' + into.project.id" @change="source = $event.target.value" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1">
+                                        <optgroup label="New project, with the settings of"><option v-for="p in sources" :key="p.id" :value="'new ' + p.id">New, like {{ p.name }}</option></optgroup>
+                                        <optgroup label="Add to a project"><option v-for="p in at.projects" :key="p.id" :value="'add ' + p.id">Add to {{ p.name }}</option></optgroup>
+                                    </select>
+                                </label>
+                                <label v-if="into.how === 'new'" class="block sm:col-span-2">Name of the new project
+                                    <input :value="title ?? usualTitle" @input="title = $event.target.value" maxlength="100" required class="block w-full border border-gray-300 rounded px-3 py-2 mt-1">
+                                </label>
+                                <label v-if="copied" class="block sm:col-span-2">Exposure plans
+                                    <select :value="copied.key" @change="plan = $event.target.value" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1"><option v-for="p in plans" :key="p.key" :value="p.key">{{ p.text }} ({{ projectHours(p.hours) }}, like {{ p.target.name }})</option></select>
+                                </label>
+                            </div>
+                            <p v-if="copied" class="mt-2">{{ panels === 1 ? '' : panels + ' targets with ' + projectHours(copied.hours) + ' each: ' }}<strong>{{ projectHours(hours) }}</strong> in all<template v-if="nights">, about {{ nights }} {{ nights === 1 ? 'night' : 'nights' }} at the average pace</template>.</p>
+                            <p class="mt-4 font-semibold">In Target Scheduler, after you download the file</p>
+                            <ol class="list-decimal pl-5 mt-1 space-y-1"><li v-for="step in steps" :key="step">{{ step }}</li></ol>
+                            <p v-if="chosen.length > 1" class="mt-2 text-gray-600">For a project for each target, repeat these steps and choose one target at a time under Import Type Filter.</p>
+                        </template>
+                        <p v-else-if="!at" class="mt-4 text-gray-600">Target Scheduler only takes new targets from a file. Download it, and then choose it for the bulk import of targets in the project that you want. The exposure plans are added there.</p>
                     </template>
                 </div>
                 <div class="flex flex-wrap items-center justify-end gap-2 px-5 py-3 border-t bg-gray-50 rounded-b-lg">
@@ -433,7 +567,7 @@ const ProjectsTab = {
             <p v-if="shown.some(c => c.read_at)" class="text-sm text-gray-600 max-w-4xl">Light blue is the season that's left, with the horizon and offset of each project. The darker bar is when a project should be finished at the average pace of the last 120 days. All profiles of a computer share its nights: a higher priority goes first, and then the project whose season ends first. Nights are counted as if it was the only project. Taken frames count before Target Scheduler has graded them.</p>
             </template>
 
-            <import-wish-list v-if="importing" @close="importing = false"></import-wish-list>
+            <import-wish-list v-if="importing" :computers="computers" :computer="computer" :profile="shown.find(c => c.name === computer)?.profile" @close="importing = false"></import-wish-list>
         </div>
     `,
 };
