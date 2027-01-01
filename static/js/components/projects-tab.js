@@ -2,6 +2,7 @@
  * Projects of Target Scheduler, on all computers: what was taken, what is left, and if the season is long enough.
  */
 
+const PROJECT_FILTERS = 'fitscat_project_filters';  // what was chosen on the page, kept in the browser
 const PROJECT_MONTHS = 6;  // on the chart of the seasons
 const PROJECT_DAY = 86400000;
 
@@ -76,22 +77,119 @@ const ImportWishList = {
     `,
 };
 
-const ProjectsTab = {
-    components: { 'dash-switch': DashSwitch, 'import-wish-list': ImportWishList },
+const PROJECT_NINA = '#2563eb';
 
-    data: () => ({ computers: null, today: '', reading: false, error: '', profile: '', which: 'active', open: [], importing: false, projectHours }),
+// Just past this azimuth, as two points can share one
+const horizonAt = (points, azimuth) => {
+    const i = points.findIndex(([a], n) => n && azimuth < a && azimuth >= points[n - 1][0]);
+    if (i < 0) return points[points.length - 1][1];
+    const [[a, low], [b, high]] = [points[i - 1], points[i]];
+    return low + (high - low) * (azimuth - a) / (b - a);
+};
+
+/** N.I.N.A.'s horizon on a computer over the one here, and a form to keep it as a new one. */
+const HorizonOverlay = {
+    mixins: [plannerWidth],
+    props: { computer: Object },
+    emits: ['imported'],
+    data() {
+        return { PLANNER, PROJECT_NINA, height: 250, left: 34, right: 12, top: 10, bottom: 22, pointed: null, name: `${this.computer.name} N.I.N.A.`.slice(0, 50), use: true, busy: false, error: '' };
+    },
+
+    computed: {
+        apart() { return this.computer.horizon.apart; },
+        theirs() { return wholeHorizon(this.apart.their_points); },
+        ours() { return wholeHorizon(this.apart.our_points); },
+        most() { return Math.min(90, Math.ceil((Math.max(...[...this.theirs, ...this.ours].map(p => p[1])) + 5) / 15) * 15); },
+        ticks() { return Array.from({ length: this.most / 15 + 1 }, (_, i) => i * 15); },
+        shown() { return this.pointed === null ? null : { theirs: Math.round(horizonAt(this.theirs, this.pointed)), ours: Math.round(horizonAt(this.ours, this.pointed)) }; },
+        tip() { return plannerTip(this.x(this.pointed), this.width); },
+    },
+
+    methods: {
+        plannerDirection,
+        x(azimuth) { return +(this.left + azimuth / 360 * (this.width - this.left - this.right)).toFixed(1); },
+        y(altitude) { return +(this.top + (1 - Math.min(this.most, Math.max(0, altitude)) / this.most) * (this.height - this.top - this.bottom)).toFixed(1); },
+        line(points) { return points.map(([a, h]) => `${this.x(a)} ${this.y(h)}`).join('L'); },
+        ground(points) { return `M${this.x(0)} ${this.y(0)}L${this.line(points)}L${this.x(360)} ${this.y(0)}Z`; },
+        point(event) {
+            const share = (event.clientX - this.$refs.chart.getBoundingClientRect().left - this.left) / (this.width - this.left - this.right);
+            this.pointed = Math.min(359, Math.max(0, Math.round(share * 360)));
+        },
+        exportOurs() { downloadHorizon(this.computer.horizon.name, this.apart.our_points); },
+        async keep() {
+            this.busy = true;
+            this.error = '';
+            try {
+                this.$emit('imported', (await ApiService.projects.importHorizon(this.computer.id, { name: this.name, use: this.use })).data);
+            } catch (e) {
+                const detail = e.response?.data?.detail;
+                this.error = typeof detail === 'string' ? detail : 'The horizon could not be imported.';
+            } finally {
+                this.busy = false;
+            }
+        },
+    },
+
+    template: `
+        <div class="project-detail horizon-overlay">
+            <div ref="chart" class="planner-chart" :style="{ height: height + 'px' }" role="img" :aria-label="'The horizon of N.I.N.A. on ' + computer.name + ' over ' + computer.horizon.name + ', from north through east, south and west. They differ most at ' + apart.azimuth + '°, with ' + apart.theirs + '° and ' + apart.ours + '°.'">
+                <svg v-if="width" :width="width" :height="height" @pointermove="point" @pointerleave="pointed = null">
+                    <rect :width="width" :height="height" fill="transparent"/>
+                    <path :d="ground(ours)" :fill="PLANNER.ground"/>
+                    <path :d="ground(theirs)" :fill="PROJECT_NINA" fill-opacity="0.12"/>
+                    <g v-for="tick in ticks" :key="tick">
+                        <line :x1="left" :x2="width - right" :y1="y(tick)" :y2="y(tick)" :stroke="tick ? PLANNER.grid : PLANNER.dark"/>
+                        <text :x="left - 6" :y="y(tick) + 4" text-anchor="end">{{ tick }}°</text>
+                    </g>
+                    <path :d="'M' + line(ours)" fill="none" :stroke="PLANNER.limit" stroke-width="2" stroke-linejoin="round"/>
+                    <path :d="'M' + line(theirs)" fill="none" :stroke="PROJECT_NINA" stroke-width="2" stroke-linejoin="round"/>
+                    <text v-for="(name, i) in ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW', 'N']" :key="name + i" :x="x(i * 45)" :y="height - 5" text-anchor="middle">{{ name }}</text>
+                    <line v-if="shown" :x1="x(pointed)" :x2="x(pointed)" :y1="top" :y2="height - bottom" :stroke="PLANNER.axis"/>
+                </svg>
+                <div v-if="shown" class="planner-tip" :style="tip">
+                    <strong>{{ pointed }}°, {{ plannerDirection(pointed) }}</strong>
+                    <span><i class="line" :style="{ background: PROJECT_NINA }"></i>N.I.N.A. {{ shown.theirs }}°</span>
+                    <span><i class="line" :style="{ background: PLANNER.limit }"></i>AstroCat {{ shown.ours }}°</span>
+                </div>
+            </div>
+            <div class="planner-legend">
+                <span><i class="line" :style="{ background: PROJECT_NINA }"></i>N.I.N.A. on {{ computer.name }}</span>
+                <span><i class="line" :style="{ background: PLANNER.limit }"></i>{{ computer.horizon.name }} in AstroCat</span>
+                <span>Without the offsets of the projects</span>
+            </div>
+            <p v-if="apart.walls" class="mt-3">The points are the same, so there is nothing new to import. To get the walls in N.I.N.A. as well, <button type="button" class="link" @click="exportOurs">export {{ computer.horizon.name }}</button> and load the file there, in each profile.</p>
+            <form class="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3" @submit.prevent="keep">
+                <label>Import N.I.N.A.'s as <input v-model="name" type="text" maxlength="50" required autocomplete="off" class="px-3 py-2 border border-gray-300 rounded"></label>
+                <label class="flex items-center gap-2"><input v-model="use" type="checkbox">Compare {{ computer.name }} with it from now on</label>
+                <button type="submit" class="dash-button small" :disabled="busy">{{ busy ? 'Importing…' : 'Import' }}</button>
+                <span class="text-gray-600">{{ computer.horizon.name }} stays as it is.</span>
+            </form>
+            <p v-if="error" role="alert" class="mt-2 text-red-700">{{ error }}</p>
+        </div>
+    `,
+};
+
+const ProjectsTab = {
+    components: { 'dash-switch': DashSwitch, 'import-wish-list': ImportWishList, 'horizon-overlay': HorizonOverlay },
+
+    data() {
+        const { computer = '', profiles = {}, which = 'active' } = JSON.parse(localStorage.getItem(PROJECT_FILTERS) || '{}');
+        return { computers: null, today: '', reading: false, error: '', computer, profiles, which, overlays: [], open: [], importing: false, projectHours };
+    },
 
     computed: {
         // The forecast still counts the other profiles of the computer, as they share its nights
         shown() {
-            if (!this.profile) return this.computers;
-            return this.computers.filter(c => c.id === this.chosen?.computer).map(c => {
-                const projects = c.projects.filter(p => p.profile === this.chosen.name);
-                return { ...c, projects, profile: this.chosen, left: projects.reduce((sum, p) => sum + (p.state === 'active' ? p.left : 0), 0) };
+            return this.computers.filter(c => !this.computer || c.name === this.computer).map(c => {
+                const profile = c.profiles.find(p => p.name === this.profiles[c.id]);
+                if (!profile) return c;
+                const projects = c.projects.filter(p => p.profile === profile.name);
+                return { ...c, projects, profile, left: projects.reduce((sum, p) => sum + (p.state === 'active' ? p.left : 0), 0) };
             });
         },
-        profiles() { return this.computers.flatMap(c => c.profiles.map(p => ({ key: `${c.id} ${p.name}`, computer: c.id, where: c.name, name: p.name, in_use: p.in_use }))); },
-        chosen() { return this.profiles.find(p => p.key === this.profile); },
+        filters() { return JSON.stringify({ computer: this.computer, profiles: this.profiles, which: this.which }); },
+        choices() { return [['', 'All'], ...this.computers.map(c => [c.name, c.name])]; },
 
         // The months of the chart, each with the part of the width that it has
         months() {
@@ -117,7 +215,10 @@ const ProjectsTab = {
         },
     },
 
-    watch: { '$root.activeTab': { immediate: true, handler(tab) { if (tab === 'projects') this.load(); } } },
+    watch: {
+        '$root.activeTab': { immediate: true, handler(tab) { if (tab === 'projects') this.load(); } },
+        filters(filters) { localStorage.setItem(PROJECT_FILTERS, filters); },
+    },
 
     methods: {
         // What is known at once, and then what the computers say now
@@ -147,7 +248,7 @@ const ProjectsTab = {
         show({ computers, today }) {
             this.today = today;
             this.computers = computers;
-            if (!this.chosen) this.profile = '';
+            if (!computers.some(c => c.name === this.computer)) this.computer = '';
         },
 
         // The ones to work on first, in the order that the forecast takes them
@@ -162,6 +263,11 @@ const ProjectsTab = {
             return profile?.camera ? `${profile.camera} · ${profile.telescope}` : project.profile;
         },
         toggle(project) { this.open = this.open.includes(project.id) ? this.open.filter(id => id !== project.id) : [...this.open, project.id]; },
+        overlay({ id }) { this.overlays = this.overlays.includes(id) ? this.overlays.filter(other => other !== id) : [...this.overlays, id]; },
+        imported({ id }, projects) {
+            this.overlays = this.overlays.filter(other => other !== id);
+            this.show(projects);
+        },
         percent(part, whole) { return `${whole ? Math.min(100, part / whole * 100) : 0}%`; },
 
         read(computer) {
@@ -183,7 +289,8 @@ const ProjectsTab = {
         },
         horizonCaution({ name, horizon }) {
             if (horizon.apart) {
-                const { side, azimuth, theirs, ours } = horizon.apart;
+                const { side, azimuth, theirs, ours, walls } = horizon.apart;
+                if (walls) return `N.I.N.A. on ${name} has the same points as ${horizon.name} here, but turns its walls into slopes. At azimuth ${azimuth}°, in the ${side}, that is ${theirs}° instead of ${ours}°. This page uses N.I.N.A.'s.`;
                 return `N.I.N.A.'s horizon on ${name} isn't like ${horizon.name} here. The biggest difference is in the ${side}, at azimuth ${azimuth}°: ${theirs}° in N.I.N.A. and ${ours}° here. This page uses N.I.N.A.'s.`;
             }
             if (!horizon.read) return `N.I.N.A.'s horizon on ${name} isn't known, so the planner's lowest altitude is used for the seasons.`;
@@ -218,6 +325,17 @@ const ProjectsTab = {
         },
         nights(p) { return p.nights ? `needs ${p.nights} ${p.nights === 1 ? 'night' : 'nights'}` : ''; },
         plan(e) { return `${e.taken} of ${e.desired}` + (e.left ? `, ${e.left} left` : ''); },
+        isMosaic(p) { return p.mosaic && p.targets.length > 1; },
+        // All panels as one target, named by what their names have in common
+        openMosaic(computer, project) {
+            const names = project.targets.map(t => t.name), first = names[0];
+            let n = 0;
+            while (n < first.length && names.every(name => name[n] === first[n])) n++;
+            const name = first.slice(0, n).replace(/[\s\-_(#]*(panel|pane|p)?[\s\-_(#]*$/i, '') || project.name;
+            const mosaic = project.targets.map(({ ra, dec, rotation }) => ({ ra, dec, rotation })), { ra, dec } = mosaicAxes(mosaic);
+            const { telescope, camera } = computer.profiles.find(p => p.name === project.profile) || {};
+            this.$root.openPlanner({ key: null, name, ra, dec, mosaic, telescope, camera });
+        },
         openPlanner(target) { this.$root.openPlanner({ key: null, name: target.name, ra: target.ra, dec: target.dec }); },
     },
 
@@ -226,10 +344,7 @@ const ProjectsTab = {
             <div class="flex flex-wrap items-center gap-3 mb-5">
                 <div style="flex: 1 1 300px"><h2 class="text-2xl font-bold text-gray-800">Projects</h2><p v-if="computers?.length" class="text-sm text-gray-600">{{ summary }}</p></div>
                 <template v-if="computers?.length">
-                    <select v-if="profiles.length > 1" v-model="profile" class="dash-button projects-profile" aria-label="Profile">
-                        <option value="">All profiles</option>
-                        <option v-for="p in profiles" :key="p.key" :value="p.key">{{ p.where }}: {{ p.name }}</option>
-                    </select>
+                    <dash-switch v-if="computers.length > 1" v-model="computer" :options="choices" label="Computer"></dash-switch>
                     <dash-switch v-model="which" :options="[['active', 'Active'], ['all', 'All states']]" label="Projects to show"></dash-switch>
                     <button type="button" class="dash-button" :disabled="reading" @click="refresh">{{ reading ? 'Reading…' : 'Refresh' }}</button>
                 </template>
@@ -245,12 +360,17 @@ const ProjectsTab = {
             <template v-if="computers">
             <section v-for="c in shown" :key="c.id" class="bg-white rounded-lg shadow-md p-5 mb-5" :aria-label="c.name">
                 <div class="flex flex-wrap gap-x-8 gap-y-3 mb-3 text-sm">
-                    <div style="flex: 1 1 200px"><h3 class="text-lg font-bold text-gray-800">{{ c.name }}</h3><p class="text-gray-600">{{ read(c) }}</p></div>
+                    <div style="flex: 1 1 200px"><h3 class="text-lg font-bold text-gray-800">{{ c.name }}</h3><p class="text-gray-600">{{ read(c) }}</p>
+                        <select v-if="c.profiles.length > 1" :value="c.profile?.name || ''" @change="profiles[c.id] = $event.target.value" class="dash-button small projects-profile" :aria-label="'Profile on ' + c.name">
+                            <option value="">All profiles</option>
+                            <option v-for="p in c.profiles" :key="p.name" :value="p.name">{{ p.name }}</option>
+                        </select></div>
                     <div style="flex: 2 1 300px"><strong>Tonight</strong><p class="text-gray-600">{{ tonight(c) }}</p></div>
                     <div style="flex: 1 1 240px"><strong>Average pace</strong><p class="text-gray-600">{{ pace(c) }}</p></div>
                 </div>
                 <p v-if="c.error && c.read_at" class="project-caution">{{ c.error }} This is what it had when it was last read.</p>
-                <p v-if="c.projects.length && horizonCaution(c)" class="project-caution">{{ horizonCaution(c) }}</p>
+                <p v-if="c.projects.length && horizonCaution(c)" class="project-caution">{{ horizonCaution(c) }} <button v-if="c.horizon.apart" type="button" class="link" :aria-expanded="overlays.includes(c.id)" @click="overlay(c)">{{ overlays.includes(c.id) ? 'Hide the chart' : 'Compare or import' }}</button></p>
+                <horizon-overlay v-if="c.horizon.apart && overlays.includes(c.id)" :computer="c" @imported="imported(c, $event)"></horizon-overlay>
 
                 <p v-if="!projects(c).length && c.read_at" class="text-sm text-gray-600">No active projects.</p>
                 <template v-if="projects(c).length">
@@ -263,16 +383,17 @@ const ProjectsTab = {
                     <div class="project-row">
                         <button type="button" class="name" :aria-expanded="open.includes(p.id)" @click="toggle(p)">
                             <span class="arrow" aria-hidden="true">{{ open.includes(p.id) ? '▾' : '▸' }}</span>
-                            <span><strong>{{ p.name }}</strong><span v-if="p.cautions.length" class="project-mark">Check horizon</span><small>{{ gear(c, p) }}<template v-if="p.mosaic && p.targets.length > 1"> · {{ p.targets.length }} panels</template></small></span>
+                            <span><strong>{{ p.name }}</strong><span v-if="p.cautions.length" class="project-mark">Check horizon</span><small>{{ gear(c, p) }}<template v-if="isMosaic(p)"> · {{ p.targets.length }} panels</template></small></span>
                         </button>
                         <div class="taken"><div class="project-bar"><i :style="{ width: percent(p.taken, p.goal) }"></i></div><small>{{ projectHours(p.taken) }} of {{ projectHours(p.goal) }}<template v-if="nights(p)">, {{ nights(p) }}</template></small></div>
                         <div class="season" aria-hidden="true"><i v-if="seasonBar(p)" class="open" :style="seasonBar(p)"></i><i v-if="p.state === 'active' && needBar(p)" class="need" :style="needBar(p)"></i></div>
                         <div class="verdict"><strong :style="{ color: verdict(p).color }">{{ verdict(p).text }}</strong><span v-if="p.closing" class="project-mark">Closing soon</span><small>{{ verdict(p).why }}</small></div>
                     </div>
                     <div v-if="open.includes(p.id)" class="project-detail">
+                        <p v-if="isMosaic(p)" class="mb-3"><button type="button" class="link" @click="openMosaic(c, p)">Open the whole mosaic in Planner</button></p>
                         <p v-for="caution in p.cautions" :key="caution" class="project-caution">{{ caution }}</p>
                         <div v-for="t in p.targets" :key="t.name" class="project-target">
-                            <p class="flex flex-wrap gap-x-4"><strong class="mr-auto">{{ t.name }}<span v-if="!t.active" class="font-normal text-gray-600"> (turned off)</span></strong><button type="button" class="link" :aria-label="'Open ' + t.name + ' in Planner'" @click="openPlanner(t)">Open in Planner</button></p>
+                            <p class="flex flex-wrap gap-x-4"><strong class="mr-auto">{{ t.name }}<span v-if="!t.active" class="font-normal text-gray-600"> (turned off)</span></strong><button type="button" class="link" :aria-label="'Open ' + t.name + ' in Planner'" @click="openPlanner(t)">{{ isMosaic(p) ? 'Open this panel' : 'Open in Planner' }}</button></p>
                             <div v-for="(e, i) in t.plans" :key="i" class="project-plan">
                                 <span class="template">{{ e.template }}</span><span class="exposure">{{ e.filter }}, {{ e.exposure }} s</span>
                                 <span class="project-bar"><i :style="{ width: percent(e.taken, e.desired) }"></i></span><span class="count">{{ plan(e) }}</span>

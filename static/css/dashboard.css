@@ -551,4 +551,5 @@ section[aria-label="Matching frames"] { scroll-margin-top: 9rem; }
 }
 .projects .link, .scheduler .link { color: #1f3a5f; text-decoration: underline; }
 .scheduler .link.text-red-700 { color: #b91c1c; }
-.projects-profile { max-width: 100%; justify-content: flex-start; }
+.projects-profile { max-width: 100%; margin-top: 6px; justify-content: flex-start; }
+.project-caution .link { color: inherit; font-weight: 600; }

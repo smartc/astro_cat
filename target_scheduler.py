@@ -169,6 +169,15 @@ def compare(theirs, ours) -> Optional[dict]:
     return {'azimuth': a, 'side': SIDES[round(a / 45) % 8], 'theirs': round(t), 'ours': round(o), 'degrees': len(wide)}
 
 
+def only_walls(theirs, ours) -> bool:
+    """Whether N.I.N.A. has the same points, and only turned the walls into slopes.
+
+    Of two points with the same azimuth it keeps the last one.
+    """
+    theirs, read = horizons.around(tuple(map(tuple, theirs))), horizons.around(tuple(sorted(dict(ours).items())))
+    return all(abs(_altitude(theirs, a) - _altitude(read, a)) < 0.5 for a in range(360))
+
+
 # ----------------------------------------------------------------------------
 # What is left, and whether it can be done
 # ----------------------------------------------------------------------------
@@ -296,7 +305,10 @@ def overview(db, place: Optional[planner.Site], limits: planner.Limits, our_hori
         projects = [_project(p, profile, c, place, reading['horizon'], limits, today) for profile in reading['profiles'] for p in profile['projects']]
         _forecast(projects, rate, today)
         ours = our_horizons.get(c.horizon_id)
-        apart = compare(reading['horizon'], horizons.points_of(ours)) if ours and reading['horizon'] else None
+        points = ours and horizons.points_of(ours)
+        apart = compare(reading['horizon'], points) if ours and reading['horizon'] else None
+        if apart:
+            apart.update(walls=only_walls(reading['horizon'], points), their_points=reading['horizon'], our_points=points)
         active = [p for p in projects if p['state'] == 'active']
         shown.append({
             'id': c.id, 'name': c.name, 'read_at': c.read_at and c.read_at.isoformat() + 'Z', 'error': c.error,

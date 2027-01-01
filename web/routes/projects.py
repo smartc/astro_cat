@@ -2,6 +2,7 @@
 Projects of Target Scheduler, on the Projects page, and the computers that they're read from.
 """
 
+import json
 import threading
 from typing import Optional
 
@@ -14,6 +15,7 @@ import sites
 import target_scheduler
 from models import ObservingHorizon, SchedulerComputer
 from web.dependencies import get_db_service, get_db_session
+from web.routes.sites import HorizonValues, save_horizon
 
 router = APIRouter(prefix="/api/projects")
 
@@ -33,6 +35,11 @@ class ComputerValues(BaseModel):
         if self.offset_low > self.offset_high:
             raise ValueError("The lowest normal offset is above the highest one")
         return self
+
+
+class ImportValues(BaseModel):
+    name: str = Field(min_length=1, max_length=50)
+    use: bool = True  # compare the computer with it from now on
 
 
 def _computers(db: Session) -> list:
@@ -114,3 +121,23 @@ def remove_computer(computer: SchedulerComputer = Depends(_find), db: Session = 
     db.delete(computer)
     db.commit()
     return {'computers': _computers(db)}
+
+
+@router.post("/computers/{computer_id}/horizon")
+def import_horizon(values: ImportValues, computer: SchedulerComputer = Depends(_find), db: Session = Depends(get_db_session),
+                   db_service=Depends(get_db_service)) -> dict:
+    """Keeps N.I.N.A.'s horizon as a new one. The ones that are here stay as they are."""
+    points = json.loads(computer.reading)['horizon'] if computer.reading else None
+    if not points:
+        raise HTTPException(status_code=400, detail=f"N.I.N.A.'s horizon on {computer.name} isn't known")
+    like = db.get(ObservingHorizon, computer.horizon_id) if computer.horizon_id else None
+    site_id = like.site_id if like else next((s.id for s in sites.all_sites(db) if s.is_default), None)
+    if site_id is None:
+        raise HTTPException(status_code=400, detail="Add a location on the Configuration page first")
+    horizon = ObservingHorizon(site_id=site_id)
+    save_horizon(horizon, HorizonValues(name=values.name, file=f'N.I.N.A. on {computer.name}', text='\n'.join(f'{a} {h}' for a, h in points),
+                                        offset=like.offset or 0 if like else 0, with_lowest=bool(like and like.with_lowest)), db)
+    if values.use:
+        computer.horizon_id = horizon.id
+        db.commit()
+    return _show(db, db_service)

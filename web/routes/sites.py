@@ -110,7 +110,7 @@ def remove_site(site: ObservingSite = Depends(find_site), db: Session = Depends(
     return show_sites(db)
 
 
-def _save_horizon(horizon: ObservingHorizon, values: HorizonValues, db: Session) -> dict:
+def save_horizon(horizon: ObservingHorizon, values: HorizonValues, db: Session) -> dict:
     name = values.name.strip()
     if not name:
         raise HTTPException(status_code=400, detail="The horizon needs a name")
@@ -132,12 +132,12 @@ def _save_horizon(horizon: ObservingHorizon, values: HorizonValues, db: Session)
 
 @router.post("/{site_id}/horizons")
 def add_horizon(values: HorizonValues, site: ObservingSite = Depends(find_site), db: Session = Depends(get_db_session)) -> dict:
-    return _save_horizon(ObservingHorizon(site_id=site.id), values, db)
+    return save_horizon(ObservingHorizon(site_id=site.id), values, db)
 
 
 @router.put("/{site_id}/horizons/{horizon_id}")
 def change_horizon(values: HorizonValues, horizon: ObservingHorizon = Depends(find_horizon), db: Session = Depends(get_db_session)) -> dict:
-    return _save_horizon(horizon, values, db)
+    return save_horizon(horizon, values, db)
 
 
 @router.delete("/{site_id}/horizons/{horizon_id}")

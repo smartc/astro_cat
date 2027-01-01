@@ -355,7 +355,7 @@ const LocationSettings = {
     data: () => ({ sites: null, open: '', error: '', FORECAST_CREDITS }),
 
     watch: {
-        '$root.activeTab': { immediate: true, handler(tab) { if (tab === 'configuration' && !this.sites) this.load(); } },
+        '$root.activeTab': { immediate: true, handler(tab) { if (tab === 'configuration' && (!this.sites || !this.open)) this.load(); } },
     },
 
     methods: {

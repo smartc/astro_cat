@@ -125,7 +125,12 @@ const PlannerTab = {
     watch: {
         listId(id) { localStorage.setItem(PLANNER_LIST, id); },
         active: { immediate: true, handler(active) { if (active) this.gear ? this.refresh() : this.load(); } },
-        '$root.plannerTarget'(target) { if (target) this.choose(this.own(target)); },
+        '$root.plannerTarget'(target) {
+            if (!target) return;
+            const { mosaic, telescope, camera } = target;
+            this.choose({ ...this.own(target), ...(mosaic && { mosaic, telescope, camera }) });
+            if (mosaic) this.framing = true;
+        },
         question(question, before) { if (question && JSON.stringify(question) !== JSON.stringify(before)) this.later('calculate', this.calculate, before?.ra === question.ra ? 300 : 0); },
         date() { this.calculateNight(); },
         text() { if (this.open) this.later('search', this.search, 200); },
@@ -483,7 +488,7 @@ const PlannerTab = {
                     </details>
                 </section>
 
-                <planner-framing v-if="framing" :target="target" :gear="gear" :wish="wish" :lists="lists" :list="list" @save="saveFraming" @rig="rig = $event"></planner-framing>
+                <planner-framing v-if="framing && gear" :target="target" :gear="gear" :wish="wish" :lists="lists" :list="list" @save="saveFraming" @rig="rig = $event"></planner-framing>
 
                 <section v-if="night" class="bg-white rounded-lg shadow-md p-5" aria-label="One night">
                     <div class="flex flex-wrap items-center gap-2 mb-3">
