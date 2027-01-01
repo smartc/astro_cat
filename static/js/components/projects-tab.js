@@ -219,10 +219,6 @@ const ProjectsTab = {
                 (a.state !== 'active') - (b.state !== 'active') || (order[a.verdict] ?? 0) - (order[b.verdict] ?? 0) || b.priority - a.priority
                 || this.days(a) - this.days(b) || a.name.localeCompare(b.name));
         },
-        gear(computer, project) {
-            const profile = computer.profiles.find(p => p.name === project.profile);
-            return profile?.camera ? `${profile.camera} · ${profile.telescope}` : project.profile;
-        },
         toggle(project) { this.open = this.open.includes(project.id) ? this.open.filter(id => id !== project.id) : [...this.open, project.id]; },
         // A project's only target is open at once
         targetOpen(project, target) { return this.targets[`${project.id} ${target.name}`] ?? project.parts.length === 1; },
@@ -254,7 +250,7 @@ const ProjectsTab = {
             return plan.map(part => `${part.name} ${part.start.slice(11, 16)}–${part.end.slice(11, 16)}`).join(', ') || 'Nothing planned';
         },
         pace(computer) {
-            if (!computer.pace) return 'Not enough frames yet to know the pace';
+            if (!computer.pace) return computer.profiles.some(p => p.camera) ? 'Not enough frames yet to know the pace' : 'Not known, as no profile has a camera and telescope of AstroCat in its name';
             return `About ${computer.pace.week} h a week and ${computer.pace.night} h a night${computer.profile && computer.profiles.length > 1 ? ', with all profiles' : ''}. ${projectHours(computer.left)} left.`;
         },
         horizonCaution({ name, horizon }) {
@@ -360,7 +356,7 @@ const ProjectsTab = {
                     <div class="project-row">
                         <button type="button" class="name" :aria-expanded="open.includes(p.id)" @click="toggle(p)">
                             <span class="arrow" aria-hidden="true">{{ open.includes(p.id) ? '▾' : '▸' }}</span>
-                            <span><strong>{{ p.name }}</strong><span v-if="p.cautions.length" class="project-mark">Check horizon</span><small>{{ gear(c, p) }}<template v-if="isMosaic(p)"> · {{ p.targets.length }} panels</template></small></span>
+                            <span><strong>{{ p.name }}</strong><span v-if="p.cautions.length" class="project-mark">Check horizon</span><small>{{ p.profile }}<template v-if="isMosaic(p)"> · {{ p.targets.length }} panels</template></small></span>
                         </button>
                         <div class="taken"><div class="project-bar"><i :style="{ width: percent(p.taken, p.goal) }"></i></div><small>{{ projectHours(p.taken) }} of {{ projectHours(p.goal) }}<template v-if="nights(p)">, {{ nights(p) }}</template></small></div>
                         <div class="season" aria-hidden="true"><i v-for="(bar, i) in parts(p).map(seasonBar).filter(Boolean)" :key="i" class="open" :style="bar"></i><i v-if="p.state === 'active' && needBar(p)" class="need" :style="needBar(p)"></i></div>

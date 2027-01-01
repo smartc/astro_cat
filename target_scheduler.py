@@ -11,16 +11,16 @@ import logging
 import math
 import re
 import threading
-from collections import Counter, defaultdict
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
-from typing import Dict, List, NamedTuple, Optional
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 import requests
 
 import horizons
 import planner
-from models import FitsFile, SchedulerComputer
+from models import Camera, FitsFile, SchedulerComputer, Telescope
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,6 @@ WATCH_SETTING, WATCH_MINUTES = 'scheduler.minutes', 5  # between two readings in
 PLAN_MINUTES = 30  # between two plans for the night there, which are more work for the computer at the telescope
 OFFLINE = "It doesn't answer. N.I.N.A. may be closed, or Target Scheduler's API is turned off."
 PACE_DAYS = 120  # that the average pace is from
-NEAR = 0.35  # degrees between a target and a frame of it
 CLOSING = 30  # days before the end of a season
 DIFFERENT = 5  # degrees between two horizons that matter
 SIDES = ('north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest')
@@ -196,27 +195,24 @@ def _lights(db, since: date) -> list:
     return found
 
 
-def gear(profile: dict, lights: list) -> Optional[tuple]:
-    """The camera and telescope of a profile: those of the frames at its targets with its filters and exposures.
+def _named(text: str, names: List[str]) -> List[str]:
+    """The equipment that a profile is named after: "RC8" is ORION_RC8. There are several if they fit equally well."""
+    words = lambda name: [w for w in re.split(r'[^a-z0-9]+', name.lower()) if len(w) > 1]
+    said = words(text)
+    alike = lambda a, b: a == b or min(len(a), len(b)) > 3 and (a.startswith(b) or b.startswith(a))
+    fits = {name: sum(len(w) for w in words(name) if any(alike(w, s) for s in said)) for name in names}
+    best = max(fits.values(), default=0)
+    return sorted(name for name, fit in fits.items() if best and fit == best)
 
-    Each project has one vote, as one with thousands of frames from another telescope would decide alone.
+
+def gear(profile: dict, equipment: Tuple[List[str], List[str]], lights: list) -> Optional[tuple]:
+    """The camera and telescope in the name of a profile, as AstroCat calls them.
+
+    Recent frames only choose between names that fit equally well, such as a telescope with and without its reducer.
     """
-    frames = defaultdict(list)
-    for f in lights:
-        frames[f[3]].append(f)
-    votes = Counter()
-    for project in profile['projects']:
-        found = Counter()
-        for t in project['Targets']:
-            ra, dec = t['RA'] * 15, t['Dec']
-            for plan in t['ExposurePlan']:
-                if plan['Acquired']:
-                    # Color cameras have no filter in the headers
-                    found.update((f[0], f[1]) for f in frames[float(plan['Exposure'])]
-                                 if f[2] in ('', plan['FilterName'].strip().lower()) and abs(f[5] - dec) < NEAR and abs((f[4] - ra + 180) % 360 - 180) * math.cos(math.radians(dec)) < NEAR)
-        for rig, count in found.items():
-            votes[rig] += count / found.total()
-    return votes.most_common(1)[0][0] if votes else None
+    cameras, telescopes = (_named(profile['name'], names) for names in equipment)
+    used = Counter((f[0], f[1]) for f in lights if f[0] in cameras and f[1] in telescopes)
+    return used.most_common(1)[0][0] if used else (cameras[0], telescopes[0]) if cameras and telescopes else None
 
 
 def pace(rigs: set, lights: list, today: date) -> Optional[Pace]:
@@ -454,10 +450,11 @@ def overview(db, place: Optional[planner.Site], limits: planner.Limits, our_hori
     today = planner.current_night(place) if place else date.today()
     created = [p['CreateDate'][:10] for r in readings.values() for profile in r['profiles'] for p in profile['projects'] if p['CreateDate']]
     lights = _lights(db, min([today - timedelta(days=PACE_DAYS), *map(date.fromisoformat, created)])) if readings else []
+    equipment = [n for n, in db.query(Camera.name)], [n for n, in db.query(Telescope.name)]
     shown = []
     for c in computers:
         reading = readings.get(c.id, {'profiles': [], 'preview': None, 'horizon': None})
-        rigs = {p['id']: gear(p, lights) for p in reading['profiles']}
+        rigs = {p['id']: gear(p, equipment, lights) for p in reading['profiles']}
         rate = pace({r for r in rigs.values() if r}, lights, today)
         projects = [_project(p, profile, c, place, reading['horizon'], limits, today) for profile in reading['profiles'] for p in profile['projects']]
         _forecast([part for p in projects for part in _parts(p)], rate, today)
