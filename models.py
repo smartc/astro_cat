@@ -621,6 +621,10 @@ class SchedulerComputer(Base):
     id = Column(Integer, primary_key=True)
     name = Column(String(50), nullable=False)
     address = Column(String(255), nullable=False)
+    port = Column(Integer)  # of Target Scheduler's API, and of the Advanced API. Empty for the usual ones
+    horizon_port = Column(Integer)
+    gear = Column(Text)  # JSON with what was chosen here in place of the name of a profile: {profile id: [camera, telescope]}
+    unused = Column(Text)  # JSON with the exposure plans that don't count: {target id: [[template, filter, exposure]]}
     horizon_id = Column(Integer)  # the one of its pier, to compare N.I.N.A.'s with
     offset_low = Column(Float, nullable=False, default=5)  # horizon offsets that are normal for it
     offset_high = Column(Float, nullable=False, default=10)
@@ -635,6 +639,11 @@ class PlannerWishList(Base):
 
     id = Column(Integer, primary_key=True)
     name = Column(String(50), nullable=False)
+    profile = Column(String(100))  # ID of the one in N.I.N.A. that it's for, if Target Scheduler is used
+    telescope = Column(String(100))  # of that profile
+    camera = Column(String(100))
+    description = Column(String(200))
+    kind = Column(String(20))  # Broadband, Narrowband or Combined: which exposure plans its targets are for
 
 
 class PlannerWish(Base):

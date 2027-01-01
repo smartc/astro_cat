@@ -131,14 +131,15 @@ const PlannerFraming = {
         },
         starFields() { return !!(this.gear.star_fields && plannerField(this.gear, this.telescope, this.camera) && this.panels.length); },
         strays() { return !!(this.field && this.target.mosaic && this.miss > 3); },
-        moved() { return Math.abs(this.ra - this.target.ra) > 1e-4 || Math.abs(this.dec - this.target.dec) > 1e-4; },
+        // Where it was saved, or else the target in the catalog
+        home() { return this.wish || this.target; },
+        moved() { return Math.abs(this.ra - this.home.ra) > 1e-4 || Math.abs(this.dec - this.home.dec) > 1e-4; },
     },
 
     watch: {
         target: { immediate: true, handler() { this.reset(); } },
         size() {
-            this.aladin?.gotoRaDec(this.ra, this.dec);
-            this.aladin?.setFoV(this.view());
+            this.look();
             this.draw();
         },
         angle() { this.draw(); },
@@ -157,8 +158,12 @@ const PlannerFraming = {
             this.aladin.addOverlay(this.overlay);
             this.labels = A.catalog({ name: 'Panels', color: '#c9d6e6', sourceSize: 7, displayLabel: true, labelColumn: 'name', labelColor: '#fff', labelFont: '15px sans-serif' });
             this.aladin.addCatalog(this.labels);
-            // It starts with the size of the window, and learns that of its box later
-            this.aladin.on('resizeChanged', () => this.aladin.setFoV(this.view()));
+            // It starts with the size of the window, and learns that of its box later,
+            // and it only takes the new size in right after this, which would change a view that is set at once
+            this.aladin.on('resizeChanged', () => setTimeout(() => {
+                if (this.unseen || !this.visible()) this.look();
+                else this.aladin.setFoV(this.view());
+            }, 20));
             this.state = 'ready';
             this.draw();
         } catch (error) {
@@ -169,6 +174,17 @@ const PlannerFraming = {
 
     methods: {
         sides: (size) => size.map(side => `${Math.round(side)}′`).join(' × '),
+
+        visible() { return !!this.$refs.sky?.clientHeight; },
+
+        // Shows the frame. Without a size, as in a hidden tab, Aladin Lite gets it wrong, so that waits until it's visible
+        look() {
+            if (!this.aladin) return;
+            this.unseen = !this.visible();
+            if (this.unseen) return;
+            this.aladin.gotoRaDec(this.ra, this.dec);
+            this.aladin.setFoV(this.view());
+        },
 
         // Degrees across, so that the frame fits at any angle
         view() {
@@ -271,11 +287,10 @@ const PlannerFraming = {
             this.overlap = 20;
         },
 
-        center({ ra, dec } = this.target) {
+        center({ ra, dec } = this.home) {
             this.ra = ra;
             this.dec = dec;
-            this.aladin?.gotoRaDec(this.ra, this.dec);
-            this.aladin?.setFoV(this.view());
+            this.look();
             this.draw();
         },
 
@@ -315,7 +330,7 @@ const PlannerFraming = {
                 <label>Panels across<input v-model.number="columns" type="number" min="1" max="6" step="1"></label>
                 <label>Panels down<input v-model.number="rows" type="number" min="1" max="6" step="1"></label>
                 <label v-if="panels.length > 1">Overlap<span><input v-model.number="overlap" type="number" min="0" max="60" step="5">%</span></label>
-                <button type="button" class="dash-button" :disabled="!moved" @click="center()">Back to the target</button>
+                <button type="button" class="dash-button" :disabled="!moved" @click="center()">{{ wish ? 'Back to the saved position' : 'Back to the target' }}</button>
                 <button type="button" class="dash-button" title="One panel at 0°" :disabled="rotation === 0 && columns === 1 && rows === 1" @click="straighten">Reset</button>
             </div>
             <div class="planner-sky" :class="{ grab: hovered || held }" @wheel.capture="onWheel" @pointerdown.capture="grab" @pointermove.capture="drag"

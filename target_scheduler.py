@@ -9,17 +9,20 @@ N.I.N.A.'s horizon is from another plugin, the Advanced API, and is that of the 
 import json
 import logging
 import math
+import re
 import threading
-from collections import Counter, defaultdict
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
-from typing import Dict, List, NamedTuple, Optional
+from functools import lru_cache
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 import requests
+from sqlalchemy import func
 
 import horizons
 import planner
-from models import FitsFile, SchedulerComputer
+from models import Camera, FitsFile, SchedulerComputer, Telescope
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +33,9 @@ WATCH_SETTING, WATCH_MINUTES = 'scheduler.minutes', 5  # between two readings in
 PLAN_MINUTES = 30  # between two plans for the night there, which are more work for the computer at the telescope
 OFFLINE = "It doesn't answer. N.I.N.A. may be closed, or Target Scheduler's API is turned off."
 PACE_DAYS = 120  # that the average pace is from
-NEAR = 0.35  # degrees between a target and a frame of it
+GEAR_DAYS = 365  # with frames that choose between telescopes of the same name
+NOT_UNDERSTOOD = "AstroCat doesn't understand the answer of Target Scheduler. It may be a version that AstroCat doesn't know yet."
+STRANGE = (ValueError, KeyError, TypeError, AttributeError, IndexError)  # from answers that aren't as expected
 CLOSING = 30  # days before the end of a season
 DIFFERENT = 5  # degrees between two horizons that matter
 SIDES = ('north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest')
@@ -44,10 +49,30 @@ class Unreachable(Exception):
 # Reading a computer
 # ----------------------------------------------------------------------------
 
-def read(address: str, with_plan: bool = True) -> dict:
-    """Everything that its Target Scheduler has. Raises Unreachable."""
+def _check(profiles: List[dict]) -> None:
+    """Raises an error for an answer that the page couldn't show, so that it doesn't replace a good one."""
+    for profile in profiles:
+        for project in profile['projects']:
+            _project(project, profile, SchedulerComputer(name='', offset_low=0, offset_high=90), None, None, None, date.today())
+
+
+COUNTS = {'Acquired', 'Accepted', 'Ungraded'}
+
+
+def _wanted(part):
+    """What the plan for the night depends on, without the counts that change with each frame."""
+    if isinstance(part, dict):
+        return {name: _wanted(value) for name, value in part.items() if name not in COUNTS}
+    return [_wanted(p) for p in part] if isinstance(part, list) else part
+
+
+def read(address: str, port: Optional[int] = None, horizon_port: Optional[int] = None, planned_for: Optional[list] = None) -> dict:
+    """Everything that its Target Scheduler has. Raises Unreachable.
+
+    Without the plan for the night if the profiles are still as in planned_for, which it was made for.
+    """
     def get(path: str):
-        answer = session.get(f'http://{address}:{PORT}/ts/v0/{path}', timeout=TIMEOUT)
+        answer = session.get(f'http://{address}:{port or PORT}/ts/v0/{path}', timeout=TIMEOUT)
         answer.raise_for_status()
         return answer.json()
 
@@ -58,21 +83,27 @@ def read(address: str, with_plan: bool = True) -> dict:
             for profile in profiles:
                 for project in profile['projects']:
                     project['Targets'] = get(f"projects/{project['Id']}/targets")
+            _check(profiles)
         except requests.ConnectionError:
             raise Unreachable(OFFLINE) from None
         except requests.Timeout:
             raise Unreachable("It took too long to answer.") from None
-        except (requests.RequestException, ValueError, KeyError, TypeError):
-            raise Unreachable("Target Scheduler gave an answer that AstroCat doesn't understand.") from None
+        except requests.HTTPError as e:
+            raise Unreachable(f"Target Scheduler answered with the error {e.response.status_code}.") from None
+        except (requests.RequestException, *STRANGE) as e:
+            logger.warning("Target Scheduler's answer wasn't understood: %r", e)
+            raise Unreachable(NOT_UNDERSTOOD) from None
         # The rest is useful without these
+        with_plan = planned_for is None or _wanted(profiles) != _wanted(planned_for)
         preview = None
         if with_plan:
             try:
                 preview = next((get(f"profiles/{p['id']}/preview") for p in profiles if p['in_use']), [])
-            except (requests.RequestException, ValueError):
-                pass
+                _tonight(preview)
+            except (requests.RequestException, *STRANGE):
+                preview = None
         try:
-            answer = session.get(f'http://{address}:{HORIZON_PORT}/v2/api/profile/horizon', timeout=TIMEOUT).json()['Response']
+            answer = session.get(f'http://{address}:{horizon_port or HORIZON_PORT}/v2/api/profile/horizon', timeout=TIMEOUT).json()['Response']
             horizon = sorted(zip(answer['Azimuths'], answer['Altitudes']))
             horizon = horizon if len(horizon) > 1 else None
         except (requests.RequestException, ValueError, KeyError, TypeError):
@@ -88,7 +119,7 @@ def refresh(db, every_plan: bool = True) -> None:
     """Reads all computers at the same time. One that doesn't answer keeps what it had.
 
     If they're being read already, this only waits for it. Without every_plan, the plans for the
-    night are only asked for again when they're old.
+    night are only asked for again when they're old, or when something else than the counts changed.
     """
     alone = _reading.acquire(blocking=False)
     if not alone:
@@ -101,23 +132,28 @@ def refresh(db, every_plan: bool = True) -> None:
 
 
 def _refresh(db, every_plan: bool) -> None:
-    def one(address: str):
+    def one(computer: tuple):
+        number, *where = computer
         try:
-            return read(address, address in planned)
+            return read(*where, planned_for=planned.get(number))
         except Unreachable as e:
             return str(e)
 
     computers = db.query(SchedulerComputer).all()
     if not computers:
         return
-    addresses = [c.address for c in computers]
+    places = [(c.id, c.address, c.port, c.horizon_port) for c in computers]
     old = (datetime.utcnow() - timedelta(minutes=PLAN_MINUTES)).isoformat()
-    planned = {c.address for c in computers if every_plan or not c.reading or c.error or json.loads(c.reading).get('planned_at', '') < old}
+    planned = {}
+    for c in computers:
+        reading = json.loads(c.reading) if c.reading and not c.error and not every_plan else {}
+        if reading.get('planned_at', '') >= old:
+            planned[c.id] = reading['profiles']
     db.rollback()  # no transaction while waiting for them
-    with ThreadPoolExecutor(len(addresses)) as pool:
-        answers = dict(zip(addresses, pool.map(one, addresses)))
+    with ThreadPoolExecutor(len(places)) as pool:
+        answers = dict(zip(places, pool.map(one, places)))
     for c in db.query(SchedulerComputer):
-        answer = answers.get(c.address)
+        answer = answers.get((c.id, c.address, c.port, c.horizon_port))  # not if it was changed meanwhile
         if isinstance(answer, str):
             if c.error != answer:
                 logger.info(f"{c.name} can't be read: {answer}")
@@ -129,6 +165,8 @@ def _refresh(db, every_plan: bool) -> None:
             before = json.loads(c.reading) if c.reading else {'horizon': None}
             answer['horizon'] = answer['horizon'] or before['horizon']
             c.reading, c.read_at, c.error = json.dumps({**before, **answer}), datetime.utcnow(), None
+            if c.unused:
+                c.unused = json.dumps(_still_there(unused_plans(c), answer['profiles']))
     db.commit()  # writes nothing for a computer that is still off
 
 
@@ -183,41 +221,75 @@ class Pace(NamedTuple):
     night: float  # hours in a night with frames
 
 
-def _lights(db, since: date) -> list:
-    rows = db.query(FitsFile.camera, FitsFile.telescope, FitsFile.filter_raw, FitsFile.exposure, FitsFile.ra, FitsFile.dec,
-                    FitsFile.obs_date).filter(FitsFile.frame_type == 'LIGHT', FitsFile.obs_date >= since.isoformat()).all()
-    found = []
-    for r in rows:
-        try:
-            found.append((r.camera, r.telescope, (r.filter_raw or '').strip().lower(), float(r.exposure or 0), float(r.ra), float(r.dec), str(r.obs_date)[:10]))
-        except (TypeError, ValueError):
-            continue
+class Light(NamedTuple):
+    """The light frames of a night."""
+    camera: str
+    telescope: str
+    seconds: float
+    night: str
+    frames: int = 1
+
+
+def _lights(db, today: date) -> List[Light]:
+    since = (today - timedelta(days=GEAR_DAYS)).isoformat()
+    night = func.substr(FitsFile.obs_date, 1, 10)
+    rows = db.query(FitsFile.camera, FitsFile.telescope, func.sum(FitsFile.exposure), night, func.count()).filter(
+        FitsFile.frame_type == 'LIGHT', FitsFile.obs_date >= since).group_by(FitsFile.camera, FitsFile.telescope, night)
+    return [Light(camera, telescope, float(seconds or 0), day, count) for camera, telescope, seconds, day, count in rows]
+
+
+def _named(text: str, names: List[str]) -> List[str]:
+    """The equipment that a profile is named after: "RC8" is ORION_RC8. There are several if they fit equally well."""
+    words = lambda name: [w for w in re.split(r'[^a-z0-9]+', name.lower()) if len(w) > 1]
+    said = words(text)
+    alike = lambda a, b: a == b or min(len(a), len(b)) > 3 and (a.startswith(b) or b.startswith(a))
+    fits = {name: sum(len(w) for w in words(name) if any(alike(w, s) for s in said)) for name in names}
+    best = max(fits.values(), default=0)
+    return sorted(name for name, fit in fits.items() if best and fit == best)
+
+
+def gear(profile: dict, equipment: Tuple[List[str], List[str]], lights: List[Light], chosen=(None, None)) -> Optional[tuple]:
+    """The camera and telescope of a profile, as AstroCat calls them: the ones chosen here, or else those in its name.
+
+    Recent frames only choose between names that fit equally well, such as a telescope with and without its reducer.
+    """
+    cameras, telescopes = ([own] if own in names else _named(profile['name'], names) for own, names in zip(chosen, equipment))
+    used = Counter()
+    for f in lights:
+        if f.camera in cameras and f.telescope in telescopes:
+            used[f.camera, f.telescope] += f.frames
+    return used.most_common(1)[0][0] if used else (cameras[0], telescopes[0]) if cameras and telescopes else None
+
+
+def _equipment(db) -> Tuple[List[str], List[str]]:
+    return [n for n, in db.query(Camera.name).order_by(Camera.name)], [n for n, in db.query(Telescope.name).order_by(Telescope.name)]
+
+
+def chosen_gear(computer: SchedulerComputer) -> Dict[str, list]:
+    return json.loads(computer.gear or '{}')
+
+
+def profiles(db) -> Dict[int, List[dict]]:
+    """The profiles of each computer with their gear, for the Configuration page."""
+    equipment, lights = _equipment(db), _lights(db, date.today())
+    found = {}
+    for c in db.query(SchedulerComputer):
+        own = chosen_gear(c)
+        found[c.id] = []
+        for p in json.loads(c.reading)['profiles'] if c.reading else []:
+            named, used = gear(p, equipment, lights) or (None, None), gear(p, equipment, lights, own.get(p['id'], (None, None))) or (None, None)
+            chosen = own.get(p['id'], [None, None])
+            found[c.id].append({'id': p['id'], 'name': p['name'], 'chosen': {'camera': chosen[0], 'telescope': chosen[1]},
+                                'named': {'camera': named[0], 'telescope': named[1]}, 'used': {'camera': used[0], 'telescope': used[1]}})
     return found
 
 
-def gear(profile: dict, lights: list) -> Optional[tuple]:
-    """The camera and telescope of a profile: those of the frames at its targets with its filters and exposures."""
-    frames = defaultdict(list)
-    for f in lights:
-        frames[f[3]].append(f)
-    votes = Counter()
-    for project in profile['projects']:
-        for t in project['Targets']:
-            ra, dec = t['RA'] * 15, t['Dec']
-            for plan in t['ExposurePlan']:
-                if plan['Acquired']:
-                    # Color cameras have no filter in the headers
-                    votes.update((f[0], f[1]) for f in frames[float(plan['Exposure'])]
-                                 if f[2] in ('', plan['FilterName'].strip().lower()) and abs(f[5] - dec) < NEAR and abs((f[4] - ra + 180) % 360 - 180) * math.cos(math.radians(dec)) < NEAR)
-    return votes.most_common(1)[0][0] if votes else None
-
-
-def pace(rigs: set, lights: list, today: date) -> Optional[Pace]:
+def pace(rigs: set, lights: List[Light], today: date) -> Optional[Pace]:
     since = (today - timedelta(days=PACE_DAYS)).isoformat()
     nights = Counter()
     for f in lights:
-        if (f[0], f[1]) in rigs and f[6] >= since:
-            nights[f[6]] += f[3] / 3600
+        if (f.camera, f.telescope) in rigs and f.night >= since:
+            nights[f.night] += f.seconds / 3600
     total = sum(nights.values())
     return Pace(total / PACE_DAYS * 7, total / len(nights)) if total else None
 
@@ -262,10 +334,38 @@ def only_walls(theirs, ours) -> bool:
 # What is left, and whether it can be done
 # ----------------------------------------------------------------------------
 
-def _plan(e: dict) -> dict:
+def _name_of(e: dict) -> list:
+    """What tells the exposure plans of a target apart, as they have no ID in the API."""
+    return [e['TemplateName'], e['FilterName'], e['Exposure']]
+
+
+def unused_plans(computer: SchedulerComputer) -> Dict[str, list]:
+    """The exposure plans that don't count. The API doesn't say which are turned off, so they're marked here."""
+    return json.loads(computer.unused or '{}')
+
+
+def _still_there(unused: Dict[str, list], profiles: List[dict]) -> Dict[str, list]:
+    """Without the ones that were removed, so that a new plan like it counts."""
+    there = {t.get('Id'): [_name_of(e) for e in t['ExposurePlan']] for f in profiles for p in f['projects'] for t in p['Targets']}
+    left = {target: [name for name in names if name in there.get(target, [])] for target, names in unused.items()}
+    return {target: names for target, names in left.items() if names}
+
+
+def use_plan(computer: SchedulerComputer, target: str, name: list, used: bool) -> bool:
+    """Whether an exposure plan counts. False if it isn't there any more."""
+    profiles = json.loads(computer.reading)['profiles'] if computer.reading else []
+    if not _still_there({target: [name]}, profiles):
+        return False
+    unused = unused_plans(computer)
+    others = [n for n in unused.get(target, []) if n != name]
+    computer.unused = json.dumps(_still_there({**unused, target: others if used else [*others, name]}, profiles))
+    return True
+
+
+def _plan(e: dict, unused: list) -> dict:
     # Accepted stays at 0 until grading starts, which is after most of the frames are taken
     taken = e['Accepted'] + e['Ungraded']
-    return {'template': e['TemplateName'], 'filter': e['FilterName'], 'exposure': e['Exposure'], 'desired': e['Desired'],
+    return {'used': _name_of(e) not in unused, 'template': e['TemplateName'], 'filter': e['FilterName'], 'exposure': e['Exposure'], 'desired': e['Desired'],
             'acquired': e['Acquired'], 'accepted': e['Accepted'], 'ungraded': e['Ungraded'], 'taken': taken,
             'left': max(0, e['Desired'] - taken)}
 
@@ -290,45 +390,132 @@ def _cautions(project: dict, computer: SchedulerComputer) -> List[str]:
     return found
 
 
-def _project(project: dict, profile: dict, computer, place, horizon, limits, today: date) -> dict:
-    targets = [{'name': t['Name'], 'ra': t['RA'] * 15, 'dec': t['Dec'], 'rotation': t['Rotation'], 'active': t['Active'],
-                'plans': [_plan(e) for e in t['ExposurePlan']]} for t in project['Targets']]
+# Targets that are only there for the import to copy their exposure plans, such as "_TEMPLATE - LRGB_"
+TEMPLATE = re.compile(r'\s*_TEMPLATE\s*-.*_\s*', re.IGNORECASE)
+
+
+@lru_cache(maxsize=256)
+def _possible(site: planner.Site, ra: float, dec: float, today: date, limits: planner.Limits):
+    """The same for each look at the page that day, and the slowest part of it."""
+    hours = planner.possible_hours(site, ra, dec, today, limits)
+    hours.setflags(write=False)
+    return hours
+
+
+def _season(project: dict, target: dict, place, horizon, limits, today: date) -> Optional[dict]:
+    # The project's own limits count in place of the planner's. Without N.I.N.A.'s horizon those are all there is
+    lowest = project['MinimumAltitude'] if horizon or not project['UseCustomHorizon'] else max(limits.altitude, project['MinimumAltitude'])
+    possible = _possible(_site(place, project, horizon), target['ra'], target['dec'], today, limits._replace(altitude=lowest))
+    season = planner.in_season(possible, limits, today)
+    if season:
+        # A season under way ends this year, before its next one begins
+        now = season['all_year'] or season['last'] < season['first'] or season['first'] <= today.isoformat()
+        season['now'] = now
+        season['days'] = planner.NIGHTS if season['all_year'] else (date.fromisoformat(season['last']) - today).days + 1 if now else 0
+        nights = possible[:season['days']]
+        season['hours'] = round(float(nights.mean()), 1) if len(nights) else season['hours']
+    return season
+
+
+NOTHING_TO_DO = ('empty', 'off')
+
+
+def _totals(plans: List[dict]) -> dict:
+    used = [p for p in plans if p['used']]
+    goal, left = _hours(used, 'desired'), _hours(used, 'left')
+    return {'goal': round(goal, 2), 'taken': round(goal - left, 2), 'left': round(left, 2), 'season': None,
+            'verdict': 'empty' if not plans else 'off' if not used else None if left else 'done'}
+
+
+# "M42 Panel 1" and "M42 Panel 2" are a mosaic of M42. N.I.N.A. and AstroCat name panels like this
+PANEL = re.compile(r'(.+?)[\s_(#-]*(?<![a-z])panel(?![a-z])[\s_#-]*\d+\)?\s*', re.IGNORECASE)
+
+
+def _groups(project: dict, targets: List[dict]) -> List[dict]:
+    """What a project images: single targets, and mosaics with their panels."""
+    groups = {}
+    for i, t in enumerate(targets):
+        panel = PANEL.fullmatch(t['name'])
+        groups.setdefault(panel[1].lower() if panel else i, []).append((panel[1] if panel else t['name'], t))
+    # Without such names, only the project says that it's a mosaic
+    if project['Mosaic'] and len(groups) == len(targets) > 1 and not any(PANEL.fullmatch(t['name']) for t in targets):
+        groups = {'': [(project['Name'], t) for t in targets]}
+    return [_group(found[0][0] if len(found) > 1 else found[0][1]['name'], [t for _, t in found]) for found in groups.values()]
+
+
+def _group(name: str, targets: List[dict]) -> dict:
     wanted = [t for t in targets if t['active']]
-    plans = [p for t in wanted for p in t['plans']]
-    goal, left = _hours(plans, 'desired'), _hours(plans, 'left')
-    state = project['State'].lower()
-    result = {'id': project['Id'], 'name': project['Name'], 'profile': profile['name'], 'state': state, 'priority': project['Priority'],
-              'mosaic': project['Mosaic'], 'targets': targets, 'goal': round(goal, 2), 'taken': round(goal - left, 2), 'left': round(left, 2),
-              'cautions': _cautions(project, computer) if state in ('active', 'draft') else [], 'season': None, 'verdict': None}
-    if not plans:
-        result['verdict'] = 'empty'
-    elif not left:
-        result['verdict'] = 'done'
-    # The season of what is still to be taken
-    target = next((t for t in wanted if any(p['left'] for p in t['plans'])), wanted[0] if wanted else None)
-    if target and place:
-        # The project's own limits count in place of the planner's. Without N.I.N.A.'s horizon those are all there is
-        lowest = project['MinimumAltitude'] if horizon or not project['UseCustomHorizon'] else max(limits.altitude, project['MinimumAltitude'])
-        possible = planner.possible_hours(_site(place, project, horizon), target['ra'], target['dec'], today, limits._replace(altitude=lowest))
-        season = planner.in_season(possible, limits, today)
-        if season:
-            # A season under way ends this year, before its next one begins
-            now = season['all_year'] or season['last'] < season['first'] or season['first'] <= today.isoformat()
-            season['now'] = now
-            season['days'] = planner.NIGHTS if season['all_year'] else (date.fromisoformat(season['last']) - today).days + 1 if now else 0
-            nights = possible[:season['days']]
-            season['hours'] = round(float(nights.mean()), 1) if len(nights) else season['hours']
-        result['season'] = season
+    return {'name': name, 'mosaic': len(targets) > 1, 'active': bool(wanted), 'targets': targets,
+            'state': targets[0]['state'], 'priority': targets[0]['priority'],
+            **_totals([p for t in wanted or targets for p in t['plans']])}
+
+
+def _project(project: dict, profile: dict, computer, place, horizon, limits, today: date) -> dict:
+    common = {'state': project['State'].lower(), 'priority': project['Priority']}
+    targets, unused = [], unused_plans(computer)
+    for t in project['Targets']:
+        if not TEMPLATE.fullmatch(t['Name']):
+            plans = [_plan(e, unused.get(t.get('Id'), [])) for e in t['ExposurePlan']]
+            targets.append({'id': t.get('Id'), 'name': t['Name'], 'ra': t['RA'] * 15, 'dec': t['Dec'], 'rotation': t['Rotation'], 'active': t['Active'], 'plans': plans,
+                            **common, **_totals(plans)})
+    wanted = [t for t in targets if t['active']]
+    groups = _groups(project, targets)
+    # The parts are what the page lists. The panels of a mosaic have the same season, and other targets have one each
+    mosaic = len(groups) == 1 and groups[0]['mosaic']
+    result = {'id': project['Id'], 'name': project['Name'], 'profile': profile['name'], **common, 'mosaic': mosaic, 'targets': targets,
+              'parts': [_group(t['name'], [t]) for t in targets] if mosaic else groups,
+              **_totals([p for t in wanted for p in t['plans']]),
+              'cautions': _cautions(project, computer) if common['state'] in ('active', 'draft') else []}
+    if targets and not wanted:
+        result['verdict'] = 'off'
+    # These aren't listed, so nobody would see that they are imaged
+    result['templates_on'] = [t['Name'].strip() for t in project['Targets'] if t['Active'] and TEMPLATE.fullmatch(t['Name'])] if common['state'] == 'active' else []
+    planned = [g for g in groups if g['active'] and g['verdict'] not in NOTHING_TO_DO]
+    result['apart'] = len(planned) > 1
+    for part in planned if result['apart'] else [result]:
+        active = [t for t in part['targets'] if t['active']]
+        if place and active:
+            part['season'] = _season(project, next((t for t in active if t['left']), active[0]), place, horizon, limits, today)
     return result
 
 
-def _forecast(projects: List[dict], rate: Optional[Pace], today: date) -> None:
-    """Whether each active project can be finished, if they're done one after the other.
+def _parts(project: dict) -> List[dict]:
+    """What the forecast looks at: the parts of a project if each has a season of its own, or else the project."""
+    return [p for p in project['parts'] if p['active'] and p['verdict'] not in NOTHING_TO_DO] if project['apart'] else [project]
+
+
+def _sum_up(project: dict) -> None:
+    """The forecast of a project from those of its targets."""
+    parts = [t for t in _parts(project) if t['verdict'] != 'done']
+    if not project['apart'] or not parts or project['state'] != 'active':
+        return
+    found = {t['verdict'] for t in parts}
+    project['closing'] = any(t.get('closing') for t in parts)
+    project['now'] = sum(t['verdict'] not in ('waiting', 'never') for t in parts)
+    project['of'] = len(parts)
+    if all('nights' in t for t in parts):
+        project['nights'] = sum(t['nights'] for t in parts)
+    if len(found) == 1:
+        project['verdict'] = found.pop()
+    elif 'next_season' in found:
+        project['verdict'] = 'next_season'
+    else:
+        project['verdict'] = 'partly' if project['now'] else 'waiting'
+    if project['verdict'] == 'this_season':
+        project['finish'] = max(t['finish'] for t in parts)
+    elif project['verdict'] == 'next_season':
+        project['short'] = round(sum(t.get('short', 0) for t in parts), 1)
+    elif project['verdict'] == 'waiting':
+        project['starts'] = min(t['season']['first'] for t in parts if t['season'])
+
+
+def _forecast(parts: List[dict], rate: Optional[Pace], today: date) -> None:
+    """Whether each active project or target can be finished, if they're done one after the other.
 
     All profiles of a computer share its nights. Like in Target Scheduler, a higher priority goes
     first, and then here the one whose season ends first.
     """
-    open_ones = [p for p in projects if p['state'] == 'active' and not p['verdict']]
+    open_ones = [p for p in parts if p['state'] == 'active' and not p['verdict']]
     for p in open_ones:
         season = p['season']
         if rate and season:
@@ -373,30 +560,42 @@ def _tonight(preview: Optional[list]) -> Optional[list]:
 def overview(db, place: Optional[planner.Site], limits: planner.Limits, our_horizons: Dict[int, object]) -> List[dict]:
     """The computers with their projects, from the last reading."""
     computers = sorted(db.query(SchedulerComputer), key=lambda c: c.name.lower())
-    readings = {c.id: json.loads(c.reading) for c in computers if c.reading}
     today = planner.current_night(place) if place else date.today()
-    created = [p['CreateDate'][:10] for r in readings.values() for profile in r['profiles'] for p in profile['projects'] if p['CreateDate']]
-    lights = _lights(db, min([today - timedelta(days=PACE_DAYS), *map(date.fromisoformat, created)])) if readings else []
+    lights = _lights(db, today) if any(c.reading for c in computers) else []
+    equipment = _equipment(db)
     shown = []
     for c in computers:
-        reading = readings.get(c.id, {'profiles': [], 'preview': None, 'horizon': None})
-        rigs = {p['id']: gear(p, lights) for p in reading['profiles']}
-        rate = pace({r for r in rigs.values() if r}, lights, today)
-        projects = [_project(p, profile, c, place, reading['horizon'], limits, today) for profile in reading['profiles'] for p in profile['projects']]
-        _forecast(projects, rate, today)
-        ours = our_horizons.get(c.horizon_id)
-        points = ours and horizons.points_of(ours)
-        apart = compare(reading['horizon'], points) if ours and reading['horizon'] else None
-        if apart:
-            apart.update(walls=only_walls(reading['horizon'], points), their_points=reading['horizon'], our_points=points)
-        active = [p for p in projects if p['state'] == 'active']
-        shown.append({
-            'id': c.id, 'name': c.name, 'read_at': c.read_at and c.read_at.isoformat() + 'Z', 'error': c.error, 'offline': c.error == OFFLINE,
-            'profiles': [{'name': p['name'], 'in_use': p['in_use'], 'camera': rigs[p['id']] and rigs[p['id']][0],
-                          'telescope': rigs[p['id']] and rigs[p['id']][1]} for p in reading['profiles']],
-            'projects': projects, 'left': round(sum(p['left'] for p in active), 1),
-            'pace': rate and {'week': round(rate.week, 1), 'night': round(rate.night, 1), 'days': PACE_DAYS},
-            'tonight': _tonight(reading['preview']),
-            'horizon': {'name': ours and ours.name, 'read': bool(reading['horizon']), 'apart': apart},
-        })
+        reading = json.loads(c.reading) if c.reading else NOTHING
+        common = {'id': c.id, 'name': c.name, 'read_at': c.read_at and c.read_at.isoformat() + 'Z', 'error': c.error, 'offline': c.error == OFFLINE}
+        # One that can't be shown doesn't take the others with it
+        try:
+            shown.append({**common, **_computer(c, reading, equipment, lights, place, limits, our_horizons.get(c.horizon_id), today)})
+        except STRANGE:
+            logger.exception(f"The projects of {c.name} can't be shown")
+            shown.append({**common, 'error': NOT_UNDERSTOOD, 'offline': False, **_computer(c, NOTHING, equipment, [], place, limits, None, today)})
     return shown
+
+
+NOTHING = {'profiles': [], 'preview': None, 'horizon': None}
+
+
+def _computer(c: SchedulerComputer, reading: dict, equipment, lights: List[Light], place, limits, ours, today: date) -> dict:
+    own = chosen_gear(c)
+    rigs = {p['id']: gear(p, equipment, lights, own.get(p['id'], (None, None))) for p in reading['profiles']}
+    rate = pace({r for r in rigs.values() if r}, lights, today)
+    projects = [_project(p, profile, c, place, reading['horizon'], limits, today) for profile in reading['profiles'] for p in profile['projects']]
+    _forecast([part for p in projects for part in _parts(p)], rate, today)
+    for p in projects:
+        _sum_up(p)
+    points = ours and horizons.points_of(ours)
+    apart = compare(reading['horizon'], points) if ours and reading['horizon'] else None
+    if apart:
+        apart.update(walls=only_walls(reading['horizon'], points), their_points=reading['horizon'], our_points=points)
+    return {
+        'profiles': [{'id': p['id'], 'name': p['name'], 'in_use': p['in_use'], 'camera': rigs[p['id']] and rigs[p['id']][0],
+                      'telescope': rigs[p['id']] and rigs[p['id']][1]} for p in reading['profiles']],
+        'projects': projects, 'left': round(sum(p['left'] for p in projects if p['state'] == 'active'), 1),
+        'pace': rate and {'week': round(rate.week, 1), 'night': round(rate.night, 1), 'days': PACE_DAYS},
+        'tonight': _tonight(reading['preview']),
+        'horizon': {'name': ours and ours.name, 'read': bool(reading['horizon']), 'apart': apart},
+    }

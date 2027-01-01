@@ -70,7 +70,8 @@ const ImagingSessionsTab = {
             <!-- Sessions List -->
             <div class="bg-white rounded-lg shadow">
                 <div class="p-6">
-                    <div v-if="imagingSessions.length === 0" class="text-center py-8 text-gray-500">
+                    <p v-if="!$root.imagingSessionsKnown" class="text-center py-8 text-gray-500">Loading…</p>
+                    <div v-else-if="imagingSessions.length === 0" class="text-center py-8 text-gray-500">
                         <div class="text-6xl mb-4">📅</div>
                         <p class="text-lg">No imaging sessions found</p>
                         <p class="text-sm">{{ $root.hasActiveImagingSessionFilters ? 'Try other filters' : 'Import or scan your FITS files to see sessions' }}</p>

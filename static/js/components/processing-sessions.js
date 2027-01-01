@@ -8,6 +8,7 @@ const ProcessingSessionsComponent = {
         return {
             // Processing Sets Data
             processingSessions: [],
+            processingSessionsKnown: false,  // after the first answer
             processingSessionPagination: { page: 1, limit: 20, total: 0, pages: 0 },
             processingSessionStatusFilter: '',
             processingSessionTargetFilter: '',
@@ -57,6 +58,7 @@ const ProcessingSessionsComponent = {
                 console.error('Error loading processing sets:', error);
                 this.errorMessage = 'Failed to load processing sets';
             } finally {
+                this.processingSessionsKnown = true;
                 this.loading = false;
             }
         },

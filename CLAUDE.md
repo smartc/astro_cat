@@ -50,7 +50,7 @@ python install_frontend_libs.py      # downloads Vue/Axios/Tailwind from CDN int
 
 ## Testing
 
-There is no automated test suite. Verification is done via:
+Few things have automated tests: `pytest` runs those in `tests/`, which don't need the database or a network. Add some for rules that are easy to break unnoticed. The rest is verified via:
 
 ```bash
 python test_phase4_models.py         # model correctness after Phase 4 migration
@@ -106,7 +106,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `horizons.py` | What blocks the view at a location (`observing_horizons`), read from N.I.N.A.'s horizon files. `planner.Site` carries the points |
 | `planner.py` | When a target can be imaged from a place: hours for each night of a year, and one night in detail. Limits are `planner.*` in the system settings. Times are written by the clock at the site, because browsers can have old time zone rules |
 | `sky_forecast.py` | Clear Sky Charts of Dark Dragons Astronomy, off until the user turns them on for a location. Takes them from the database of SkyDisplay's `forecast_verify` if it collects the same chart, and only otherwise from the website, which must be asked as little as possible. Reads them from the picture and judges the nights like SkyDisplay: change both together. Always show the credit and links with them |
-| `target_scheduler.py` | Projects of Target Scheduler in N.I.N.A., read from its API on each computer (`scheduler_computers`) and kept for when it's off. `Watcher` reads them every few minutes (`scheduler.minutes` in the system settings), once the page is turned on (`scheduler.enabled`, off by default), in a thread of the web server. Its RA is in hours. Never write to Target Scheduler's database. Seasons use N.I.N.A.'s horizon with each project's offset, and the forecast uses the average pace of that computer's light frames |
+| `target_scheduler.py` | Projects of Target Scheduler in N.I.N.A., read from its API on each computer (`scheduler_computers`) and kept for when it's off. `Watcher` reads them every few minutes (`scheduler.minutes` in the system settings), once the page is turned on (`scheduler.enabled`, off by default), in a thread of the web server. Its RA is in hours. The gear of a profile comes from its name, unless it was chosen on the Configuration page (`scheduler_computers.gear`). Never write to Target Scheduler's database. Its import only reads names, positions, rotation and ROI from a file: settings and exposure plans come from the project and target template chosen there. The wish lists are in the Planner (`static/js/services/wish-lists.js`). When the page is on, each can belong to a profile. Seasons use N.I.N.A.'s horizon with each project's offset, and the forecast uses the average pace of that computer's light frames |
 | `suggestions.py` | Targets to try, from the catalog, the frame of a camera and telescope, the time of the year, and what the earlier frames show. The order is a score of fit, brightness, hours and how well known it is |
 | `sky_survey.py` | Pictures of the sky around a position, from the CDS in Strasbourg. Each is asked for once and kept in `thumbnail_cache/sky/`. Also Aladin Lite for the planner's framing, pinned by version and hash: change both together |
 | `star_field.py` | Synthetic FITS files of a frame, to plate solve. Reads the stars from astrometry.net's index files on this computer. The first row is at the top, as in the files of N.I.N.A. |

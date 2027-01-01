@@ -104,14 +104,14 @@ createApp({
             url.searchParams.set('tab', tab);
             window.history.pushState({ tab }, '', url);
             
-            // Load data for specific tabs when navigated to
-            if (tab === 'files' && this.files.length === 0) {
-                this.loadFiles();
-            } else if (tab === 'imaging-sessions') {
-                this.loadImagingSessions();
-            } else if (tab === 'processing-sessions') {
-                this.loadProcessingSessions();
-            }
+        },
+
+        // Each tab's data is only asked for once it's open
+        loadTab() {
+            this.updateOverview().catch(error => console.error('Error loading targets:', error));
+            if (this.activeTab === 'files' && this.files.length === 0) this.loadFiles();
+            else if (this.activeTab === 'imaging-sessions') this.loadImagingSessions();
+            else if (this.activeTab === 'processing-sessions') this.loadProcessingSessions();
         },
         
         // Opens the sky map, with a target selected if given
@@ -164,13 +164,7 @@ createApp({
                 this.loading = true;
                 const response = await ApiService.stats.getStats();
                 this.stats = response.data;
-                // Targets and hours only change along with these
-                const { total_files, imaging_sessions, processing_sessions, staged_files } = this.stats;
-                const key = JSON.stringify([total_files, imaging_sessions, processing_sessions, staged_files]);
-                if (key !== this.overviewKey) {
-                    await this.loadOverview();
-                    this.overviewKey = key;
-                }
+                await this.updateOverview();
             } catch (error) {
                 console.error('Error loading stats:', error);
                 this.errorMessage = 'Failed to load statistics: ' + error.message;
@@ -179,6 +173,22 @@ createApp({
             }
         },
         
+        // The targets and hours, for the tabs that show them
+        async updateOverview() {
+            if (this.stats.total_files === undefined || !['dashboard', 'sky-map', 'targets', 'planner', 'processing-sessions'].includes(this.activeTab)) return;
+            // They only change along with these
+            const { total_files, imaging_sessions, processing_sessions, staged_files } = this.stats;
+            const key = JSON.stringify([total_files, imaging_sessions, processing_sessions, staged_files]);
+            if (key === this.overviewKey) return;
+            this.overviewKey = key;
+            try {
+                await this.loadOverview();
+            } catch (error) {
+                this.overviewKey = null;  // the next look at the statistics tries again
+                throw error;
+            }
+        },
+
         async loadOverview() {
             const [targets, history] = await Promise.all([ApiService.overview.getTargets(), ApiService.overview.getHistory()]);
             this.targets = targets.data.targets;
@@ -356,6 +366,8 @@ createApp({
         ...ProcessingSessionsComponent.methods,
     },
     
+    watch: { activeTab() { this.loadTab(); } },
+
     async mounted() {        
         // Initialize from URL if present
         const urlParams = new URLSearchParams(window.location.search);
@@ -430,9 +442,6 @@ createApp({
 
         await this.loadFilterOptions();
         await this.loadStats();
-        await this.loadFiles();
-        await this.loadImagingSessions();
-        await this.loadProcessingSessions();
 
         window.vueApp = this;
 
@@ -440,8 +449,7 @@ createApp({
         SessionPages.onChange(({ picture }) => {
             if (picture) this.pictureVersion++;
             this.loadStats();
-            this.loadImagingSessions();
-            this.loadProcessingSessions();
+            this.loadTab();
         });
         
         this.statsRefreshInterval = setInterval(() => {

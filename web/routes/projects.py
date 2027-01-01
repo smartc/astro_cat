@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 import planner
 import sites
 import target_scheduler
-from models import ObservingHorizon, SchedulerComputer
+from models import Camera, ObservingHorizon, PlannerWishList, SchedulerComputer, Telescope
 from web.dependencies import get_db_service, get_db_session
 from web.routes.sites import HorizonValues, save_horizon
 
@@ -23,6 +23,8 @@ class ComputerValues(BaseModel):
     name: str = Field(min_length=1, max_length=50)
     # Only a name or an IP address, as AstroCat asks it for data
     address: str = Field(pattern=r'^\s*[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?\s*$')
+    port: int = Field(target_scheduler.PORT, ge=1, le=65535)
+    horizon_port: int = Field(target_scheduler.HORIZON_PORT, ge=1, le=65535)
     horizon_id: Optional[int] = None
     offset_low: float = Field(5, ge=0, le=45)
     offset_high: float = Field(10, ge=0, le=45)
@@ -32,6 +34,20 @@ class ComputerValues(BaseModel):
         if self.offset_low > self.offset_high:
             raise ValueError("The lowest normal offset is above the highest one")
         return self
+
+
+class GearValues(BaseModel):
+    """Empty for what the name of the profile says."""
+    camera: Optional[str] = Field(None, max_length=50)
+    telescope: Optional[str] = Field(None, max_length=50)
+
+
+class PlanValues(BaseModel):
+    target: str = Field(max_length=100)
+    template: str = Field(max_length=200)
+    filter: str = Field(max_length=200)
+    exposure: float
+    used: bool
 
 
 class SettingValues(BaseModel):
@@ -45,7 +61,9 @@ class ImportValues(BaseModel):
 
 
 def _computers(db: Session) -> list:
-    return [{'id': c.id, **{name: getattr(c, name) for name in ComputerValues.model_fields}}
+    profiles = target_scheduler.profiles(db)
+    return [{'id': c.id, **{name: getattr(c, name) for name in ComputerValues.model_fields}, 'profiles': profiles[c.id],
+             'port': c.port or target_scheduler.PORT, 'horizon_port': c.horizon_port or target_scheduler.HORIZON_PORT}
             for c in sorted(db.query(SchedulerComputer), key=lambda c: c.name.lower())]
 
 
@@ -96,6 +114,8 @@ def change_settings(values: SettingValues, db_service=Depends(get_db_service)) -
 @router.get("/computers")
 def get_computers(db: Session = Depends(get_db_session), db_service=Depends(get_db_service)) -> dict:
     return {'computers': _computers(db), **_settings(db_service),
+            'cameras': [n for n, in db.query(Camera.name).order_by(Camera.name)],
+            'telescopes': [n for n, in db.query(Telescope.name).order_by(Telescope.name)],
             'horizons': [{'id': h.id, 'name': h.name} for h in sorted(db.query(ObservingHorizon), key=lambda h: h.name.lower())]}
 
 
@@ -106,13 +126,14 @@ def _save(computer: SchedulerComputer, values: ComputerValues, db: Session) -> d
         raise HTTPException(status_code=400, detail="The computer needs a name")
     if any(c.name.lower() == name.lower() for c in others):
         raise HTTPException(status_code=400, detail=f"There is already a computer named {name}")
-    if any(c.address == address for c in others):
-        raise HTTPException(status_code=400, detail="Another computer already has this address")
+    if any(c.address == address and (c.port or target_scheduler.PORT) == values.port for c in others):
+        raise HTTPException(status_code=400, detail="Another computer already has this address and port")
     if values.horizon_id is not None and not db.get(ObservingHorizon, values.horizon_id):
         raise HTTPException(status_code=400, detail="This horizon doesn't exist any more")
     if computer.address != address:
         computer.reading = computer.read_at = computer.error = None
     computer.name, computer.address, computer.horizon_id = name, address, values.horizon_id
+    computer.port, computer.horizon_port = values.port, values.horizon_port
     computer.offset_low, computer.offset_high = values.offset_low, values.offset_high
     db.add(computer)
     db.commit()
@@ -134,6 +155,37 @@ def add_computer(values: ComputerValues, db: Session = Depends(get_db_session)) 
 @router.put("/computers/{computer_id}")
 def change_computer(values: ComputerValues, computer: SchedulerComputer = Depends(_find), db: Session = Depends(get_db_session)) -> dict:
     return _save(computer, values, db)
+
+
+@router.put("/computers/{computer_id}/gear/{profile}")
+def choose_gear(profile: str, values: GearValues, computer: SchedulerComputer = Depends(_find), db: Session = Depends(get_db_session)) -> dict:
+    """The camera and telescope of a profile, when its name doesn't say them or says others."""
+    if not any(p['id'] == profile for p in target_scheduler.profiles(db)[computer.id]):
+        raise HTTPException(status_code=404, detail="This profile isn't there any more")
+    for name, table in ((values.camera, Camera), (values.telescope, Telescope)):
+        if name and not db.query(table).filter(table.name == name).count():
+            raise HTTPException(status_code=400, detail=f"{name} isn't in the equipment any more")
+    chosen = target_scheduler.chosen_gear(computer)
+    chosen.pop(profile, None)
+    if values.camera or values.telescope:
+        chosen[profile] = [values.camera or None, values.telescope or None]
+    computer.gear = json.dumps(chosen)
+    db.flush()
+    # Its wish lists are for the same gear
+    used = next(p['used'] for p in target_scheduler.profiles(db)[computer.id] if p['id'] == profile)
+    db.query(PlannerWishList).filter(PlannerWishList.profile == profile).update(used)
+    db.commit()
+    return {'computers': _computers(db)}
+
+
+@router.put("/computers/{computer_id}/plan")
+def use_plan(values: PlanValues, computer: SchedulerComputer = Depends(_find), db: Session = Depends(get_db_session),
+             db_service=Depends(get_db_service)) -> dict:
+    """Whether an exposure plan counts here. Changes nothing in Target Scheduler."""
+    if not target_scheduler.use_plan(computer, values.target, [values.template, values.filter, values.exposure], values.used):
+        raise HTTPException(status_code=404, detail="This exposure plan isn't in Target Scheduler any more")
+    db.commit()
+    return _show(db, db_service)
 
 
 @router.delete("/computers/{computer_id}")
