@@ -223,8 +223,7 @@ const SessionSearchModal = {
         },
 
         openSession(sessionId) {
-            const ids = this.sessions.map(s => s.session_id);
-            this.$root.$refs.sessionDetailModal.viewSessionDetails(sessionId, ids);
+            SessionPages.open('imaging-session', sessionId, imagingSessionParams(this.criteria));
         },
 
         suggestedName() {

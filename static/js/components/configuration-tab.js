@@ -4,7 +4,7 @@
  */
 
 const ConfigurationTab = {
-    components: { 'solving-settings': SolvingSettings, 'quality-settings': QualitySettings },
+    components: { 'solving-settings': SolvingSettings, 'quality-settings': QualitySettings, 'location-settings': LocationSettings, 'forecast-settings': ForecastSettings },
 
     data() {
         return {
@@ -29,6 +29,8 @@ const ConfigurationTab = {
         <div class="space-y-6">
             <solving-settings></solving-settings>
             <quality-settings></quality-settings>
+            <location-settings></location-settings>
+            <forecast-settings></forecast-settings>
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="flex flex-wrap gap-3 justify-between items-center mb-6">
                     <h2 class="text-2xl font-bold">System Configuration</h2>

@@ -10,10 +10,10 @@ import json
 import logging
 import re
 import threading
-from collections import defaultdict
-from datetime import datetime
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -21,11 +21,12 @@ import filter_catalog
 import flat_grouping
 import processing_history
 import thumbnails
+import wbpp
 from models import Camera, Filter, FinalImage, FitsFile, FrameQuality, ProcessingSession, ProcessingSessionFile
 
 logger = logging.getLogger(__name__)
 
-VERSION = 3  # raise it to read all histories again
+VERSION = 4  # raise it to read all histories again
 
 _reading = threading.Lock()
 
@@ -59,15 +60,17 @@ def _refresh(db: Session, ps: ProcessingSession, processing_dir: Path) -> bool:
         return False
     projects = processing_history.projects_in(Path(ps.folder_path))
     known = {i.name: i for i in db.query(FinalImage).filter(FinalImage.processing_session_id == ps.id)}
+    left_by_wbpp = wbpp.files(Path(ps.folder_path))
     others = None
     changed = False
+    read = []
     for image in images:
         record = known.get(image['name'])
         if record is None:
             record = FinalImage(processing_session_id=ps.id, name=image['name'])
             db.add(record)
         file = _xisf(ps, image)
-        signature = _signature([*projects, file] if file else projects, record.view)
+        signature = _signature([*projects, *([file] if file else []), *left_by_wbpp], record.view)
         if record.signature == signature:
             continue
         history = processing_history.of_image(image['name'], file, projects, record.view or '')
@@ -76,9 +79,45 @@ def _refresh(db: Session, ps: ProcessingSession, processing_dir: Path) -> bool:
                 others = [p for folder in sorted(processing_dir.glob('*/intermediate')) if folder.parent != Path(ps.folder_path)
                           for p in processing_history.projects_in(folder.parent)]
             history = processing_history.of_image(image['name'], file, projects, record.view or '', others)
+        before = record.finished_at
         changed |= _keep(record, history, signature)
+        if record.finished_at != before:
+            record.likely = record.left_out = None
+        read.append((record, image, history))
+    # All of them are read by now, so they can be compared
+    everyone = [*known.values(), *(r for r, _, _ in read if r.name not in known)]
+    for record, _, history in read:
+        combined = [s.time for s in history.steps if s.process == 'HDRComposition' and s.time] if history else []
+        record.combinations = json.dumps(combined) if combined else record.combinations
+    for record, image, _ in read:
+        _find_stacked(record, image, everyone, left_by_wbpp)
     db.commit()
     return changed
+
+
+def _find_stacked(record: FinalImage, image: Dict, everyone: List[FinalImage], left_by_wbpp: List[Path]):
+    """Look elsewhere for the frames that were stacked. What was found before stays if the files are gone."""
+    combined = set(json.loads(record.combinations or '[]'))
+    likely = []
+    for other in everyone:
+        if other is not record and json.loads(other.frames or '[]') and (
+                combined & set(json.loads(other.combinations or '[]'))
+                or record.finished_at and other.finished_at == record.finished_at):
+            likely.append(['image', json.loads(other.frames)])
+            break
+
+    until = record.finished_at or datetime.fromtimestamp(image['modified'], timezone.utc).isoformat()
+    masters, made = wbpp.stacked(left_by_wbpp, until)
+    if masters:
+        likely.append(['masters', masters])
+    run = wbpp.last_run(left_by_wbpp, until, made)
+    if run:
+        likely.append(['log', sorted(run.frames - set(run.left_out))])
+        record.left_out = json.dumps(run.left_out)
+    if likely:
+        found = {source: frames for source, frames in json.loads(record.likely or '[]')}
+        found.update(likely)
+        record.likely = json.dumps([[source, found[source]] for source in ('image', 'masters', 'log') if source in found])
 
 
 def _keep(record: FinalImage, history, signature: str) -> bool:
@@ -183,7 +222,12 @@ def _stacked(rows, names: List[str]) -> set:
 
 def exposure_groups(db: Session, set_id: str, record: FinalImage, rows=None) -> List[Dict]:
     """The set's light frames by target, filter and exposure, and which were used for an image."""
-    rows = [(f, p) for f, p in rows or _frames(db, set_id) if f.frame_type == 'LIGHT']
+    return _exposure_groups(db, record, rows or _frames(db, set_id))[0]
+
+
+def _exposure_groups(db: Session, record: FinalImage, rows) -> Tuple[List[Dict], set]:
+    """The groups, and the IDs of the frames that were used, where that is known."""
+    rows = [(f, p) for f, p in rows if f.frame_type == 'LIGHT']
     stacked = _stacked(rows, json.loads(record.frames or '[]'))
     names = filter_catalog.labels(db, {f.filter_id for f, _ in rows})
     filters = {f.id: f for f in db.query(Filter)}
@@ -204,7 +248,24 @@ def exposure_groups(db: Session, set_id: str, record: FinalImage, rows=None) -> 
     for g in groups:
         g['chosen'] = g['id'] in chosen
         g['reason'] = reason
-    return groups
+        g['source'] = 'history' if g['used'] else None
+
+    # Which exposures an image was made from is one question, and which of their frames were stacked another
+    for source, names in json.loads(record.likely or '[]'):
+        found = _stacked(rows, names)
+        for g in groups:
+            if g['chosen'] and not g['used']:
+                used = {f.id for f, _ in rows if _group(f) == g['id']} & found
+                if used:
+                    g['used'], g['source'] = len(used), source
+                    stacked |= used
+
+    reasons = json.loads(record.left_out or '{}')
+    for g in groups:
+        g['left_out'] = dict(Counter(
+            reasons[name] for f, p in rows if _group(f) == g['id'] and g['chosen'] and g['used'] and f.id not in stacked
+            for name in [Path(p.staged_path or f.file).stem] if name in reasons))
+    return groups, stacked
 
 
 def _suggested(db: Session, groups: List[Dict], record: FinalImage):
@@ -250,10 +311,10 @@ def _rounded(values, digits: int, lowest: float, highest: float):
 def acquisition_csv(db: Session, set_id: str, record: FinalImage) -> str:
     """A file for AstroBin's import: https://welcome.astrobin.com/importing-acquisitions-from-csv/"""
     rows = _frames(db, set_id)
-    groups = {g['id']: g for g in exposure_groups(db, set_id, record, rows)}
+    groups, stacked = _exposure_groups(db, record, rows)
+    groups = {g['id']: g for g in groups}
     lights = [(f, p) for f, p in rows if f.frame_type == 'LIGHT' and groups[_group(f)]['chosen']]
     # Only the frames that were stacked, where that is known
-    stacked = _stacked(lights, json.loads(record.frames or '[]'))
     lights = [(f, p) for f, p in lights if f.id in stacked or not groups[_group(f)]['used']]
 
     sizes = dict(db.query(FrameQuality.fits_file_id, FrameQuality.fwhm).filter(

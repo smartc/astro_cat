@@ -240,6 +240,7 @@ const CalibrationModalComponent = {
                 if (count) await ApiService.processingSessions.addFiles(this.sessionId, this.tickedIds);
                 this.close();
                 alert(count ? `Added ${count} calibration files to the set.` : 'Saved your choice of flats.');
+                this.$root.refreshPage?.();
                 await this.$root.loadProcessingSessions();
                 await window.refreshStats();
             } catch (error) {

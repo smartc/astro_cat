@@ -134,16 +134,16 @@ ssh user@server "rm -f /path/to/quarantine/.upload_token.$(hostname)"
 
 | Page | What it does |
 |------|--------------|
-| Overview | Sky map, imaging hours and nights by year, new sessions, backup health, collection totals and storage use |
+| Overview | Sky map, imaging hours and nights by year, new sessions, the sky tonight at your default location, backup health, collection totals and storage use |
 | Sky Map | Every target you have imaged on a star chart. Click one for its hours, dates and sessions |
 | Targets | Every target with a picture. Search, sort, or show only some of them, such as **Unused** or **New data** (sessions from the last 30 days that you haven't used yet). A bar shows how many of the hours are used in processing |
-| Planner | When you can image a target from your site. Search by name, or type RA and Dec. The first chart shows the usable hours in each night of the year, and the second one the altitudes of the target and the moon in the night you choose. You set the lowest altitude, the darkness, the hours you need and how far away the moon must be. The first location is read from the headers of your light frames, and you can name it, add others and choose your default. Trees and buildings aren't taken into account. Before you choose a target, it suggests some that you haven't imaged: they fill the frame of your camera and telescope, are up at that time of the year and aren't too faint. You can keep to some kinds of target or catalogs. **Frame it** shows the frame of a telescope and camera on the sky survey, and you can turn and move it, or plan a mosaic. Targets can go on wish lists, for example one for each rig, which are exported as a CSV file for Target Scheduler's bulk import in N.I.N.A. With astrometry.net's index files on the same computer (`index-tycho2-07*.fits`, and the 5200 series for fainter stars), each frame can be downloaded as a synthetic star field to plate solve. `ASTROCAT_STAR_INDEXES` names their folders if they aren't in the usual place |
+| Planner | When you can image a target from your site. Search by name, or type RA and Dec. The first chart shows the usable hours in each night of the year, and the second one the altitudes of the target and the moon in the night you choose. You set the lowest altitude, the darkness, the hours you need and how far away the moon must be. The first location is read from the headers of your light frames, and you can name it, add others and choose your default. To take trees and buildings into account, draw a horizon on a chart, paste its points, or read a custom horizon file of N.I.N.A., and export it for N.I.N.A. again; each location can have several, for example one for each pier. A location in North America can also show its Clear Sky Chart: a score for each hour, whether the next nights are GO, MAYBE or NO on the overview, and how much of a target's usable time is clear. It's off until you turn it on. Locations, horizons and the scoring of forecasts are on the Configuration page. Before you choose a target, it suggests some that you haven't imaged: they fill the frame of your camera and telescope, are up at that time of the year and aren't too faint. You can keep to some kinds of target or catalogs. **Frame it** shows the frame of a telescope and camera on the sky survey, and you can turn and move it, or plan a mosaic. Targets can go on wish lists, for example one for each rig, which are exported as a CSV file for Target Scheduler's bulk import in N.I.N.A. With astrometry.net's index files on the same computer (`index-tycho2-07*.fits`, and the 5200 series for fainter stars), each frame can be downloaded as a synthetic star field to plate solve. `ASTROCAT_STAR_INDEXES` names their folders if they aren't in the usual place |
 | Files | Search and filter every cataloged file; add files to processing sets |
 | Imaging Sessions | Browse capture sessions, edit their notes, and search by target, camera, telescope, filter, frame type, date and session ID. **Used in processing** finds the ones you haven't processed yet |
 | Processing Sets | Create and manage processing sets |
 | Operations | Import, review queue and cleanup |
 | Equipment | Cameras, telescopes and filters, with links to their AstroBin pages. Filters also have their header names |
-| Configuration | Edit settings and control automatic import |
+| Configuration | Edit settings, the limits for frame quality, your locations and horizons, and the scoring of forecasts, and control automatic import |
 
 The menu also opens the database browser.
 
@@ -170,9 +170,9 @@ The labels come from the Messier, NGC, IC, Sharpless, Barnard and LDN catalogs a
 
 After an import, AstroCat measures the stars in each new light frame in the background, newest first: how large and how round they are, the signal of stars compared with the noise, and the brightness of the sky. The footer shows how far it is. It waits while files are uploaded, imported or moved, and only reads your files. The figures are kept in the catalog.
 
-**Final Images** in the processing set window lists each image in the set's `final` folder. It shows the steps from the PixInsight project, which it looks for in the `intermediate` folder, or from the XISF file. **Copy AstroBin description** has them as a short text, and the set's notes get them as a list. **Copy acquisition CSV** copies the details for AstroBin: on the image's page there, choose Edit, Acquisition, Import, and paste them. Check what it includes first, because not every image says which frames it was made from. Filters need their AstroBin ID on the Filters page. `python processing_history.py <image.xisf or project.pxiproject>` shows the steps on the command line.
+**Final Images** on a processing set's page lists each image in the set's `final` folder. It shows the steps from the PixInsight project, which it looks for in the `intermediate` folder, or from the XISF file. **Copy AstroBin description** has them as a short text, and the set's notes get them as a list. **Copy acquisition CSV** copies the details for AstroBin: on the image's page there, choose Edit, Acquisition, Import, and paste them. Check what it includes first, because not every image says which frames it was made from. Filters need their AstroBin ID on the Filters page. `python processing_history.py <image.xisf or project.pxiproject>` shows the steps on the command line.
 
-Open **Quality** under a target in the imaging session or processing set window to see them by filter, in a graph of every frame, and in a list of flagged frames. A frame is flagged when its stars are much larger than in the best quarter of your frames of the same target, equipment, filter and exposure, when they are stretched, or when their signal is weak. Flags only point out frames to look at. You can change the limits under **Frame Quality** on the Configuration page.
+Open **Quality** under a target on the page of an imaging session or processing set to see them by filter, in a graph of every frame, and in a list of flagged frames. A frame is flagged when its stars are much larger than in the best quarter of your frames of the same target, equipment, filter and exposure, when they are stretched, or when their signal is weak. Flags only point out frames to look at. You can change the limits under **Frame Quality** on the Configuration page.
 
 ## Processing sets
 
@@ -184,11 +184,17 @@ A processing set collects the files for one project in its own folder. Files are
 4. **Save results** in the set's `intermediate` or `final` folder. They are picked up the next time you back up processed files, or run `python main.py scan processed --all-sets`.
 5. **Track progress** with the set's status and Markdown notes.
 
+**Find Matching Frames** looks for light frames that aren't in the set but point at the same place with the same camera angle, whatever their target is called. You choose how much they must overlap, how far they may be turned, how many days they may be from the set's nearest night (no limit at first), and whether to include other cameras and telescopes. A frame turned by half a circle counts as the same, as it was taken on the other side of the meridian. It needs the positions that the astrometry server found (see the Configuration page). A set without light frames is compared by its final image. If that has no position yet, **Plate solve this set** finds it. Tick the ones you want and add them, then use Find Calibration.
+
+Tick **Mosaic** and choose its size to find the panels around the set too. A panel counts when it overlaps the set, or another panel that counts, by at least 10%, so the far corners are found as well. Later nights of the same panel are listed together. Add what you tick to the set, or put it in a new one. Stack each panel separately: in one set, WBPP stacks panels with the same filter together, unless a grouping keyword tells them apart.
+
 **Calibration Scoring** rates how well the calibration frames in the set suit its lights.
 
-To take light frames out of a set, tick them under **Framing of the light frames** in its window, by imaging session and target. Calibration that nothing else in the set needs goes with them. Only the links are removed, never your original files.
+To take light frames out of a set, tick them under **Framing of the light frames** on its page, by imaging session and target. Calibration that nothing else in the set needs goes with them. Only the links are removed, never your original files.
 
-To delete a set, use **Delete Set** at the bottom of its window. Its files and notes are kept unless you tick them.
+The table under each target shows the frames for each filter and exposure, with the bias, darks and flats in the set that fit them, and a red number where some light frames have none. Calibration frames that several lines use count in each of them, but their size is only on the first, so the sizes add up to what is in the set. Tick the lines to take out and click **Remove**, which asks first. **Remove frames by quality** under a target takes out the frames past your limits for star size, eccentricity and signal. The limits start as those on the Configuration page, and you can change them, leave some out, or keep all frames of a filter. Find Matching Frames lists the removed frames again, so you can put them back.
+
+To delete a set, use **Delete Set** at the bottom of its page. Its files and notes are kept unless you tick them.
 
 ### Matching flats in PixInsight WBPP
 
@@ -333,6 +339,12 @@ Check [CHANGELOG.md](CHANGELOG.md) for database migrations or other steps.
 | Slow or oversized database | `python scripts/diagnose_performance.py` or `python scripts/diagnose_db_size.py` |
 
 Report bugs at https://github.com/smartc/astro_cat/issues.
+
+## Credits
+
+**Clear Sky Charts** in the planner are by [Dark Dragons Astronomy](https://darkdragonsastro.com) and were created by Attilla Danko. Their data is from the Canadian Meteorological Centre (Environment and Climate Change Canada), with the astronomical forecasts by Allan Rahill, from ECMWF, and from NOAA's HRRR model. They have the [full credits](https://test.cleardarksky.com/about.html). AstroCat isn't affiliated with them. To spare their website, AstroCat asks for a chart at most every 20 minutes, and only while the Overview or the Planner is open. If [SkyDisplay](https://github.com/smartc/SkyDisplay)'s `forecast_verify` collects the chart of your location on the same computer, AstroCat reads it from there and doesn't ask the website at all. It looks for `forecast_verify/forecast_verify.sqlite` next to its own folder, or at `ASTROCAT_FORECAST_DB`.
+
+**Sky survey** pictures and Aladin Lite are by the CDS in Strasbourg.
 
 ## License
 

@@ -3,7 +3,7 @@
  */
 
 const DashboardTab = {
-    components: { 'sky-map': SkyMap, 'sky-legend': SkyLegend, 'imaging-year': ImagingYear, 'integration-time': IntegrationTime, 'target-card': TargetCard },
+    components: { 'sky-map': SkyMap, 'sky-legend': SkyLegend, 'imaging-year': ImagingYear, 'integration-time': IntegrationTime, 'target-card': TargetCard, 'sky-tonight': SkyTonight },
 
     template: `
         <div class="space-y-6">
@@ -26,9 +26,9 @@ const DashboardTab = {
                 <imaging-year class="lg:col-span-2"></imaging-year>
             </div>
 
-            <!-- New sessions and backup health -->
-            <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
-                <div class="bg-white rounded-lg shadow-md p-6 lg:col-span-3 min-w-0">
+            <!-- New sessions and the sky -->
+            <div class="overview-row">
+                <div class="bg-white rounded-lg shadow-md p-6 min-w-0">
                     <h2 class="text-xl font-bold text-gray-800 mb-4">New Imaging Sessions</h2>
                     <div class="overflow-x-auto">
                         <table class="w-full text-right text-sm sm:text-base whitespace-nowrap">
@@ -60,29 +60,11 @@ const DashboardTab = {
                     </div>
                 </div>
 
-                <!-- Backup Health Card - Clickable -->
-                <div class="bg-white rounded-lg shadow-md p-6 cursor-pointer hover:shadow-lg transition min-w-0" @click="goToBackups" data-backup-health>
-                    <div class="flex justify-between items-center mb-2">
-                        <h2 class="text-xl font-bold text-gray-800">Backup Health</h2>
-                        <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
-                        </svg>
-                    </div>
-                    <p class="text-sm font-semibold mb-3" :class="backupSummary.color">{{ backupSummary.text }}</p>
-                    <ul class="space-y-3 text-sm">
-                        <li v-for="check in backupChecks" :key="check.name" class="flex">
-                            <span class="font-bold w-5 flex-shrink-0" :class="check.ok ? 'text-green-600' : check.ok === false ? 'text-yellow-600' : 'text-gray-400'">{{ check.ok ? '✓' : check.ok === false ? '⚠' : '–' }}</span>
-                            <span class="min-w-0">
-                                <span class="block text-gray-800">{{ check.text }}</span>
-                                <span v-if="check.detail" class="block text-xs text-gray-500 break-words">{{ check.detail }}</span>
-                            </span>
-                        </li>
-                    </ul>
-                </div>
+                <sky-tonight></sky-tonight>
             </div>
 
-            <!-- Statistics - Four Column Layout -->
-            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
+            <!-- Statistics and backup health -->
+            <div class="overview-cards">
                 <!-- Files Card - Clickable -->
                 <div class="bg-white rounded-lg shadow-md p-6 cursor-pointer hover:shadow-lg transition" @click="goToFiles">
                     <div class="flex justify-between items-center mb-4">
@@ -189,6 +171,26 @@ const DashboardTab = {
                             <p class="text-xs text-gray-500 mt-1">Duplicates, bad, missing</p>
                         </div>
                     </div>
+                </div>
+
+                <!-- Backup Health Card - Clickable -->
+                <div class="backup-card bg-white rounded-lg shadow-md p-6 cursor-pointer hover:shadow-lg transition min-w-0" @click="goToBackups" data-backup-health>
+                    <div class="flex justify-between items-center mb-2">
+                        <h2 class="text-xl font-bold text-gray-800">Backup Health</h2>
+                        <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+                        </svg>
+                    </div>
+                    <p class="text-sm font-semibold mb-3" :class="backupSummary.color">{{ backupSummary.text }}</p>
+                    <ul class="text-sm">
+                        <li v-for="check in backupChecks" :key="check.name" class="flex">
+                            <span class="font-bold w-5 flex-shrink-0" :class="check.ok ? 'text-green-600' : check.ok === false ? 'text-yellow-600' : 'text-gray-400'">{{ check.ok ? '✓' : check.ok === false ? '⚠' : '–' }}</span>
+                            <span class="min-w-0">
+                                <span class="block text-gray-800">{{ check.text }}</span>
+                                <span v-if="check.detail" class="block text-xs text-gray-500 break-words">{{ check.detail }}</span>
+                            </span>
+                        </li>
+                    </ul>
                 </div>
             </div>
 

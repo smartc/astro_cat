@@ -99,6 +99,13 @@ async def health_check(request: Request):
         }
 
 
+@router.get("/imaging-session", response_class=HTMLResponse)
+@router.get("/processing-set", response_class=HTMLResponse)
+async def session_page():
+    """The page of one imaging session or processing set, whose ID is in the address."""
+    return render_page("session.html")
+
+
 @router.get("/editor", response_class=HTMLResponse)
 async def markdown_editor():
     """Markdown editor for processing sets."""

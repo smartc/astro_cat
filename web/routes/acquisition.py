@@ -60,7 +60,7 @@ def _acquisition(db: Session, db_service, conditions) -> Optional[dict]:
         if not any(same_framing(row, frame, *other) for other in framings):
             framings.append((row, frame))
     chart, outlines = map_of([as_solution(row) for row, _ in framings])
-    result = {'target': display_name(order[0][1]), 'targets': len({target for _, target in seconds}), 'framing': {
+    result = {'key': order[0][1], 'target': display_name(order[0][1]), 'targets': len({target for _, target in seconds}), 'framing': {
         'ra': round(chart.ra % 360, 4), 'dec': round(chart.dec, 4), 'width': chart.width, 'height': chart.height,
         'scale': chart.scale, 'frames': outlines}}
 

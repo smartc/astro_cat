@@ -185,18 +185,20 @@ const AppHeader = {
         },
 
         goToDashboard() {
-            window.location.href = '/';
+            this.navigateTo('/');
         },
         
         // Without loading the page again, when already on it
         openTab(tab) {
             if (this.$root.changeTab) this.$root.changeTab(tab);
-            else window.location.href = `/?tab=${tab}`;
+            else this.navigateTo(`/?tab=${tab}`);
             this.closeMenus();
         },
 
         navigateTo(path) {
-            window.location.href = path;
+            // The pages of sessions and sets have tabs of their own, and stay open
+            if (window.SessionPages) SessionPages.openMain(path);
+            else window.location.href = path;
             this.closeMenus();
         },
         

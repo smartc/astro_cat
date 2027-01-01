@@ -148,7 +148,7 @@ const AddToSetDialog = {
             this.added?.();
             this.$root.loadProcessingSessions();
             this.$root.loadImagingSessions();
-            this.$root.$refs.processingDetailsModal.viewProcessingSession(id);
+            SessionPages.open('processing-set', id);
             await window.refreshStats();
         },
 

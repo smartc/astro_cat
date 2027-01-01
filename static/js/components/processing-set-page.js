@@ -1,54 +1,43 @@
 /**
- * Processing Set Details Modal Component
- * ONLY CHANGED: Updated processed files stats tables to match imaging sessions table style
- * and added formatBytes() function for smart file size formatting
+ * The page of one processing set
  */
 
-const ProcessingSessionDetailsModal = {
+// As named in the set's details, and in sentences
+const CALIBRATION = [['bias', 'bias frames'], ['darks', 'darks'], ['flats', 'flats']];
+
+const ProcessingSetPage = {
     template: `
-        <div v-if="showSessionDetailsModal" data-dialog class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 250;">
-            <div class="bg-white rounded-lg w-full max-w-6xl max-h-[90vh] overflow-hidden flex flex-col">
-                <!-- Modal Header with Starfield -->
-                <div class="relative text-white p-4" style="min-height: 80px;">
-                    <starfield-background :num-stars="30" :min-size="0.3" :max-size="0.7"></starfield-background>
-                    <div class="relative z-10">
-                        <div class="flex justify-between items-center">
-                            <h2 class="text-xl font-bold">Processing Set Details</h2>
-                            <button data-dialog-close aria-label="Close" @click="closeSessionDetailsModal" class="text-white hover:text-gray-200">
-                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-                                </svg>
-                            </button>
-                        </div>
-                        <!-- Session ID (clickable to copy) -->
-                        <div v-if="currentSessionDetails" class="mt-2 text-sm">
-                            <span class="text-gray-200 mr-2">🆔 Set ID:</span>
-                            <code @click="copySessionIdToClipboard" 
-                                  class="bg-white bg-opacity-20 px-2 py-1 rounded cursor-pointer hover:bg-opacity-30 transition-colors"
-                                  title="Click to copy the set ID">
-                                {{ currentSessionDetails.id }}
-                            </code>
-                        </div>
-                        <!-- WebDAV Path (clickable to copy) -->
-                        <div v-if="webdavStatus && webdavStatus.running && nativeFilePath" class="mt-2 text-sm">
-                            <span class="text-gray-200 mr-2">📂 Quick Access:</span>
-                            <code @click="copyPathToClipboard" 
-                                  class="break-all bg-white bg-opacity-20 px-2 py-1 rounded cursor-pointer hover:bg-opacity-30 transition-colors"
-                                  title="Click to copy path">
-                                {{ nativeFilePath }}
-                            </code>
-                        </div>
-                    </div>
+        <div data-dialog>
+            <div class="session-bar">
+                <div class="session-bar-title">
+                    <p class="text-sm text-gray-600">Processing Set</p>
+                    <h2 class="text-xl font-bold">{{ title }}</h2>
+                    <p v-if="shownId" class="text-sm">
+                        <code @click="copySessionIdToClipboard" class="copy-code" title="Click to copy the ID">{{ shownId }}</code>
+                    </p>
+                    <p v-if="currentSessionDetails && webdavStatus?.running && nativeFilePath" class="mt-1 text-sm">
+                        <span class="text-gray-600 mr-1">Folder</span>
+                        <code @click="copyPathToClipboard" class="copy-code break-all" title="Click to copy the folder">{{ nativeFilePath }}</code>
+                    </p>
                 </div>
-                
-                <!-- Modal Body -->
-                <div class="flex-1 overflow-y-auto p-6" style="max-height: calc(90vh - 200px);">
+                <div class="session-bar-buttons">
+                    <span v-if="index >= 0" class="text-sm text-gray-600 whitespace-nowrap">{{ index + 1 }} of {{ $root.ids.length }}</span>
+                    <button type="button" data-dialog-prev class="dash-button" :disabled="index < 1" @click="$root.goTo($root.ids[index - 1])">← Previous</button>
+                    <button type="button" data-dialog-next class="dash-button" :disabled="index < 0 || index >= $root.ids.length - 1" @click="$root.goTo($root.ids[index + 1])">Next →</button>
+                    <button v-if="currentSessionDetails && webdavStatus?.running" type="button" class="dash-button" @click="openFileBrowser">Browse Files</button>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-lg shadow p-6">
                     <!-- Loading State -->
                     <div v-if="sessionDetailsLoading" class="flex justify-center items-center py-12">
                         <div class="spinner"></div>
                         <span class="ml-3 text-gray-600">Loading set details...</span>
                     </div>
                     
+                    <p v-else-if="deleted" class="py-8 text-center text-gray-600">This processing set was deleted. <a href="/?tab=processing-sessions" :target="SessionPages.mainTab" class="text-blue-600 hover:underline">All processing sets</a></p>
+                    <p v-else-if="loadError" class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700" role="alert">{{ loadError }}</p>
+
                     <div v-else-if="currentSessionDetails">
                         <!-- Session-Level Summary -->
                         <div class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-6 border border-blue-200 mb-6">
@@ -65,6 +54,9 @@ const ProcessingSessionDetailsModal = {
                                     <div class="flex flex-col space-y-2">
                                         <button @click="openMarkdownEditor" class="btn btn-green text-sm">
                                             📝 Edit Notes
+                                        </button>
+                                        <button @click="findMatching" class="btn btn-green text-sm">
+                                            🔭 Find Matching Frames
                                         </button>
                                         <button @click="findCalibrationFromDetails" class="btn btn-green text-sm">
                                             🔍 Find Calibration
@@ -228,10 +220,16 @@ const ProcessingSessionDetailsModal = {
 
                         <!-- Picture, and where it points -->
                         <div v-if="picture" class="bg-white border border-gray-200 rounded-lg p-4 mb-6">
-                            <sky-picture v-if="picture.sky" :sky="picture.sky" :src="largePicture" :alt="pictureName"></sky-picture>
+                            <sky-picture v-if="picture.sky" :sky="picture.sky" :src="largePicture" :alt="pictureName">
+                                <template #links><span class="planner-links picture-links">
+                                    <a v-if="currentSessionDetails.target" :href="AstroBin.search(currentSessionDetails.target)" target="_blank" rel="noopener">Search AstroBin</a>
+                                    <a :href="aladin" target="_blank" rel="noopener">Open in Aladin</a>
+                                </span></template>
+                            </sky-picture>
                             <template v-else>
                                 <img v-if="!pictureFailed" class="block mx-auto rounded-lg" style="max-width: 100%; max-height: 70vh; min-height: 120px; background: #0b1020" :src="largePicture" :alt="pictureName" @error="pictureFailed = true">
                                 <p v-else class="text-sm text-gray-600">This picture can't be shown.</p>
+                                <p v-if="currentSessionDetails.target" class="planner-links mt-3 text-sm text-right"><a :href="AstroBin.search(currentSessionDetails.target)" target="_blank" rel="noopener">Search AstroBin</a></p>
                             </template>
                             <p class="text-sm text-gray-600 mt-2 break-words">{{ pictureName }}</p>
                             <div v-if="picture.can_save || saving" class="flex flex-wrap items-center gap-3 mt-2 text-sm text-gray-600">
@@ -241,11 +239,14 @@ const ProcessingSessionDetailsModal = {
                         </div>
 
                         <!-- How the lights are framed, and which imaging sessions they are from -->
-                        <session-sky v-if="framing?.framings.length" :key="'sky' + currentSessionDetails.id" class="bg-white border border-gray-200 rounded-lg p-4 mb-6" kind="processing-set" :id="currentSessionDetails.id"></session-sky>
-
                         <div v-if="framing && (framing.framings.length || framing.unplaced)" class="bg-white border border-gray-200 rounded-lg p-4 mb-6">
-                            <sky-framings :key="currentSessionDetails.id" :framings="framing.framings" :map="framing.map" :unplaced="framing.unplaced" :busy="removing" @remove="removeLights"></sky-framings>
+                            <session-sky v-if="framing.framings.length" :key="'sky' + currentSessionDetails.id" class="mb-6" kind="processing-set" :id="currentSessionDetails.id" link-elsewhere @planner="planner = $event"></session-sky>
+                            <sky-framings :key="currentSessionDetails.id" :framings="framing.framings" :map="framing.map" :unplaced="framing.unplaced" :busy="removing" @remove="removeLights">
+                                <template #link><a v-if="planner" :href="planner" :target="SessionPages.mainTab">Open in Planner</a></template>
+                            </sky-framings>
                         </div>
+
+                        <matching-frames ref="matching" :key="'match' + currentSessionDetails.id" :set-id="currentSessionDetails.id" class="bg-white border border-gray-200 rounded-lg p-4 mb-6" @added="lightsAdded" @calibration="findCalibrationFromDetails"></matching-frames>
 
                         <final-images :set-id="currentSessionDetails.id" @loaded="historyImages = $event"></final-images>
 
@@ -254,6 +255,8 @@ const ProcessingSessionDetailsModal = {
                             <h4 class="font-semibold text-yellow-800 mb-2">Notes</h4>
                             <p class="text-sm text-yellow-700 whitespace-pre-wrap">{{ currentSessionDetails.notes }}</p>
                         </div>
+
+                        <quality-removal ref="qualityRemoval" :set-id="currentSessionDetails.id" :busy="removing" @remove="removeByQuality"></quality-removal>
 
                         <!-- Objects Section -->
                         <div v-if="currentSessionDetails.objects_detail && currentSessionDetails.objects_detail.length > 0">
@@ -271,9 +274,10 @@ const ProcessingSessionDetailsModal = {
                                 
                                 <div class="p-6">
                                     <!-- Frames by filter and exposure, and how many went into the final image -->
-                                    <div v-for="table in [frameTable(obj)]" class="frame-table-box"><table class="frame-table">
+                                    <template v-for="table in [frameTable(obj)]"><div class="frame-table-box"><table class="frame-table wide">
                                         <thead>
                                             <tr>
+                                                <th scope="col" class="tick"><input type="checkbox" :aria-label="'All frames of ' + obj.name" :checked="table.ticked.length === table.rows.length" :indeterminate="table.ticked.length > 0 && table.ticked.length < table.rows.length" @change="tickAll(table, $event.target.checked)"></th>
                                                 <th scope="col" class="filter">Filter</th>
                                                 <th scope="col" class="exposure">Exposure</th>
                                                 <th scope="col">Frames</th>
@@ -281,12 +285,17 @@ const ProcessingSessionDetailsModal = {
                                                 <th v-if="table.image" scope="col">Used</th>
                                                 <th scope="col">Total time</th>
                                                 <th v-if="table.image" scope="col">Used time</th>
+                                                <th scope="col" title="Estimated from the dimensions of the frames">Size (Lights)</th>
+                                                <th v-for="[kind, name] in CALIBRATION" :key="kind" scope="col" class="calibration" :title="'In this set, for these light frames: ' + name">{{ { bias: 'Bias', darks: 'Dark', flats: 'Flat' }[kind] }}</th>
+                                                <th scope="col" title="On the first line that uses the files, so each file counts once">Size (Calibration)</th>
+                                                <th scope="col">Total size</th>
                                             </tr>
                                         </thead>
                                         <tbody v-for="filter in table.filters" :key="filter.name">
                                             <!-- On a phone the name has a line of its own -->
-                                            <tr class="filter-line"><th scope="rowgroup" :colspan="3 + (table.image ? 2 : 0) + (table.measured ? 1 : 0)">{{ filter.name }}</th></tr>
+                                            <tr class="filter-line"><th scope="rowgroup" :colspan="10 + (table.image ? 2 : 0) + (table.measured ? 1 : 0)">{{ filter.name }}</th></tr>
                                             <tr v-for="(row, i) in filter.rows" :key="row.exposure">
+                                                <td class="tick"><input v-model="ticked" type="checkbox" :value="row.key" :aria-label="filter.name + ', ' + row.exposure + 's'"></td>
                                                 <th v-if="!i" scope="rowgroup" class="filter" :rowspan="filter.rows.length">{{ filter.name }}</th>
                                                 <td class="exposure">{{ row.exposure }}s</td>
                                                 <td>{{ row.count.toLocaleString() }}</td>
@@ -294,10 +303,15 @@ const ProcessingSessionDetailsModal = {
                                                 <td v-if="table.image">{{ row.used.toLocaleString() }}</td>
                                                 <td>{{ formatExposureTime(row.count * row.exposure) }}</td>
                                                 <td v-if="table.image">{{ formatExposureTime(row.used * row.exposure) }}</td>
+                                                <td>{{ fileSize(row.bytes) }}</td>
+                                                <td v-for="[kind, name] in CALIBRATION" :key="kind" class="calibration" :class="{ missing: row.calibration.missing[kind] }" :title="missingText(row, name, row.calibration.missing[kind])">{{ row.calibration[kind].toLocaleString() }}<span v-if="row.calibration.missing[kind]" class="sr-only"> ({{ missingText(row, name, row.calibration.missing[kind]) }})</span></td>
+                                                <td>{{ row.calibration.bytes ? fileSize(row.calibration.bytes) : '–' }}</td>
+                                                <td>{{ fileSize(row.bytes + row.calibration.bytes) }}</td>
                                             </tr>
                                         </tbody>
                                         <tfoot>
                                             <tr>
+                                                <td class="tick"></td>
                                                 <th scope="row" class="total">Total</th>
                                                 <td class="filter"></td>
                                                 <td>{{ obj.total_files.toLocaleString() }}</td>
@@ -305,10 +319,21 @@ const ProcessingSessionDetailsModal = {
                                                 <td v-if="table.image">{{ table.used.toLocaleString() }}</td>
                                                 <td>{{ getTotalObjectTime(obj) }}</td>
                                                 <td v-if="table.image">{{ formatExposureTime(table.usedSeconds) }}</td>
+                                                <td>{{ fileSize(table.bytes) }}</td>
+                                                <td v-for="[kind] in CALIBRATION" :key="kind" class="calibration">{{ obj.calibration[kind].toLocaleString() }}</td>
+                                                <td>{{ fileSize(obj.calibration.bytes) }}</td>
+                                                <td>{{ fileSize(table.bytes + obj.calibration.bytes) }}</td>
                                             </tr>
                                         </tfoot>
                                         <caption v-if="table.image">Used in the final image {{ table.image }}</caption>
                                     </table></div>
+                                    <p v-if="table.shared" class="mt-2 text-xs text-gray-600">Each line counts all the calibration frames that fit it. Their size is only on the first line that uses them.</p>
+                                    <p v-if="table.missing" class="mt-2 text-sm frame-missing">Red: no matching calibration in this set for some of the light frames.{{ table.partly.length ? ' ' + table.partly.join('. ') + '.' : '' }}</p>
+                                    <p v-if="currentSessionDetails.unused_calibration.count" class="mt-2 text-xs text-gray-600">{{ dashCount(currentSessionDetails.unused_calibration.count, 'calibration frame') }} in this set, {{ fileSize(currentSessionDetails.unused_calibration.bytes) }}, {{ currentSessionDetails.unused_calibration.count === 1 ? "isn't" : "aren't" }} the best match for any of the light frames, and {{ currentSessionDetails.unused_calibration.count === 1 ? "isn't" : "aren't" }} counted here.</p>
+                                    <div class="flex flex-wrap gap-2 mt-3">
+                                    <button type="button" class="dash-button small danger" :disabled="!table.ticked.length || removing" @click="removeRows(table)">{{ table.ticked.length ? 'Remove ' + dashCount(table.tickedFrames, 'frame') + '…' : 'Remove…' }}</button>
+                                    <button v-if="quality?.targets[obj.name]?.measured" type="button" class="dash-button small" @click="$refs.qualityRemoval.open(obj, quality.limits)">Remove frames by quality…</button>
+                                    </div></template>
                                     <frame-quality v-if="quality?.targets[obj.name]" class="mt-6" :quality="quality.targets[obj.name]" :limits="quality.limits"></frame-quality>
                                 </div>
                             </div>
@@ -357,7 +382,7 @@ const ProcessingSessionDetailsModal = {
                                                     <tr v-for="session in imagingSessions.light" :key="session.session_id" 
                                                         class="border-b border-purple-100 hover:bg-purple-50">
                                                         <td class="py-2 px-3">
-                                                            <a @click="viewImagingSession(session.session_id)" 
+                                                            <a :href="SessionPages.address('imaging-session', session.session_id)" :target="SessionPages.tabOf('imaging-session')" 
                                                                class="text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
                                                                 {{ session.session_id }}
                                                             </a>
@@ -395,7 +420,7 @@ const ProcessingSessionDetailsModal = {
                                                     <tr v-for="session in imagingSessions.calibration" :key="session.session_id" 
                                                         class="border-b border-purple-100 hover:bg-purple-50">
                                                         <td class="py-2 px-3">
-                                                            <a @click="viewImagingSession(session.session_id)" 
+                                                            <a :href="SessionPages.address('imaging-session', session.session_id)" :target="SessionPages.tabOf('imaging-session')" 
                                                                class="text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
                                                                 {{ session.session_id }}
                                                             </a>
@@ -549,49 +574,18 @@ const ProcessingSessionDetailsModal = {
                             <button type="button" class="dash-button small danger" @click="deleteSession">Delete Set…</button>
                         </div>
                     </div>
-                </div>
-
-                <!-- Modal Footer with Navigation -->
-                <div class="bg-gray-50 p-4 border-t border-gray-200">
-                    <div class="flex flex-wrap gap-2 justify-between items-center">
-                        <!-- Navigation Buttons -->
-                        <div class="flex flex-wrap gap-2">
-                            <button data-dialog-prev @click="navigateToPrevSession" 
-                                    :disabled="!hasPreviousSession"
-                                    :class="hasPreviousSession ? 'btn btn-blue' : 'btn btn-gray cursor-not-allowed'"
-                                    class="text-sm">
-                                ← Previous Set
-                            </button>
-                            <button data-dialog-next @click="navigateToNextSession" 
-                                    :disabled="!hasNextSession"
-                                    :class="hasNextSession ? 'btn btn-blue' : 'btn btn-gray cursor-not-allowed'"
-                                    class="text-sm">
-                                Next Set →
-                            </button>
-                        </div>
-
-                        <!-- Action Buttons -->
-                        <div class="flex flex-wrap gap-2">
-                            <button v-if="webdavStatus && webdavStatus.running" 
-                                    @click="openFileBrowser" 
-                                    class="btn btn-green text-sm">
-                                📂 Browse Files
-                            </button>
-                            <button @click="closeSessionDetailsModal" class="btn btn-gray text-sm">Close</button>
-                        </div>
-                    </div>
-                </div>
             </div>
         </div>
     `,
     
     data() {
         return {
-            showSessionDetailsModal: false,
+            SessionPages, AstroBin, CALIBRATION, dashCount,
+            shownId: null,
+            deleted: false,
+            loadError: null,
             currentSessionDetails: null,
             sessionDetailsLoading: false,
-            allSessionIds: [],  
-            currentSessionIndex: -1,
             webdavStatus: null,
             webdavInfo: null,
             nativeFilePath: null,
@@ -606,6 +600,8 @@ const ProcessingSessionDetailsModal = {
             picture: null,  // where the session's picture points
             framing: null,  // how the light frames are framed
             removing: false,
+            planner: '',  // address with the target of this set
+            ticked: [],  // lines of the frames tables
             quality: null,  // of the light frames, by target
             pictureFailed: false,
             saving: null,  // writing the picture's position into its XISF file
@@ -625,16 +621,19 @@ const ProcessingSessionDetailsModal = {
     },
 
     components: {
-        'starfield-background': StarfieldBackground,
         'dash-picture': DashPicture,
         'sky-picture': SkyPicture,
         'sky-framings': SkyFramings,
         'frame-quality': FrameQuality,
         'session-sky': SessionSky,
-        'final-images': FinalImages
+        'final-images': FinalImages,
+        'matching-frames': MatchingFrames,
+        'quality-removal': QualityRemoval
     },
 
     computed: {
+        // As much sky as the picture has, with a little around it
+        aladin() { const { ra, dec, field } = this.picture.sky; return aladinAddress(ra, dec, Math.max(...field) / 60 * 1.3); },
         largePicture() { return this.$root.thumbnail.processingSession(this.currentSessionDetails.id) + '&large=true'; },
         pictureName() {
             if (this.picture.picture === 'light') return 'A light frame. There is no final image yet.';
@@ -650,14 +649,14 @@ const ProcessingSessionDetailsModal = {
                 failed: `Not saved, and the file is unchanged: ${this.saving?.message}`,
             }[this.saving?.state] || '';
         },
-        hasPreviousSession() {
-            return this.currentSessionIndex > 0;
-        },
-        hasNextSession() {
-            return this.currentSessionIndex < this.allSessionIds.length - 1;
-        }
+        title() { return this.currentSessionDetails?.name || (this.deleted ? 'Deleted' : this.loadError ? 'Not found' : '…'); },
+        index() { return this.$root.ids.indexOf(this.shownId); },
     },
-    
+
+    watch: {
+        title(title) { document.title = `${title} - AstroCat`; },
+    },
+
     methods: {
         async setAdopted(adopted) {
             const sessionId = this.currentSessionDetails.id;
@@ -689,34 +688,63 @@ const ProcessingSessionDetailsModal = {
             this.$parent.loadProcessingSessions();
         },
 
-        async viewProcessingSession(sessionId, allSessionIds = []) {
+        async show(sessionId) {
+            this.shownId = sessionId;
+            this.sessionDetailsLoading = true;
+            this.deleted = false;
+            this.loadError = null;
             try {
-                this.sessionDetailsLoading = true;
-                this.showSessionDetailsModal = true;
-                this.allSessionIds = allSessionIds;
-                this.currentSessionIndex = allSessionIds.indexOf(sessionId);
-                
-                const response = await ApiService.processingSessions.getById(sessionId);
-                this.currentSessionDetails = response.data;
-                this.astrobinInput = this.currentSessionDetails.astrobin_url ? null : '';
+                const { data } = await ApiService.processingSessions.getById(sessionId);
+                // The next set may have been opened meanwhile
+                if (this.shownId !== sessionId) return;
+                this.currentSessionDetails = data;
+                this.ticked = [];
+                this.astrobinInput = data.astrobin_url ? null : '';
+                this.webdavInfo = this.nativeFilePath = this.imagingSessions = this.processedFilesStats = this.historyImages = null;
                 this.loadFinalImages(sessionId);
                 this.quality = null;
-                ApiService.quality.ofProcessingSet(sessionId)
-                    .then(({ data }) => { if (this.currentSessionDetails?.id === sessionId) this.quality = data; })
-                    .catch(error => console.error('Error loading the quality of the frames:', error));
-                
+                this.loadQuality(sessionId);
+
                 await this.loadWebDAVInfo(sessionId);
                 await this.checkBackupStatus();
                 await this.loadImagingSessions(sessionId);
                 await this.loadProcessedFileStats(sessionId);
-                
             } catch (error) {
-                console.error('Error loading session details:', error);
-                this.closeSessionDetailsModal();
-                alert(`Failed to load the set: ${error.response?.data?.detail || error.message}`);
+                if (this.shownId !== sessionId) return;
+                console.error('Error loading set details:', error);
+                this.currentSessionDetails = null;
+                this.loadError = error.response?.status === 404 ? 'There is no processing set with this ID.'
+                    : `Failed to load the set: ${error.response?.data?.detail || error.message}`;
             } finally {
-                this.sessionDetailsLoading = false;
+                if (this.shownId === sessionId) this.sessionDetailsLoading = false;
             }
+        },
+
+        loadQuality(sessionId) {
+            ApiService.quality.ofProcessingSet(sessionId)
+                .then(({ data }) => { if (this.currentSessionDetails?.id === sessionId) this.quality = data; })
+                .catch(error => console.error('Error loading the quality of the frames:', error));
+        },
+
+        // The same set again, without hiding what is shown or typed
+        async refresh() {
+            const id = this.shownId;
+            if (!this.currentSessionDetails || this.sessionDetailsLoading) return;
+            try {
+                const { data } = await ApiService.processingSessions.getById(id);
+                if (this.shownId !== id || this.sessionDetailsLoading) return;
+                this.currentSessionDetails = data;
+                this.loadQuality(id);
+                await Promise.all([this.refreshPicture(id), this.loadImagingSessions(id, true), this.loadProcessedFileStats(id)]);
+            } catch (error) {
+                console.error('Error refreshing the set:', error);
+                if (error.response?.status === 404 && this.shownId === id) this.showDeleted();
+            }
+        },
+
+        showDeleted() {
+            this.currentSessionDetails = null;
+            this.deleted = true;
         },
 
         async editAstrobinUrl() {
@@ -740,6 +768,7 @@ const ProcessingSessionDetailsModal = {
             this.finalImages = null;
             this.picture = null;
             this.framing = null;
+            this.planner = '';
             this.choosingImage = false;
             this.saving = null;
             await this.refreshPicture(sessionId);
@@ -792,16 +821,18 @@ const ProcessingSessionDetailsModal = {
                 await ApiService.processingSessions.setThumbnail(sessionId, file);
                 if (!this.savingNow) this.saving = null;
                 this.$root.pictureVersion++;
+                SessionPages.changed({ picture: true });
                 await this.refreshPicture(sessionId);
             } catch (error) {
                 alert(`Failed to change the image: ${error.response?.data?.detail || error.message}`);
             }
         },
 
-        async loadImagingSessions(sessionId) {
-            this.imagingSessionsLoading = true;
+        async loadImagingSessions(sessionId, quiet = false) {
+            this.imagingSessionsLoading = !quiet;
             try {
                 const response = await ApiService.processingSessions.getFiles(sessionId);
+                if (this.shownId !== sessionId) return;
                 const files = response.data;
                 
                 const sessionMap = new Map();
@@ -851,29 +882,6 @@ const ProcessingSessionDetailsModal = {
                 this.imagingSessions = { light: [], calibration: [] };
             } finally {
                 this.imagingSessionsLoading = false;
-            }
-        },
-
-        async viewImagingSession(sessionId) {
-            const app = this.$root;
-            try {
-                const response = await fetch('/api/imaging-sessions/ids');
-                const data = await response.json();
-                const allSessionIds = data.session_ids || [];
-                
-                this.closeSessionDetailsModal();
-                
-                setTimeout(() => {
-                    if (app.$refs.sessionDetailModal) {
-                        app.$refs.sessionDetailModal.viewSessionDetails(sessionId, allSessionIds);
-                    } else {
-                        console.error('Imaging session modal ref not found');
-                    }
-                }, 100);
-                
-            } catch (error) {
-                console.error('Error opening imaging session modal:', error);
-                alert('Failed to open imaging session details');
             }
         },
 
@@ -966,40 +974,23 @@ const ProcessingSessionDetailsModal = {
             }
         },
 
-        async navigateToPrevSession() {
-            if (this.hasPreviousSession) {
-                this.sessionDetailsLoading = true;
-                const prevSessionId = this.allSessionIds[this.currentSessionIndex - 1];
-                await this.viewProcessingSession(prevSessionId, this.allSessionIds);
-            }
-        },
-        
-        async navigateToNextSession() {
-            if (this.hasNextSession) {
-                this.sessionDetailsLoading = true;
-                const nextSessionId = this.allSessionIds[this.currentSessionIndex + 1];
-                await this.viewProcessingSession(nextSessionId, this.allSessionIds);
-            }
-        },
-        
-        closeSessionDetailsModal() {
-            this.showSessionDetailsModal = false;
-            this.currentSessionDetails = null;
-            this.sessionDetailsLoading = false;
-            this.webdavInfo = null;
-            this.nativeFilePath = null;
-            this.imagingSessions = null;
-            this.imagingSessionsLoading = false;
-        },
-        
         deleteSession() {
             this.$root.$refs.deleteSessionDialog.ask(this.currentSessionDetails.id);
+        },
+
+        findMatching() {
+            this.$refs.matching.search();
+            this.$refs.matching.$el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        },
+
+        lightsAdded() {
+            this.refresh();
+            SessionPages.changed();
         },
 
         findCalibrationFromDetails() {
             const app = this.$root;
             app.findCalibrationFiles(this.currentSessionDetails.id, this.currentSessionDetails.name);
-            this.closeSessionDetailsModal();
         },
 
         async groupFlats() {
@@ -1019,7 +1010,7 @@ const ProcessingSessionDetailsModal = {
 
                 const result = (await ApiService.processingSessions.groupFlats(id)).data;
                 alert(`Moved ${result.moved} files into ${result.groups.length} folders.\n\nIn WBPP, add the raw folder and use FLATSET as a grouping keyword (Pre only).`);
-                await this.viewProcessingSession(id, this.allSessionIds);
+                await this.show(id);
             } catch (error) {
                 console.error('Error grouping flats:', error);
                 alert(`Failed to group flats: ${error.response?.data?.detail || error.message}`);
@@ -1029,10 +1020,7 @@ const ProcessingSessionDetailsModal = {
         openCalibrationScoring() {
             const id   = this.currentSessionDetails.id;
             const name = this.currentSessionDetails.name;
-            this.closeSessionDetailsModal();
-            this.$nextTick(() => {
-                this.$root.$refs.calibrationScoringModal.runScoring(id, name);
-            });
+            this.$root.$refs.calibrationScoringModal.runScoring(id, name);
         },
 
         openMarkdownEditor() {
@@ -1040,7 +1028,6 @@ const ProcessingSessionDetailsModal = {
             const sessionName = this.currentSessionDetails.name.trim();
             const url = `/editor?session_id=${sessionId}&session_name=${encodeURIComponent(sessionName)}`;
             window.open(url, '_blank');
-            this.closeSessionDetailsModal();
         },
 
         // The target's frames by filter and exposure. The used ones are those in the set's picture if it was
@@ -1062,16 +1049,37 @@ const ProcessingSessionDetailsModal = {
             const filters = obj.filters.map(f => ({
                 name: f.filter,
                 rows: f.exposure_breakdown.map(e => ({
-                    exposure: e.exposure, count: e.count, used: used(f.filter, e.exposure), flagged: flagged(e.file_ids),
+                    key: JSON.stringify([obj.name, f.filter, e.exposure]), name: `${f.filter}, ${e.exposure}s`, calibration: e.calibration,
+                    exposure: e.exposure, count: e.count, ids: e.file_ids, bytes: e.bytes, used: used(f.filter, e.exposure), flagged: flagged(e.file_ids),
                 })),
             }));
-            const rows = filters.flatMap(f => f.rows);
+            const rows = filters.flatMap(f => f.rows), ticked = rows.filter(r => this.ticked.includes(r.key));
             return {
+                rows, ticked, tickedFrames: ticked.reduce((sum, r) => sum + r.count, 0),
+                shared: CALIBRATION.some(([kind]) => rows.reduce((sum, r) => sum + r.calibration[kind], 0) > obj.calibration[kind]),
+                missing: rows.some(r => CALIBRATION.some(([kind]) => r.calibration.missing[kind])),
+                // A 0 speaks for itself, but not a number that is only for some of the lights
+                partly: rows.flatMap(r => CALIBRATION.filter(([kind]) => r.calibration[kind] && r.calibration.missing[kind])
+                    .map(([kind, name]) => `${r.name}: ${this.missingText(r, name, r.calibration.missing[kind])}`)),
                 filters, image: image?.name, measured: measured.size > 0,
                 flagged: rows.reduce((sum, r) => sum + (r.flagged || 0), 0),
                 used: rows.reduce((sum, r) => sum + r.used, 0),
+                bytes: rows.reduce((sum, r) => sum + r.bytes, 0),
                 usedSeconds: rows.reduce((sum, r) => sum + r.used * r.exposure, 0),
             };
+        },
+
+        missingText({ count }, name, missing) {
+            return !missing ? null : missing < count ? `${missing} of ${count} lights have no ${name}` : `no ${name}`;
+        },
+
+        tickAll({ rows }, on) {
+            const keys = rows.map(r => r.key);
+            this.ticked = this.ticked.filter(key => !keys.includes(key)).concat(on ? keys : []);
+        },
+
+        fileSize(bytes) {
+            return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
         },
 
         getTotalObjectTime(obj) {
@@ -1087,9 +1095,26 @@ const ProcessingSessionDetailsModal = {
         async removeLights(sessions) {
             const id = this.currentSessionDetails.id;
             const groups = sessions.map(s => ({ session_id: s.session_id, object: s.object }));
+            await this.takeOut(id, (dryRun) => ApiService.processingSessions.removeLights(id, groups, dryRun));
+        },
+
+        // The ticked lines of a table of frames
+        async removeRows({ ticked }) {
+            const id = this.currentSessionDetails.id, ids = ticked.flatMap(r => r.ids), keys = ticked.map(r => r.key);
+            const removed = await this.takeOut(id, (dryRun) => ApiService.processingSessions.removeLightFiles(id, ids, dryRun), `all ${ticked.map(r => r.name).join('; ')}: `);
+            if (removed) this.ticked = this.ticked.filter(key => !keys.includes(key));
+        },
+
+        async removeByQuality(fileIds) {
+            const id = this.currentSessionDetails.id;
+            await this.takeOut(id, (dryRun) => ApiService.processingSessions.removeLightFiles(id, fileIds, dryRun));
+        },
+
+        // Asks first, with what a dry run says would go
+        async takeOut(id, remove, what = '') {
             this.removing = true;
             try {
-                const { data } = await ApiService.processingSessions.removeLights(id, groups, true);
+                const { data } = await remove(true);
                 const notes = [];
                 if (!data.lights_left) notes.push('No light frames will be left in this set.');
                 else if (data.filters_lost.length) notes.push(`No light frames will be left in this set for: ${data.filters_lost.join(', ')}.`);
@@ -1097,8 +1122,9 @@ const ProcessingSessionDetailsModal = {
                     .map(([type, name]) => dashCount(data.calibration[type], name)).join(', ');
                 if (calibration) notes.push(`Calibration that nothing else in the set needs will go too: ${calibration}.`);
                 notes.push('Only the links in the set\'s folder are removed. Your original FITS files stay, and you can add them again.');
-                if (!confirm(`Remove ${dashLights(data.lights, data.hours * 3600)} from this set?\n\n${notes.join('\n\n')}`)) return;
-                await ApiService.processingSessions.removeLights(id, groups);
+                if (!confirm(`Remove ${what}${dashLights(data.lights, data.hours * 3600)} from this set?\n\n${notes.join('\n\n')}`)) return;
+                await remove(false);
+                this.$refs.qualityRemoval?.close();
             } catch (error) {
                 alert(`Failed to remove the light frames: ${error.response?.data?.detail || error.message}`);
                 return;
@@ -1107,8 +1133,9 @@ const ProcessingSessionDetailsModal = {
             }
             this.$root.loadProcessingSessions();
             this.$root.loadImagingSessions();
-            if (this.currentSessionDetails?.id === id) await this.viewProcessingSession(id, this.allSessionIds);
+            if (this.currentSessionDetails?.id === id) await this.refresh();
             await window.refreshStats();
+            return true;
         },
 
         async removeObjectFromSession(objectName) {
@@ -1140,7 +1167,7 @@ const ProcessingSessionDetailsModal = {
                     alert(message);
                 }
                 
-                await this.viewProcessingSession(this.currentSessionDetails.id, this.allSessionIds);
+                await this.show(this.currentSessionDetails.id);
                 await window.refreshStats();
                 
             } catch (error) {
@@ -1180,7 +1207,7 @@ const ProcessingSessionDetailsModal = {
             this.loadingProcessedStats = true;
             try {
                 const response = await fetch(`/api/processed-files/session/${sessionId}/stats`);
-                if (response.ok) {
+                if (response.ok && this.shownId === sessionId) {
                     this.processedFilesStats = await response.json();
                 }
             } catch (error) {
@@ -1304,4 +1331,4 @@ const ProcessingSessionDetailsModal = {
     },
 };
 
-window.ProcessingSessionDetailsModal = ProcessingSessionDetailsModal;
+window.ProcessingSetPage = ProcessingSetPage;

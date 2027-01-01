@@ -2,18 +2,12 @@
  * Imaging Sessions Tab Component
  */
 
-// How much of the light frames, of a session or one of its targets, is in processing sets
-const lightsUse = (lights, used) => {
-    if (!used) return { label: 'Not used', style: NOT_USED };
-    if (used < lights) return { label: `Partly used: ${used} of ${lights} lights`, style: 'background: #dbeafe; color: #1e40af' };
-    return { label: 'Used', style: 'background: #dcfce7; color: #166534' };
-};
-
 const ImagingSessionsTab = {
     components: { 'facet-select': FacetSelect, 'dash-switch': DashSwitch, 'dash-picture': DashPicture },
 
     data() {
         return {
+            SessionPages,
             facetDefs: [
                 { key: 'objects', label: 'Target', all: 'All Targets' },
                 { key: 'cameras', label: 'Camera', all: 'All Cameras' },
@@ -93,7 +87,7 @@ const ImagingSessionsTab = {
                                     <label v-if="session.lights" class="session-pick" title="Select" @click.stop>
                                         <input type="checkbox" :checked="!!picked[session.session_id]" :aria-label="'Select ' + dashDate(session.session_date) + ', ' + session.telescope" @change="pick([session], $event.target.checked)">
                                     </label>
-                                    <h3 class="font-semibold text-lg">{{ dashDate(session.session_date) }}</h3>
+                                    <h3 class="font-semibold text-lg"><a class="hover:underline" :href="$root.imagingSessionAddress(session.session_id)" :target="SessionPages.tabOf('imaging-session')" @click.stop>{{ dashDate(session.session_date) }}</a></h3>
                                     <span v-if="session.new_targets.length" class="dash-pill" :style="NEW_DATA.style" :title="'Not used yet: ' + session.new_targets.join(', ')">New data</span>
                                     <span v-if="use(session)" class="dash-pill" :style="use(session).style">{{ use(session).label }}</span>
                                 </div>
@@ -189,7 +183,7 @@ const ImagingSessionsTab = {
         },
 
         openImagingSessionEditor(sessionId, sessionDate, telescope, event) {
-            event.stopPropagation(); // Prevent detail modal from opening
+            event.stopPropagation(); // Don't open the session's page
             const sessionName = `${sessionDate} - ${telescope || 'Unknown'}`;
             const url = `/imaging-editor?session_id=${sessionId}&session_name=${encodeURIComponent(sessionName)}`;
             window.open(url, '_blank');

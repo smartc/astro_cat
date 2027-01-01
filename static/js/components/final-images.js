@@ -45,9 +45,12 @@ const FinalImages = {
                         <ul class="final-image-steps"><li v-for="(step, i) in image.steps" :key="i">{{ step }}</li></ul>
                     </details>
 
+                    <p v-if="uncounted(image)" class="text-sm text-amber-900 mt-3">AstroCat doesn't know which frames were stacked, so the CSV counts all {{ uncounted(image).toLocaleString() }} frames of {{ uncountedGroups(image) }}. If some were left out, correct the numbers in AstroBin.</p>
+                    <p v-if="leftOut(image)" class="text-sm text-gray-600 mt-3">{{ leftOut(image) }}</p>
+
                     <details class="mt-3 text-sm">
                         <summary class="cursor-pointer font-medium">{{ guessed(image) ? 'Suggested for the CSV, please check' : 'In the CSV' }}: {{ summary(image) }}</summary>
-                        <p class="mt-2 text-gray-600">{{ reasons[image.exposures[0]?.reason] }}</p>
+                        <p class="mt-2 text-gray-600">{{ reasons[image.exposures[0]?.reason] }} {{ sources(image) }}</p>
                         <label v-for="group in image.exposures" :key="group.id" class="flex items-center gap-3 py-1">
                             <input type="checkbox" class="w-5 h-5 flex-shrink-0" :checked="group.chosen" :disabled="!!saving" @change="toggle(image, group, $event.target.checked)">
                             <span>{{ several(image) ? group.object + ', ' : '' }}{{ group.filter }}, {{ group.exposure }} s, {{ group.used ? group.used + ' of ' + group.frames : group.frames }} frames</span>
@@ -85,6 +88,35 @@ const FinalImages = {
         time(image) { return new Date(image.finished_at || image.modified * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); },
         chosen: (image) => image.exposures.filter(g => g.chosen),
         guessed: (image) => ['name', 'all'].includes(image.exposures[0]?.reason),
+        uncountedOf(image) { return this.chosen(image).filter(g => !g.source); },
+        uncounted(image) { return this.uncountedOf(image).reduce((sum, g) => sum + g.frames, 0); },
+        uncountedGroups(image) { return this.uncountedOf(image).map(g => `${this.several(image) ? g.object + ', ' : ''}${g.filter} ${g.exposure} s`).join('; '); },
+
+        // Where the number of frames comes from, if not from the image's own history
+        sources(image) {
+            const from = {
+                image: 'another version of this image, made from the same stacks',
+                masters: "the masters in the set's folder",
+                log: "WBPP's log",
+            };
+            const used = [...new Set(this.chosen(image).map(g => from[g.source]).filter(Boolean))];
+            return used.length ? `The number of frames is from ${used.join(' and ')}.` : '';
+        },
+
+        // Such as "5 of 450 frames left out: 4 registration failed, 1 weight below the minimum"
+        leftOut(image) {
+            const groups = this.chosen(image).filter(g => g.source);
+            const count = {};
+            groups.forEach(g => Object.entries(g.left_out).forEach(([reason, n]) => { count[reason] = (count[reason] || 0) + n; }));
+            const reasons = Object.entries(count).sort((a, b) => b[1] - a[1]);
+            if (!reasons.length) return '';
+            const all = groups.reduce((sum, g) => sum + g.frames, 0);
+            const left = all - groups.reduce((sum, g) => sum + g.used, 0);
+            const other = left - reasons.reduce((sum, [, n]) => sum + n, 0);
+            if (other > 0) reasons.push(['not in the log', other]);
+            return `${left.toLocaleString()} of ${all.toLocaleString()} frames left out by WBPP: ${reasons.map(([reason, n]) => `${n} ${reason}`).join(', ')}`;
+        },
+
         several: (image) => new Set(image.exposures.map(g => g.object)).size > 1,
 
         missing(image) {

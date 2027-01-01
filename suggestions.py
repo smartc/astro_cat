@@ -130,7 +130,8 @@ def _hours(s: planner.Sky, site: planner.Site, limits: planner.Limits, ra, dec, 
     steps = (days[:, None] * planner.STEPS + np.arange(planner.STEPS)).ravel()
     dark = s.sun_altitude[steps] < planner.TWILIGHTS[limits.twilight]
     night = np.repeat(np.arange(len(days)), planner.STEPS)[dark]
-    high = targets @ planner._up(s.turn[steps][dark], site).T >= np.sin(np.radians(limits.altitude))
+    turn = s.turn[steps][dark]
+    high = targets @ planner._up(turn, site).T >= np.sin(np.radians(planner.lowest(targets, turn, site, limits)))
     counts = np.stack([high[:, night == n].sum(axis=1) for n in range(len(days))], axis=1)
     return counts * planner.STEP / 60
 

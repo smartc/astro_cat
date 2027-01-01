@@ -72,7 +72,7 @@
 
         function goOn() {
             // Only go to these pages, as this address can come from a link on another website
-            const pages = ['/', '/editor', '/imaging-editor', '/database-viewer', '/file-browser', '/s3-backup-viewer'];
+            const pages = ['/', '/imaging-session', '/processing-set', '/editor', '/imaging-editor', '/database-viewer', '/file-browser', '/s3-backup-viewer'];
             const next = new URL(new URLSearchParams(location.search).get('next') || '/', location.origin);
             location.replace(next.origin === location.origin && pages.includes(next.pathname) ? next.href : '/');
         }

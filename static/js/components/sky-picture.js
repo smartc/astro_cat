@@ -133,6 +133,7 @@ const SkyPicture = {
                     <button v-if="sky.objects.length" type="button" class="dash-button small" :aria-pressed="labels" @click="labels = !labels">{{ labels ? 'Hide labels' : 'Show labels' }}</button>
                     <span>{{ arcminutes(sky.field[0]) }} × {{ arcminutes(sky.field[1]) }}</span>
                     <span>{{ sky.scale }}″/px</span>
+                    <slot name="links"></slot>
                 </div>
                 <sky-place class="mt-2" :ra="sky.ra" :dec="sky.dec" :rotation="sky.rotation"></sky-place>
             </div>
@@ -175,6 +176,11 @@ const FRAMINGS_LISTED = 3;  // framings listed before "Show all"
 // How the light frames are framed, with a map. Pointing at a frame on the map or in the list marks it in both
 // One target's light frames from one imaging session
 const keyOf = (group) => `${group.session_id}|${group.object}`;
+
+const outlineArea = (points) => Math.abs(points.reduce((sum, [x, y], i) => {
+    const [a, b] = points[(i + 1) % points.length];
+    return sum + x * b - a * y;
+}, 0)) / 2;
 
 const SkyFramings = {
     components: { 'sky-place': SkyPlace },
@@ -223,10 +229,13 @@ const SkyFramings = {
 
     template: `
         <div>
-            <h4 class="text-sm font-semibold">Framing of the light frames</h4>
+            <div class="flex flex-wrap items-baseline justify-between gap-x-4">
+                <h4 class="text-sm font-semibold">Framing of the light frames</h4>
+                <span class="planner-links text-sm ml-auto"><slot name="link"></slot></span>
+            </div>
             <div class="flex flex-wrap gap-6 mt-2">
                 <div v-if="map" style="flex: 1 1 280px; max-width: 420px; min-width: 0">
-                    <svg ref="map" class="sky-framings" :viewBox="'0 0 ' + map.width + ' ' + map.height" role="img" :aria-label="'Map of ' + framings.length + ' framings. North is up, east is left.'" @mouseleave="over = null">
+                    <svg ref="map" class="sky-framings" :class="{ dimmed: marked !== null }" :viewBox="'0 0 ' + map.width + ' ' + map.height" role="img" :aria-label="'Map of ' + framings.length + ' framings. North is up, east is left.'" @mouseleave="over = null">
                         <g fill="none" stroke="#7dd3fc" stroke-opacity="0.55">
                             <ellipse v-for="o in objects" :key="o.name" :cx="o.cx" :cy="o.cy" :rx="o.rx" :ry="o.ry" :transform="'rotate(' + o.turn + ' ' + o.cx + ' ' + o.cy + ')'" vector-effect="non-scaling-stroke"></ellipse>
                         </g>
@@ -244,7 +253,7 @@ const SkyFramings = {
                     <p class="text-xs text-gray-600 mt-1">North is up, east is left. {{ arcminutes(map.field[0]) }} across.<template v-if="map.final"> The dashed line is the final image.</template></p>
                 </div>
                 <div style="flex: 1 1 300px; min-width: 0">
-                    <ul>
+                    <ul class="framing-list">
                         <li v-for="(f, i) in rows" :key="i" class="px-2 py-2 border-b border-gray-100" :class="{ 'framing-marked': map && f.index !== null && marked === f.index }" @mouseenter="over = f.index" @mouseleave="over = null">
                             <component :is="map && f.index !== null ? 'button' : 'span'" :type="map && f.index !== null ? 'button' : null" class="block w-full text-left text-sm" :aria-pressed="map && f.index !== null ? picked === f.index : null" @click="pick(f.index)" @focus="over = f.index" @blur="over = null">
                                 <strong v-if="map && f.index !== null">{{ f.index + 1 }}. </strong>{{ f.title }}
@@ -277,10 +286,7 @@ const SkyFramings = {
 
     methods: {
         arcminutes,
-        area: (points) => Math.abs(points.reduce((sum, [x, y], i) => {
-            const [a, b] = points[(i + 1) % points.length];
-            return sum + x * b - a * y;
-        }, 0)) / 2,
+        area: outlineArea,
         dashDate,
         dashLights,
         filtersOf: ({ filters }) => filters.length === 1 ? filters[0].name : filters.map(f => `${f.name} ${(f.seconds / 3600).toFixed(1)} h`).join(', '),

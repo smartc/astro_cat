@@ -14,6 +14,7 @@
     <script src="/static/js/components/app-header.js"></script>
     <script src="/static/js/components/app-footer.js"></script>
     <script src="/static/js/lib/axios.min.js"></script>
+    <script src="/static/js/services/session-pages.js"></script>
     
     <!-- Styles -->
     <link rel="stylesheet" href="/static/css/lib/tailwind.min.css">
@@ -149,6 +150,7 @@
                 
                 if (response.ok) {
                     hasUnsavedChanges = false;
+                    SessionPages.changed();
                     document.getElementById('auto-save-status').textContent = 'Saved!';
                     setTimeout(() => {
                         document.getElementById('auto-save-status').textContent = '';

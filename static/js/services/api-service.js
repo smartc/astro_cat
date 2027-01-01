@@ -46,6 +46,12 @@ const ApiService = {
         saveLimits: (limits) => axios.put('/api/planner/limits', limits),
         saveSite: (site, id) => id ? axios.put(`/api/planner/sites/${id}`, site) : axios.post('/api/planner/sites', site),
         removeSite: (id) => axios.delete(`/api/planner/sites/${id}`),
+        saveHorizon: (siteId, horizon, id) => id ? axios.put(`/api/planner/sites/${siteId}/horizons/${id}`, horizon) : axios.post(`/api/planner/sites/${siteId}/horizons`, horizon),
+        removeHorizon: (siteId, id) => axios.delete(`/api/planner/sites/${siteId}/horizons/${id}`),
+        getTonight: (site) => axios.get('/api/planner/tonight', { params: { site } }),
+        getForecast: (siteId) => axios.get(`/api/planner/forecast/${siteId}`),
+        getScoring: () => axios.get('/api/planner/forecast/scoring'),
+        saveScoring: (scoring) => axios.put('/api/planner/forecast/scoring', scoring),
         findObjects: (q) => axios.get('/api/planner/objects', { params: { q } }),
         getSuggestions: (wish) => axios.get('/api/planner/suggestions', { params: wish }),
         getWishes: () => axios.get('/api/planner/wishes'),
@@ -66,6 +72,8 @@ const ApiService = {
     quality: {
         ofImagingSession: (sessionId) => axios.get(`/api/quality/imaging-session/${encodeURIComponent(sessionId)}`),
         ofProcessingSet: (setId) => axios.get(`/api/quality/processing-set/${encodeURIComponent(setId)}`),
+        // Limits that are null don't count
+        check: (setId, target, limits) => axios.post(`/api/quality/processing-set/${encodeURIComponent(setId)}/check`, limits, { params: { target } }),
         getLimits: () => axios.get('/api/quality/limits'),
         saveLimits: (limits) => axios.put('/api/quality/limits', limits),
         previewLimits: (limits) => axios.post('/api/quality/limits/preview', limits),
@@ -76,6 +84,9 @@ const ApiService = {
         getById: (sessionId) => axios.get(`/api/processing-sessions/${sessionId}`),
         getIds: (params) => axios.get('/api/processing-sessions/ids', { params }),
         getFiles: (sessionId) => axios.get(`/api/processing-sessions/${sessionId}/files`),
+        getMatchingFrames: (sessionId) => axios.get(`/api/processing-sessions/${encodeURIComponent(sessionId)}/matching-frames`),
+        solve: (sessionId) => axios.post(`/api/processing-sessions/${encodeURIComponent(sessionId)}/solve`),
+        getSolve: (sessionId) => axios.get(`/api/processing-sessions/${encodeURIComponent(sessionId)}/solve`),
         getSky: (sessionId) => axios.get(`/api/processing-sessions/${encodeURIComponent(sessionId)}/sky`),
         getSaveSolution: (sessionId) => axios.get(`/api/processing-sessions/${encodeURIComponent(sessionId)}/save-solution`),
         saveSolution: (sessionId, file) => axios.post(`/api/processing-sessions/${encodeURIComponent(sessionId)}/save-solution`, { file }),
@@ -100,6 +111,8 @@ const ApiService = {
             axios.post(`/api/processing-sessions/${sessionId}/group-flats?dry_run=${dryRun}`),
         removeLights: (sessionId, groups, dryRun = false) =>
             axios.post(`/api/processing-sessions/${encodeURIComponent(sessionId)}/remove-lights`, groups, { params: { dry_run: dryRun } }),
+        removeLightFiles: (sessionId, fileIds, dryRun = false) =>
+            axios.post(`/api/processing-sessions/${encodeURIComponent(sessionId)}/remove-light-files`, fileIds, { params: { dry_run: dryRun } }),
         removeObject: (sessionId, objectName) =>
             axios.delete(`/api/processing-sessions/${sessionId}/objects/${encodeURIComponent(objectName)}`),
     },

@@ -4,15 +4,16 @@
 
 const PLANNER_LIST = 'fitscat_planner_list';  // the list that was open last
 const PLANNER_RIG = 'fitscat_planner_rig';  // the telescope and camera that were chosen last
+const PLANNER_HORIZONS = 'fitscat_planner_horizons';  // the horizon that was chosen last at each location
 const PLANNER_EARLIEST = '2000-01-01';  // night to look back at
 
 const PlannerTab = {
-    components: { 'season-chart': SeasonChart, 'night-chart': NightChart, 'planner-suggestions': PlannerSuggestions, 'dash-picture': DashPicture, 'planner-framing': PlannerFraming, 'planner-wishes': PlannerWishes, 'planner-sites': PlannerSites },
+    components: { 'season-chart': SeasonChart, 'night-chart': NightChart, 'planner-suggestions': PlannerSuggestions, 'dash-picture': DashPicture, 'planner-framing': PlannerFraming, 'planner-wishes': PlannerWishes, 'planner-forecast': PlannerForecast },
 
     data: () => ({
         lists: [], listId: null, rig: null,
         PLANNER, PLANNER_EARLIEST, plannerHours, AstroBin,
-        site: null, sites: null, gear: null, first: '', limits: null, saved: null,
+        site: null, sites: null, edits: 0, horizons: {}, sky: null, forecast: null, forecastError: '', gear: null, first: '', limits: null, saved: null,
         text: '', matches: [], open: false, marked: 0,
         target: null, start: '', date: '', season: null, night: null, framing: false, wishes: [], wish: null, saving: false, error: '',
     }),
@@ -22,12 +23,21 @@ const PlannerTab = {
         listed() { return this.wishes.filter(w => w.list_id === this.list?.id); },
         active() { return this.$root.activeTab === 'planner'; },
         changed() { return this.limits && JSON.stringify(this.limits) !== JSON.stringify(this.saved); },
+        // Without one, the lowest altitude is the same all around
+        horizon() { return this.site?.horizons.find(h => h.id === this.horizons[this.site.id]) || null; },
+        // A horizon can take the place of the lowest altitude
+        lowest() { return !this.horizon || this.horizon.with_lowest ? this.limits.altitude : null; },
+        above() {
+            const { horizon, lowest } = this;
+            if (!horizon) return `above ${lowest}°`;
+            return `${horizon.offset ? `at least ${horizon.offset}° ` : ''}above ${horizon.name}${lowest === null ? '' : ` and above ${lowest}°`}`;
+        },
         // The browser marks what is wrong, and nothing is asked until it is right
         valid() {
             const l = this.limits;
             const within = (value, low, high) => typeof value === 'number' && value >= low && value <= high;
-            return this.site && l && within(l.altitude, 0, 85) && within(l.hours, 0, 16)
-                && within(l.moon_distance, 0, 180) && within(l.moon_width, 1, 15) ? { site: this.site.id, start: this.start, ...l } : null;
+            return this.site && l && (this.lowest === null || within(l.altitude, 0, 85)) && within(l.hours, 0, 16)
+                && within(l.moon_distance, 0, 180) && within(l.moon_width, 1, 15) ? { site: this.site.id, horizon: this.horizon?.id, start: this.start, ...l, altitude: this.lowest ?? this.saved.altitude, edits: this.edits } : null;
         },
         question() { return this.target && this.valid ? { ra: this.target.ra, dec: this.target.dec, ...this.valid } : null; },
         // What is already in the catalog of this target
@@ -42,7 +52,7 @@ const PlannerTab = {
         searched() { return this.target.name === 'Position' ? '' : AstroBin.search(this.target.name); },
         aladin() {
             const { ra, dec, size } = this.target;
-            return 'https://aladin.cds.unistra.fr/AladinLite/?' + new URLSearchParams({ target: `${ra.toFixed(5)} ${dec < 0 ? '' : '+'}${dec.toFixed(5)}`, fov: Math.max(0.5, (size || 0) / 60 * 1.6).toFixed(2), survey: 'P/DSS2/color' });
+            return aladinAddress(ra, dec, (size || 0) / 60 * 1.6);
         },
         details() {
             const { common, kind, size, mag, ra, dec } = this.target;
@@ -52,7 +62,7 @@ const PlannerTab = {
             const { season, highest } = this.season;
             const day = plannerDay;
             if (!season) {
-                if (highest < this.limits.altitude) return highest <= 0 ? 'It never rises at your site.' : `It never gets higher than ${Math.round(highest)}° at your site.`;
+                if (highest < (this.lowest ?? 0)) return highest <= 0 ? 'It never rises at your site.' : `It never gets higher than ${Math.round(highest)}° at your site.`;
                 return `No night of the year has ${plannerHours(this.limits.hours)} of it.`;
             }
             const best = `Best around ${day(season.best)}, with up to ${plannerHours(season.hours)} a night.`;
@@ -80,18 +90,41 @@ const PlannerTab = {
             const spans = (list) => list.map(([a, b]) => `${plannerTime(a)} to ${plannerTime(b)}`).join(' and ');
             if (n.clear.length) facts.push(['Usable', `${plannerHours(n.clear_hours)}, ${spans(n.clear)}`]);
             else facts.push(['Usable', n.dark.length ? 'Not this night' : 'It does not get dark enough']);
+            if (this.outlook) facts.push(['Forecast', this.outlook]);
             if (n.moonlit.length) facts.push(['Moon too close', `${plannerHours(n.moonlit_hours)}, ${spans(n.moonlit)}`]);
             if (n.dark.length) facts.push(['Dark', spans(n.dark)]);
             if (n.highest) facts.push(['Highest', n.highest.altitude > 0 ? `${n.highest.altitude}° at ${plannerTime(n.highest.time)}` : 'Below the horizon all night']);
             facts.push(['Moon', `${n.moon_lit}% lit, ${n.moon_distance}° away, ${n.moon_up.length ? 'up ' + spans(n.moon_up) : 'down all night'}`]);
             return facts;
         },
+        // How much of the usable time is good in the forecast
+        outlook() {
+            const { night, forecast } = this;
+            if (!forecast || !night.clear.length) return '';
+            const times = night.times.map(t => Date.parse(t)), usable = night.clear.map(span => span.map(t => Date.parse(t)));
+            const spans = [];
+            let known = 0, all = 0, good = 0, going = false;
+            times.forEach((time, i) => {
+                const inside = usable.some(([a, b]) => time >= a && time < b), quality = inside ? forecastAt(forecast, time)?.quality ?? null : null;
+                all += inside;
+                known += quality !== null;
+                const now = quality === FORECAST_GOOD;
+                if (now && !going) spans.push([night.times[i], null]);
+                if (going && !now) spans[spans.length - 1][1] = night.times[i];
+                going = now;
+                good += now;
+            });
+            if (!known) return '';
+            if (going) spans[spans.length - 1][1] = night.times[night.times.length - 1];
+            const rest = known < all ? '. The forecast covers only part of the usable time' : '';
+            return (good ? `${plannerHours(good / 12)} of it clear, ${spans.map(([a, b]) => `${plannerTime(a)} to ${plannerTime(b)}`).join(' and ')}` : 'No clear hours in the usable time') + rest;
+        },
         lastDate() { return this.season?.nights[this.season.nights.length - 1].date; },
     },
 
     watch: {
         listId(id) { localStorage.setItem(PLANNER_LIST, id); },
-        active: { immediate: true, handler(active) { if (active && !this.limits) this.load(); } },
+        active: { immediate: true, handler(active) { if (active) this.gear ? this.refresh() : this.load(); } },
         '$root.plannerTarget'(target) { if (target) this.choose(this.own(target)); },
         question(question, before) { if (question && JSON.stringify(question) !== JSON.stringify(before)) this.later('calculate', this.calculate, before?.ra === question.ra ? 300 : 0); },
         date() { this.calculateNight(); },
@@ -112,6 +145,7 @@ const PlannerTab = {
                 const { limits, gear, ...places } = (await ApiService.planner.get()).data;
                 this.saved = { ...limits };
                 this.limits = { ...limits };
+                this.horizons = JSON.parse(localStorage.getItem(PLANNER_HORIZONS) || '{}');
                 this.useSites(places);
                 if (!this.site) return;
                 Object.assign(this, (await ApiService.planner.getWishes()).data);
@@ -124,17 +158,51 @@ const PlannerTab = {
             }
         },
 
-        // The sites come with the one that was just saved, if there is one
-        useSites({ sites, chosen }) {
+        // The locations can have changed on the Configuration page
+        async refresh() {
+            try {
+                const { sites } = (await ApiService.planner.get()).data;
+                this.horizons = JSON.parse(localStorage.getItem(PLANNER_HORIZONS) || '{}');
+                if (JSON.stringify(sites) !== JSON.stringify(this.sites)) this.useSites({ sites });
+                else this.loadForecast();
+            } catch (error) {
+                this.error = this.message(error);
+            }
+        },
+
+        useSites({ sites }) {
             this.sites = sites;
-            this.useSite(sites.find(s => s.id === (chosen ?? this.site?.id)) || sites[0] || null);
-            // The rest wasn't loaded without a place
-            if (this.site && chosen && !this.gear) this.load();
+            this.edits++;  // the same location or horizon can give other hours now
+            this.useSite(sites.find(s => s.id === this.site?.id) || sites[0] || null);
         },
 
         useSite(site) {
+            const { id, night } = this.site || {};
             this.site = site;
-            if (site) this.start = this.date = this.first = site.night;
+            this.loadForecast();
+            if (site && (site.id !== id || site.night !== night)) this.start = this.date = this.first = site.night;
+        },
+
+        // The server only asks for a new chart after a while
+        async loadForecast() {
+            const { site } = this, same = this.forecast?.site === site?.id;
+            if (!same || !site?.forecast) this.forecast = null;
+            this.forecastError = '';
+            if (site) ApiService.planner.getTonight(site.id).then(({ data }) => { if (site === this.site) this.sky = data; }, () => {});
+            if (!site?.forecast) return;
+            try {
+                const { data } = await ApiService.planner.getForecast(site.id);
+                if (site === this.site) this.forecast = { ...data, site: site.id };
+            } catch (error) {
+                if (site !== this.site) return;
+                this.forecast = null;
+                this.forecastError = this.message(error);
+            }
+        },
+
+        useHorizon(id) {
+            this.horizons = { ...this.horizons, [this.site.id]: id };
+            localStorage.setItem(PLANNER_HORIZONS, JSON.stringify(this.horizons));
         },
 
         message(error) { return error.response?.data?.detail?.toString() || error.message; },
@@ -326,10 +394,20 @@ const PlannerTab = {
     template: `
         <div class="planner">
             <section class="bg-white rounded-lg shadow-md p-5 mb-5">
+                <div class="planner-top">
+                <h2 class="title text-xl font-bold text-gray-800">Planner</h2>
+                <div class="places flex flex-wrap items-end gap-4 min-w-0">
+                    <label v-if="site">Location<select :value="site.id" @change="useSite(sites.find(s => s.id === Number($event.target.value)))">
+                        <option v-for="s in sites" :key="s.id" :value="s.id">{{ s.name }}{{ s.is_default && sites.length > 1 ? ' (default)' : '' }}</option>
+                    </select></label>
+                    <label v-if="site">Horizon<select :value="horizon?.id || ''" @change="useHorizon(Number($event.target.value) || null)">
+                        <option value="">Fixed altitude</option>
+                        <option v-for="h in site.horizons" :key="h.id" :value="h.id">{{ h.name }}</option>
+                    </select></label>
+                </div>
+                <p v-if="sites && !site" class="limits text-gray-700">The planner needs to know where you image from. None of your light frames has it in the header, so please add a location on the <a href="/?tab=configuration" class="underline" @click.prevent="$root.changeTab('configuration')">Configuration page</a>.</p>
+                <div v-else class="limits min-w-0">
                 <div class="flex flex-wrap items-end gap-4">
-                    <h2 class="text-xl font-bold text-gray-800 mr-auto self-center">Planner</h2>
-                    <planner-sites v-if="sites" :sites="sites" :site="site" @choose="useSite" @saved="useSites"></planner-sites>
-                    <div class="w-full"></div>
                     <div v-if="site" class="planner-search">
                         <label for="planner-target">Target</label>
                         <input id="planner-target" v-model="text" type="search" autocomplete="off" placeholder="Name, or RA and Dec" role="combobox"
@@ -345,7 +423,7 @@ const PlannerTab = {
                         <p v-else-if="open && text.trim().length > 2 && !matches.length" class="planner-none">Nothing found with this name</p>
                     </div>
                     <template v-if="limits && site">
-                        <label>Lowest altitude<span><input v-model.number="limits.altitude" type="number" min="0" max="85" step="5" required>°</span></label>
+                        <label v-if="lowest !== null">Lowest altitude<span><input v-model.number="limits.altitude" type="number" min="0" max="85" step="5" required>°</span></label>
                         <label>Darkness<select v-model="limits.twilight">
                             <option value="astronomical">Astronomical</option><option value="nautical">Nautical</option><option value="civil">Civil</option>
                         </select></label>
@@ -355,14 +433,18 @@ const PlannerTab = {
                         <button v-if="changed" type="button" class="dash-button" :disabled="!valid" @click="saveLimits">Save as my limits</button>
                     </template>
                 </div>
+                <p v-if="horizon && limits" class="text-sm text-gray-600 mt-3">A target must be {{ above }}.{{ lowest === null ? ' The lowest altitude isn\\'t used.' : '' }} You can change this on the Configuration page.</p>
                 <p v-if="limits && site" class="text-sm text-gray-600 mt-3">Moon distance and width work like moon avoidance in Target Scheduler. When the moon is below the horizon, it doesn't count.</p>
                 <p v-if="error" class="text-red-700 mt-3" role="alert">{{ error }}</p>
+                </div>
+                <planner-forecast v-if="sky" class="sky" :sky="sky" :forecast="forecast" :error="forecastError" :pickable="!!target" @pick="date = $event"></planner-forecast>
+                </div>
             </section>
 
             <planner-wishes v-if="gear && list" v-show="!target" :wishes="wishes" :lists="lists" :list="list" @open="openWish" @remove="removeWish"
                             @open-list="openList" @save-list="saveList" @remove-list="removeList"></planner-wishes>
 
-            <planner-suggestions v-if="gear" v-show="!target" :wishes="listed" :list="list" :rig="rig" @rig="keepRig" @wish="saveWish($event)" :gear="gear" :limits="valid" :start="first" @pick="suggest" @error="error = message($event)"></planner-suggestions>
+            <planner-suggestions v-if="gear" v-show="!target" :wishes="listed" :list="list" :rig="rig" @rig="keepRig" @wish="saveWish($event)" :gear="gear" :limits="valid" :above="above" :start="first" @pick="suggest" @error="error = message($event)"></planner-suggestions>
 
             <template v-if="target && season">
                 <section class="bg-white rounded-lg shadow-md p-5 mb-5" aria-label="The year">
@@ -410,14 +492,17 @@ const PlannerTab = {
                         <input :value="date" type="date" :min="PLANNER_EARLIEST" :max="lastDate" aria-label="Night" @change="$event.target.value && $event.target.validity.valid ? date = $event.target.value : $event.target.value = date">
                         <button type="button" class="dash-button square small" aria-label="Next night" :disabled="date >= lastDate" @click="move(1)">›</button>
                     </div>
-                    <night-chart :night="night" :limit="limits.altitude || 0" :name="target.name === 'Position' ? 'Target' : target.name"></night-chart>
+                    <night-chart :night="night" :forecast="forecast" :limit="limits.altitude || 0" :name="target.name === 'Position' ? 'Target' : target.name"></night-chart>
                     <div class="planner-legend">
                         <span><i class="line" :style="{ background: PLANNER.clear }"></i>{{ target.name === 'Position' ? 'Target' : target.name }}, thick while usable</span>
                         <span><i class="line" :style="{ background: PLANNER.moon }"></i>Moon</span>
-                        <span v-if="limits.altitude"><i class="dashes"></i>Lowest altitude ({{ limits.altitude }}°)</span>
+                        <span v-if="night.horizon"><i :style="{ background: PLANNER.ground }"></i>Horizon in its direction</span>
+                        <span v-if="night.lowest"><i class="dashes"></i>Altitude it needs</span>
+                        <span v-else-if="limits.altitude"><i class="dashes"></i>Lowest altitude ({{ limits.altitude }}°)</span>
                     </div>
+                    <p v-if="outlook" class="text-sm text-gray-600 mt-2">In the forecast, green hours are good, amber ones fair and red ones bad. Darker blue is better.</p>
                     <dl class="planner-facts"><template v-for="[name, value] in tonight" :key="name"><dt>{{ name }}</dt><dd>{{ value }}</dd></template></dl>
-                    <p class="text-sm text-gray-600 mt-3">Times are for {{ site.name }}, in the time zone {{ site.time_zone.replace(/_/g, ' ') }}. Trees and buildings aren't taken into account.</p>
+                    <p class="text-sm text-gray-600 mt-3">Times are for {{ site.name }}, in the time zone {{ site.time_zone.replace(/_/g, ' ') }}. {{ horizon ? 'The horizon is ' + horizon.name + ', and only the middle of the frame is checked against it.' : 'Trees and buildings aren\\'t taken into account.' }}</p>
                 </section>
             </template>
         </div>

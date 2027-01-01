@@ -1,41 +1,33 @@
-// Imaging Session Detail Modal Component - Enhanced with S3 Backup Status
-// CHANGES: Added S3 backup status badge/button in Session Summary card
+/**
+ * The page of one imaging session
+ */
 
-window.ImagingSessionDetailModal = {
+const ImagingSessionPage = {
     template: `
-        <div v-if="showDetailModal" data-dialog class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style="z-index: 250;">
-            <div class="bg-white rounded-lg w-full max-w-6xl max-h-[90vh] overflow-hidden flex flex-col">
-                <!-- Modal Header with Starfield -->
-                <div class="relative text-white p-4" style="min-height: 100px;">
-                    <starfield-background :num-stars="30" :min-size="0.3" :max-size="0.7"></starfield-background>
-                    <div class="relative z-10">
-                        <div class="flex justify-between items-center">
-                            <h2 class="text-xl font-bold">Imaging Session Details</h2>
-                            <button data-dialog-close aria-label="Close" @click="closeSessionDetails" class="text-white hover:text-gray-200">
-                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-                                </svg>
-                            </button>
-                        </div>
-                        <!-- Session ID (clickable to copy) -->
-                        <div v-if="selectedSessionId" class="mt-2 text-sm">
-                            <span class="text-gray-200 mr-2">🆔 Session ID:</span>
-                            <code @click="copySessionIdToClipboard" 
-                                  class="bg-white bg-opacity-20 px-2 py-1 rounded cursor-pointer hover:bg-opacity-30 transition-colors"
-                                  title="Click to copy session ID">
-                                {{ selectedSessionId }}
-                            </code>
-                        </div>
-                    </div>
+        <div data-dialog>
+            <div class="session-bar">
+                <div class="session-bar-title">
+                    <p class="text-sm text-gray-600">Imaging Session</p>
+                    <h2 class="text-xl font-bold">{{ title }}</h2>
+                    <p v-if="selectedSessionId" class="text-sm">
+                        <code @click="copySessionIdToClipboard" class="copy-code" title="Click to copy the ID">{{ selectedSessionId }}</code>
+                    </p>
                 </div>
+                <div class="session-bar-buttons">
+                    <span v-if="index >= 0" class="text-sm text-gray-600 whitespace-nowrap">{{ index + 1 }} of {{ $root.ids.length }}</span>
+                    <button type="button" data-dialog-prev class="dash-button" :disabled="index < 1" @click="$root.goTo($root.ids[index - 1])">← Previous</button>
+                    <button type="button" data-dialog-next class="dash-button" :disabled="index < 0 || index >= $root.ids.length - 1" @click="$root.goTo($root.ids[index + 1])">Next →</button>
+                </div>
+            </div>
 
-                <!-- Modal Body -->
-                <div class="flex-1 overflow-y-auto p-6" style="max-height: calc(90vh - 200px);">
+            <div class="bg-white rounded-lg shadow p-6">
                     <!-- Loading State -->
                     <div v-if="loadingDetails" class="flex justify-center items-center py-12">
                         <div class="spinner"></div>
                         <span class="ml-3 text-gray-600">Loading session details...</span>
                     </div>
+
+                    <p v-else-if="deleted" class="py-8 text-center text-gray-600">This imaging session was deleted. <a href="/?tab=imaging-sessions" :target="SessionPages.mainTab" class="text-blue-600 hover:underline">All imaging sessions</a></p>
 
                     <!-- Error State -->
                     <div v-else-if="detailsError" class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">
@@ -251,8 +243,8 @@ window.ImagingSessionDetailModal = {
                                             <tr v-for="ps in processingSessions" :key="ps.session_id" 
                                                 class="border-b border-green-100 hover:bg-green-50">
                                                 <td class="py-2 px-3">
-                                                    <a @click="viewProcessingSession(ps.session_id)" 
-                                                       class="text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
+                                                    <a :href="SessionPages.address('processing-set', ps.session_id)" :target="SessionPages.tabOf('processing-set')"
+                                                       class="text-blue-600 hover:text-blue-800 hover:underline">
                                                         {{ ps.name }}
                                                     </a>
                                                     <span v-if="!ps.lights" class="text-gray-500"> (calibration only)</span>
@@ -280,7 +272,7 @@ window.ImagingSessionDetailModal = {
                             </div>
                         </div>
 
-                        <!-- Delete Confirmation Panel (inside scrollable body so it doesn't overflow the modal) -->
+                        <!-- Delete Confirmation Panel -->
                         <div v-if="showDeleteConfirm" ref="deletePanel" class="border-t-2 border-red-300 bg-red-50 rounded-lg p-5">
                             <h3 class="text-lg font-bold text-red-800 mb-3">🗑️ Delete Session</h3>
                             <p class="text-sm text-red-700 mb-4">
@@ -368,56 +360,29 @@ window.ImagingSessionDetailModal = {
                                 </button>
                             </div>
                         </div>
-                    </div>
-                </div>
 
-                <!-- Modal Footer with Navigation -->
-                <div class="bg-gray-50 p-4 border-t border-gray-200">
-                    <div class="flex flex-wrap gap-2 justify-between items-center">
-                        <!-- Navigation Buttons -->
-                        <div class="flex flex-wrap gap-2">
-                            <button data-dialog-prev @click="navigateToPrevSession"
-                                    :disabled="!hasPreviousSession"
-                                    :class="hasPreviousSession ? 'btn btn-blue' : 'btn btn-gray cursor-not-allowed'"
-                                    class="text-sm">
-                                ← Previous Session
-                            </button>
-                            <button data-dialog-next @click="navigateToNextSession"
-                                    :disabled="!hasNextSession"
-                                    :class="hasNextSession ? 'btn btn-blue' : 'btn btn-gray cursor-not-allowed'"
-                                    class="text-sm">
-                                Next Session →
-                            </button>
-                        </div>
-
-                        <!-- Action Buttons -->
-                        <div class="flex flex-wrap gap-2">
-                            <button @click="toggleDeleteConfirm"
-                                    v-if="!showDeleteConfirm && sessionDetails"
-                                    class="btn btn-red text-sm">
-                                🗑️ Delete Session
-                            </button>
-                            <button @click="closeSessionDetails" class="btn btn-gray text-sm">Close</button>
+                        <!-- At the very bottom, away from the everyday buttons -->
+                        <div v-else class="mt-10 pt-4 border-t border-gray-200 flex flex-wrap items-center justify-between gap-3">
+                            <p class="text-sm text-gray-600">Delete this imaging session. You choose which of its files to delete.</p>
+                            <button type="button" class="dash-button small danger" @click="toggleDeleteConfirm">Delete Session…</button>
                         </div>
                     </div>
-                </div>
             </div>
         </div>
-    `,        
+    `,
 
     data() {
         return {
             NEW_DATA,
             lightsUse,
-            showDetailModal: false,
+            SessionPages,
+            deleted: false,
             loadingDetails: false,
             detailsError: null,
             sessionDetails: null,
             sky: {},  // target -> its solved frame
             quality: null,  // of the light frames, by target
             selectedSessionId: null,
-            allSessionIds: [],
-            currentSessionIndex: -1,
             // Processing sets data
             processingSessions: null,
             processingSessionsLoading: false,
@@ -441,7 +406,6 @@ window.ImagingSessionDetailModal = {
     },
 
     components: {
-        'starfield-background': StarfieldBackground,
         'dash-picture': DashPicture,
         'sky-picture': SkyPicture,
         'frame-quality': FrameQuality,
@@ -449,11 +413,10 @@ window.ImagingSessionDetailModal = {
     },
     
     computed: {
-        hasPreviousSession() {
-            return this.currentSessionIndex > 0;
-        },
-        hasNextSession() {
-            return this.currentSessionIndex < this.allSessionIds.length - 1;
+        index() { return this.$root.ids.indexOf(this.selectedSessionId); },
+        title() {
+            const session = this.sessionDetails?.session;
+            return session ? [dashDate(session.session_date), session.telescope, session.camera].filter(Boolean).join(' · ') : this.deleted ? 'Deleted' : this.detailsError ? 'Not found' : '…';
         },
         sessionObjects() {
             if (!this.sessionDetails || !this.sessionDetails.summary) return [];
@@ -461,15 +424,19 @@ window.ImagingSessionDetailModal = {
         }
     },
     
+    watch: {
+        title(title) { document.title = `${title} - AstroCat`; },
+    },
+
     methods: {
-        async viewSessionDetails(sessionId, allSessionIds = []) {
-            this.showDetailModal = true;
+        async show(sessionId) {
+            this.deleted = false;
+            this.cancelDelete();
+            this.processingSessions = null;
             this.loadingDetails = true;
             this.detailsError = null;
             this.sessionDetails = null;
             this.selectedSessionId = sessionId;
-            this.allSessionIds = allSessionIds;
-            this.currentSessionIndex = allSessionIds.indexOf(sessionId);
             
             // Reset backup state for the new session
             this.backupInProgress = false;
@@ -481,7 +448,7 @@ window.ImagingSessionDetailModal = {
                 const response = await fetch(`/api/imaging-sessions/${sessionId}/details`);
                 
                 if (!response.ok) {
-                    throw new Error(`Failed to load session details: ${response.statusText}`);
+                    throw new Error(response.status === 404 ? 'There is no imaging session with this ID.' : `Failed to load session details: ${response.statusText}`);
                 }
                 
                 const details = await response.json();
@@ -501,7 +468,7 @@ window.ImagingSessionDetailModal = {
                 this.sessionDetails = details;
                 
                 // Load processing sets that use files from this imaging session
-                // Don't let this fail the whole modal if it errors
+                // Don't let this fail the whole page if it errors
                 try {
                     await this.loadProcessingSessions(sessionId);
                 } catch (psError) {
@@ -513,6 +480,7 @@ window.ImagingSessionDetailModal = {
                 await this.checkBackupStatus(sessionId);
                 
             } catch (error) {
+                if (this.selectedSessionId !== sessionId) return;
                 console.error('Error loading session details:', error);
                 this.detailsError = error.message || 'Failed to load session details';
             } finally {
@@ -520,6 +488,21 @@ window.ImagingSessionDetailModal = {
             }
         },
         
+        // The same session again, without hiding what is shown
+        async refresh() {
+            const id = this.selectedSessionId;
+            if (!this.sessionDetails || this.loadingDetails) return;
+            try {
+                const [details, sets] = await Promise.all(['details', 'processing-sessions'].map(part => axios.get(`/api/imaging-sessions/${id}/${part}`)));
+                if (this.selectedSessionId !== id || this.loadingDetails) return;
+                this.sessionDetails = details.data;
+                this.processingSessions = sets.data;
+            } catch (error) {
+                console.error('Error refreshing the session:', error);
+                if (error.response?.status === 404 && this.selectedSessionId === id) this.showDeleted();
+            }
+        },
+
         // NEW: Check S3 backup status
         async checkBackupStatus(sessionId) {
             this.loadingBackupStatus = true;
@@ -732,32 +715,6 @@ window.ImagingSessionDetailModal = {
             }
         },
         
-        // View processing set
-        async viewProcessingSession(sessionId) {
-            const app = this.$root;
-            
-            try {
-                // Get all processing set IDs for navigation
-                const response = await fetch('/api/processing-sessions/ids');
-                const data = await response.json();
-                const allSessionIds = data.session_ids || [];
-                
-                // Close this modal first
-                this.closeSessionDetails();
-                
-                // Small delay to ensure modal is closed
-                setTimeout(() => {
-                    if (app.$refs.processingDetailsModal) {
-                        app.$refs.processingDetailsModal.viewProcessingSession(sessionId, allSessionIds);
-                    }
-                }, 100);
-                
-            } catch (error) {
-                console.error('Error opening processing set modal:', error);
-                alert('Failed to open processing set details');
-            }
-        },
-        
         // Format status badge
         getStatusBadgeClass(status) {
             const classes = {
@@ -800,6 +757,7 @@ window.ImagingSessionDetailModal = {
         async executeDelete() {
             if (!this.deleteConfirmed || this.deleteInProgress) return;
 
+            const id = this.selectedSessionId;
             this.deleteInProgress = true;
             this.deleteResultMsg = null;
 
@@ -813,7 +771,7 @@ window.ImagingSessionDetailModal = {
                 }
 
                 const response = await fetch(
-                    `/api/imaging-sessions/${this.selectedSessionId}?${params}`,
+                    `/api/imaging-sessions/${id}?${params}`,
                     { method: 'DELETE' }
                 );
 
@@ -836,20 +794,14 @@ window.ImagingSessionDetailModal = {
                     text: parts.length > 0 ? parts.join('; ') + '.' : 'Done.'
                 };
 
-                // Refresh the session list in the background
-                if (this.$root && this.$root.loadImagingSessions) {
-                    this.$root.loadImagingSessions();
-                }
+                this.$root.loadImagingSessions();
 
-                // If the session record itself was deleted, close the modal
+                // If the session record itself was deleted, say so
                 if (data.session_deleted) {
-                    setTimeout(() => this.closeSessionDetails(), 1200);
+                    setTimeout(() => { if (this.selectedSessionId === id) this.showDeleted(); }, 1200);
                 } else {
                     // Reload details to reflect remaining files
-                    setTimeout(() => {
-                        this.cancelDelete();
-                        this.viewSessionDetails(this.selectedSessionId, this.allSessionIds);
-                    }, 1200);
+                    setTimeout(() => { if (this.selectedSessionId === id) this.show(id); }, 1200);
                 }
 
             } catch (error) {
@@ -860,59 +812,16 @@ window.ImagingSessionDetailModal = {
             }
         },
 
-        closeSessionDetails() {
-            this.showDetailModal = false;
-            this.sessionDetails = null;
-            this.selectedSessionId = null;
-            this.processingSessions = null;
-            this.processingSessionsLoading = false;
-
-            // Stop backup status polling
+        showDeleted() {
             this.stopBackupStatusPolling();
-
-            // Reset S3 backup status
-            this.isBackedUp = false;
-            this.loadingBackupStatus = false;
-            this.backingUp = false;
-            this.backupInProgress = false;
-            this.backupTaskId = null;
-            this.s3BackupEnabled = null;
-            this.s3BackupError = false;
-
-            // Reset delete state
-            this.showDeleteConfirm = false;
-            this.deleteConfirmed = false;
-            this.deleteResultMsg = null;
+            this.sessionDetails = null;
+            this.detailsError = null;
+            this.deleted = true;
         },
 
         openMarkdownEditor() {
             if (this.selectedSessionId) {
                 window.open(`/imaging-editor?session_id=${this.selectedSessionId}&session_name=${encodeURIComponent(this.selectedSessionId)}`, '_blank');
-            }
-        },
-        
-        viewSessionFiles() {
-            if (this.selectedSessionId) {
-                this.closeSessionDetails();
-                this.$root.activeTab = 'files';
-                this.$root.searchFilters.imaging_session_id = this.selectedSessionId;
-                this.$root.loadFiles();
-            }
-        },
-        
-        async navigateToPrevSession() {
-            if (this.hasPreviousSession) {
-                this.loadingDetails = true;
-                const prevSessionId = this.allSessionIds[this.currentSessionIndex - 1];
-                await this.viewSessionDetails(prevSessionId, this.allSessionIds);
-            }
-        },
-
-        async navigateToNextSession() {
-            if (this.hasNextSession) {
-                this.loadingDetails = true;
-                const nextSessionId = this.allSessionIds[this.currentSessionIndex + 1];
-                await this.viewSessionDetails(nextSessionId, this.allSessionIds);
             }
         },
         
@@ -992,5 +901,6 @@ window.ImagingSessionDetailModal = {
             return `${minutes}m`;
         }
     },
-
 };
+
+window.ImagingSessionPage = ImagingSessionPage;

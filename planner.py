@@ -35,6 +35,9 @@ _lock = threading.Lock()
 class Site(NamedTuple):
     latitude: float
     longitude: float  # east is positive
+    horizon: tuple = ()  # pairs of azimuth and altitude, from horizons.around(). Without them, nothing is in the way
+    offset: float = 0  # degrees that a target must be above the horizon
+    with_lowest: bool = True  # the lowest altitude counts as well as the horizon
 
 
 class Limits(NamedTuple):
@@ -114,10 +117,32 @@ def _up(turn, site: Site) -> np.ndarray:
                      np.full_like(turn, math.sin(latitude))], axis=-1)
 
 
+def _azimuth(vectors, turn, site: Site) -> np.ndarray:
+    """In degrees from north through east, for directions on the equator of the date.
+
+    For several directions there is a row for each of them.
+    """
+    latitude = math.radians(site.latitude)
+    east = np.stack([-np.sin(turn), np.cos(turn), np.zeros_like(turn)])
+    north = np.stack([-math.sin(latitude) * np.cos(turn), -math.sin(latitude) * np.sin(turn), np.full_like(turn, math.cos(latitude))])
+    return np.degrees(np.arctan2(vectors @ east, vectors @ north)) % 360
+
+
+def _horizon(azimuth: np.ndarray, site: Site) -> np.ndarray:
+    return np.interp(azimuth, *zip(*site.horizon))
+
+
+def lowest(vectors, turn, site: Site, limits: Limits):
+    """The altitude that is needed: the lowest one that the user wants, above what is in the way there, or both."""
+    if not site.horizon:
+        return limits.altitude
+    return np.maximum(limits.altitude if site.with_lowest else 0, _horizon(_azimuth(vectors, turn, site), site) + site.offset)
+
+
 def sky(site: Site, start: date) -> Sky:
     # Two requests at once would otherwise both work out the same year
     with _lock:
-        return _year(site, start)
+        return _year(Site(site.latitude, site.longitude), start)
 
 
 @lru_cache(maxsize=4)
@@ -149,6 +174,7 @@ def _sky(site: Site, start: date, nights: int) -> Sky:
 
 class Track(NamedTuple):
     altitude: np.ndarray
+    lowest: np.ndarray  # altitude that is needed in this direction. One number without a horizon
     moon_distance: np.ndarray  # degrees
     dark: np.ndarray
     clear: np.ndarray  # dark, high enough and without the moon
@@ -162,9 +188,10 @@ def track(s: Sky, site: Site, ra: float, dec: float, limits: Limits, steps=slice
     from_full = (180 - s.moon_from_sun[steps]) / 180 * HALF_MONTH
     needed = limits.moon_distance / (1 + (from_full / limits.moon_width) ** 2)
     dark = s.sun_altitude[steps] < TWILIGHTS[limits.twilight]
-    possible = dark & (altitude >= limits.altitude)
+    needed_altitude = lowest(target, s.turn[steps], site, limits)
+    possible = dark & (altitude >= needed_altitude)
     moon_ok = (s.moon_altitude[steps] < 0) | (distance >= needed)
-    return Track(altitude, distance, dark, possible & moon_ok, possible & ~moon_ok)
+    return Track(altitude, needed_altitude, distance, dark, possible & moon_ok, possible & ~moon_ok)
 
 
 def _lit(moon_from_sun) -> np.ndarray:
@@ -256,11 +283,17 @@ def night(site: Site, ra: float, dec: float, when: date, start: date, limits: Li
     use = np.flatnonzero(t.clear | t.moonlit)
     middle = int(use[len(use) // 2]) if len(use) else STEPS // 2
     top = int(dark[np.argmax(t.altitude[dark])]) if len(dark) else None
+    azimuth = _azimuth(s.to_date @ erfa.s2c(math.radians(ra), math.radians(dec)), s.turn[steps][shown], site)
+    tenths = lambda values: np.round(values, 1).tolist()
     return {
         'date': when.isoformat(),
         'times': [time(i) for i in range(*shown.indices(STEPS))],
-        'target': np.round(t.altitude[shown], 1).tolist(),
-        'moon': np.round(moon[shown], 1).tolist(),
+        'target': tenths(t.altitude[shown]),
+        'azimuth': tenths(azimuth),
+        # What is in the way where the target is, and the altitude it needs there
+        'horizon': tenths(_horizon(azimuth, site)) if site.horizon else None,
+        'lowest': tenths(t.lowest[shown]) if site.horizon else None,
+        'moon': tenths(moon[shown]),
         'twilight': {name: spans(sun < altitude) for name, altitude in TWILIGHTS.items()},
         'dark': spans(t.dark), 'clear': spans(t.clear), 'moonlit': spans(t.moonlit),
         'clear_hours': round(float(t.clear.sum()) * STEP / 60, 2),
@@ -270,6 +303,55 @@ def night(site: Site, ra: float, dec: float, when: date, start: date, limits: Li
         'moon_distance': round(float(t.moon_distance[middle])),
         'moon_up': spans((moon > SUNSET) & (sun < SUNSET)),
     }
+
+
+def tonight(site: Site, now: Optional[datetime] = None) -> Dict:
+    """The sun and the moon in the night that is under way or comes next. What doesn't happen in it is None."""
+    zone = ZoneInfo(time_zone(site))
+    now = now or datetime.now(zone)
+    mjd_now = now.timestamp() / 86400 + MJD_1970
+    first = (now.astimezone(zone) - timedelta(hours=12)).date()
+    for when in (first, first + timedelta(days=1)):
+        s = _sky(site, when, 2)  # the moon can set after noon
+        one = slice(0, STEPS)
+        down, up = _crossings(s.mjd[one], s.sun_altitude[one], SUNSET)
+        if not up or up[-1] > mjd_now:  # its sunrise is still to come
+            break
+    time = lambda mjd: _time(round(mjd * 1440) / 1440, zone)
+    dark = {}
+    for name, altitude in TWILIGHTS.items():
+        dusk, dawn = _crossings(s.mjd[one], s.sun_altitude[one], altitude)
+        dark[name] = [time(dusk[0]), time(dawn[-1])] if dusk and dawn else None
+    sets, rises = _crossings(s.mjd, s.moon_altitude, SUNSET)
+    evening = down[0] if down else s.mjd[STEPS // 2]
+    after = lambda times: next((time(t) for t in times if t > evening), None)
+    middle = STEPS // 2
+    apart = float(s.moon_from_sun[middle])
+    waxing = bool(s.moon_from_sun[middle + STEPS] > s.moon_from_sun[middle])  # a day later
+    return {'date': when.isoformat(), 'sunset': time(down[0]) if down else None, 'sunrise': time(up[-1]) if up else None, 'dark': dark,
+            'moon': {'lit': round(float(_lit(apart))), 'waxing': waxing, 'name': _phase(apart, waxing), 'rise': after(rises), 'set': after(sets)}}
+
+
+def _phase(apart: float, waxing: bool) -> str:
+    """Name for how many degrees the moon is from the sun."""
+    if apart < 10:
+        return 'New moon'
+    if apart > 170:
+        return 'Full moon'
+    if 84 <= apart <= 96:
+        return 'First quarter' if waxing else 'Last quarter'
+    return f"{'Waxing' if waxing else 'Waning'} {'crescent' if apart < 90 else 'gibbous'}"
+
+
+def _crossings(mjd: np.ndarray, altitude: np.ndarray, level: float) -> tuple:
+    """(times when it goes below this altitude, times when it comes above it)."""
+    above = altitude >= level
+    result = []
+    for before in (True, False):
+        i = np.flatnonzero((above[:-1] == before) & (above[1:] != before))
+        share = (level - altitude[i]) / (altitude[i + 1] - altitude[i])
+        result.append((mjd[i] + share * (mjd[i + 1] - mjd[i])).tolist())
+    return tuple(result)
 
 
 def _runs(mask: np.ndarray) -> List[tuple]:

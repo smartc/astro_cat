@@ -6,7 +6,8 @@ import asyncio
 import logging
 import re
 from datetime import date
-from typing import List, Literal
+from typing import List, Literal, Optional, Union
+from zoneinfo import ZoneInfo
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -16,16 +17,19 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+import horizons
 import planner
+import sites
 import sky_catalog
+import sky_forecast
 import sky_solver
 import sky_survey
 import star_field
 import suggestions
-from models import Camera, FitsFile, Telescope
+from models import Camera, FitsFile, ObservingSite, Telescope
 from web.dependencies import get_db_service, get_db_session
 from web.routes.overview import display_name, light_frames
-from web.routes.sites import find_site, show_sites
+from web.routes.sites import find_horizon, find_site, show_sites
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +54,7 @@ class LimitValues(BaseModel):
 class Wish(LimitValues):
     """What to suggest targets for."""
     site: int
+    horizon: Optional[int] = None
     camera: str
     telescope: str
     start: date  # of the year that the planner shows
@@ -61,17 +66,32 @@ class Wish(LimitValues):
     faintest: int = Field(suggestions.FAINT, ge=1, le=3)
 
 
+class ScoringValues(BaseModel):
+    """See sky_forecast.Scoring."""
+    cloud: float = Field(ge=0, le=100)
+    transparency: int = Field(ge=1, le=5)
+    hours: int = Field(ge=1, le=16)
+    alone: int = Field(ge=0, le=12)
+    rdps: int = Field(ge=0, le=10)
+    ecmwf: int = Field(ge=0, le=10)
+    hrrr: int = Field(ge=0, le=10)
+
+
 class Question(LimitValues):
     """A target, the first night of the year to look at, and the limits to try."""
     site: int
+    horizon: Optional[int] = None
     ra: float = Field(ge=0, lt=360)
     dec: float = Field(ge=-90, le=90)
     start: date
 
 
-def _site(site_id: int, db: Session) -> planner.Site:
-    site = find_site(site_id, db)
-    return planner.Site(site.latitude, site.longitude)
+def _site(asked: Union[Wish, Question], db: Session) -> planner.Site:
+    site = find_site(asked.site, db)
+    if asked.horizon is None:
+        return planner.Site(site.latitude, site.longitude)
+    horizon = find_horizon(asked.horizon, site, db)
+    return planner.Site(site.latitude, site.longitude, horizons.around(horizons.points_of(horizon)), horizon.offset or 0, bool(horizon.with_lowest))
 
 
 @router.get("")
@@ -127,7 +147,7 @@ def get_suggestions(wish: Wish = Query(), db: Session = Depends(get_db_session))
     if not set(catalogs) <= set(suggestions.CATALOGS):
         raise HTTPException(status_code=422, detail="Unknown catalog")
     frame = suggestions.frame_of(camera.x_pixels, camera.y_pixels, camera.pixel_size, telescope.focal_length)
-    targets, counts = suggestions.suggest(_site(wish.site, db), wish.limits(), frame, kinds, _shots(db), wish.start, wish.first,
+    targets, counts = suggestions.suggest(_site(wish, db), wish.limits(), frame, kinds, _shots(db), wish.start, wish.first,
                                           wish.nights, wish.shot, wish.faintest, catalogs)
     return {'frame': {'long': round(frame.long, 1), 'short': round(frame.short, 1)}, 'targets': targets,
             'catalogs': [{'value': name, 'count': count} for name, count in counts.items()]}
@@ -136,6 +156,48 @@ def get_suggestions(wish: Wish = Query(), db: Session = Depends(get_db_session))
 @router.put("/limits")
 def set_limits(values: LimitValues, db_service=Depends(get_db_service)) -> dict:
     planner.save_limits(db_service, values.limits())
+    return values.model_dump()
+
+
+@router.get("/tonight")
+def get_tonight(site: Optional[int] = None, db: Session = Depends(get_db_session)) -> dict:
+    """The sun and the moon at a location, or at the default one. Without any location, `site` is None."""
+    chosen = find_site(site, db) if site is not None else next(iter(sites.all_sites(db)), None)
+    if not chosen:
+        return {'site': None}
+    return {'site': {'id': chosen.id, 'name': chosen.name, 'south': chosen.latitude < 0, 'forecast': bool(chosen.forecast)},
+            **planner.tonight(planner.Site(chosen.latitude, chosen.longitude))}
+
+
+def _chart_of(site: ObservingSite) -> str:
+    return site.chart or sky_forecast.chart_at(site.latitude, site.longitude)
+
+
+@router.get("/forecast/scoring")
+def get_scoring(db_service=Depends(get_db_service)) -> dict:
+    return sky_forecast.load_scoring(db_service)._asdict()
+
+
+@router.get("/forecast/{site_id}")
+def get_forecast(site: ObservingSite = Depends(find_site), db_service=Depends(get_db_service)) -> dict:
+    """The Clear Sky Chart of a location, if the user turned it on."""
+    if not site.forecast:
+        raise HTTPException(status_code=404, detail="The forecast is off for this location")
+    chart = _chart_of(site)
+    try:
+        kept = sky_forecast.load(chart)
+    except sky_forecast.ChartError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    if kept['problem']:
+        logger.warning("Clear Sky Chart %s: %s", chart, kept.get('reason') or kept['problem'])
+    scoring = sky_forecast.load_scoring(db_service)
+    zone = ZoneInfo(planner.time_zone(planner.Site(site.latitude, site.longitude)))
+    return {**sky_forecast.show(kept, scoring, zone), 'page': sky_forecast.page_of(chart)}
+
+
+@router.put("/forecast/scoring")
+def set_scoring(values: ScoringValues, db_service=Depends(get_db_service)) -> dict:
+    sky_forecast.save_scoring(db_service, sky_forecast.Scoring(**values.model_dump()))
     return values.model_dump()
 
 
@@ -205,9 +267,9 @@ async def get_survey_tile(name: str) -> FileResponse:
 
 @router.get("/season")
 def get_season(question: Question = Query(), db: Session = Depends(get_db_session)) -> dict:
-    return planner.season(_site(question.site, db), question.ra, question.dec, question.start, question.limits())
+    return planner.season(_site(question, db), question.ra, question.dec, question.start, question.limits())
 
 
 @router.get("/night/{when}")
 def get_night(when: date, question: Question = Query(), db: Session = Depends(get_db_session)) -> dict:
-    return planner.night(_site(question.site, db), question.ra, question.dec, when, question.start, question.limits())
+    return planner.night(_site(question, db), question.ra, question.dec, when, question.start, question.limits())

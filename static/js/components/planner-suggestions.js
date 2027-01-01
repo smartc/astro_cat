@@ -8,7 +8,7 @@ const PLANNER_CONTRAST = { 1: 'High contrast', 2: 'Medium contrast', 3: 'Low con
 
 const PlannerSuggestions = {
     components: { 'facet-select': FacetSelect },
-    props: { gear: Object, limits: Object, start: String, wishes: Array, list: Object, rig: Object },
+    props: { gear: Object, limits: Object, above: String, start: String, wishes: Array, list: Object, rig: Object },
     emits: ['pick', 'wish', 'rig', 'error'],
 
     data() {
@@ -143,7 +143,7 @@ const PlannerSuggestions = {
             <p v-if="!kinds.length" class="text-gray-600 py-6">Choose at least one kind of target.</p>
             <p v-else-if="!found" class="text-gray-600 py-6">{{ loading ? 'Looking for targets…' : '' }}</p>
             <template v-else>
-                <p class="text-sm text-gray-600">Your frame is {{ Math.round(found.frame.long) }}′ × {{ Math.round(found.frame.short) }}′. Hours are for an average night above {{ limits?.altitude }}°, without looking at the moon.</p>
+                <p class="text-sm text-gray-600">Your frame is {{ Math.round(found.frame.long) }}′ × {{ Math.round(found.frame.short) }}′. Hours are for an average night {{ above }}, without looking at the moon.</p>
                 <p v-if="!found.targets.length" class="py-6 text-gray-700">Nothing fits. Nights may be too short at that time, so try fewer hours needed, a lower altitude or less darkness, or choose more kinds{{ catalogs.length ? ' or catalogs' : '' }}.</p>
                 <div class="planner-ideas">
                     <div v-for="idea in found.targets.slice(0, shown)" :key="idea.name" class="planner-idea" @click="pick(idea)">

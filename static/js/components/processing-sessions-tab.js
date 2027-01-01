@@ -5,7 +5,7 @@
 const ProcessingSessionsTab = {
     components: { 'dash-switch': DashSwitch, 'dash-picture': DashPicture },
 
-    data: () => ({ statuses: [['', 'All'], ...Object.entries(SESSION_STATUS).map(([value, { label }]) => [value, label])] }),
+    data: () => ({ SessionPages, statuses: [['', 'All'], ...Object.entries(SESSION_STATUS).map(([value, { label }]) => [value, label])] }),
 
     template: `
         <div class="space-y-6">
@@ -38,14 +38,14 @@ const ProcessingSessionsTab = {
                         <p class="text-sm">{{ Object.values($root.processingSessionQueryParams()).some(Boolean) ? 'Try other filters' : 'Create your first processing set to get started' }}</p>
                     </div>
                     <div v-else class="space-y-4">
-                        <div v-for="session in processingSessions" :key="session.id" @click="$root.viewProcessingSession(session.id)"
+                        <div v-for="session in processingSessions" :key="session.id" @click="$root.viewProcessingSession(session.id, $root.processingSessionQueryParams())"
                              class="session-row bg-white rounded-lg shadow hover:shadow-md transition-shadow border border-gray-200">
                             <dash-picture :src="session.has_picture ? $root.thumbnail.processingSession(session.id) : null" :alt="'Image from ' + session.name"
                                           :empty="session.darks || session.bias || session.flats ? 'Calibration only' : 'No image'"></dash-picture>
 
                             <div class="session-facts">
                                 <div class="flex flex-wrap items-center gap-2">
-                                    <h3 class="font-semibold text-lg">{{ session.name }}</h3>
+                                    <h3 class="font-semibold text-lg"><a class="hover:underline" :href="$root.processingSetAddress(session.id)" :target="SessionPages.tabOf('processing-set')" @click.stop>{{ session.name }}</a></h3>
                                     <span class="dash-pill" :style="status(session).style">{{ status(session).label }}</span>
                                     <a v-if="/^https?:/.test(session.astrobin_url)" :href="session.astrobin_url" target="_blank" rel="noopener" @click.stop
                                        class="text-sm text-blue-600 hover:underline">AstroBin ↗</a>
@@ -118,6 +118,7 @@ const ProcessingSessionsTab = {
         async updateStatus(session, status) {
             try {
                 await ApiService.processingSessions.updateStatus(session.id, { status });
+                session.status = status;  // the lists take a moment to load again
                 await window.refreshStats();
             } catch (error) {
                 alert(`Failed to update status: ${error.response?.data?.detail || error.message}`);
@@ -133,7 +134,7 @@ const ProcessingSessionsTab = {
         },
 
         openEditor(sessionId, sessionName, event) {
-            event.stopPropagation(); // Prevent modal from opening
+            event.stopPropagation(); // Don't open the set's page
             const url = `/editor?session_id=${sessionId}&session_name=${encodeURIComponent(sessionName)}`;
             window.open(url, '_blank');
         },

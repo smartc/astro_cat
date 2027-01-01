@@ -21,7 +21,7 @@ const ProcessingSessionsComponent = {
         // Loading Methods
         // ==================
         
-        // Query params shared by the list and the detail-modal navigation id list
+        // Query params shared by the list and the previous and next buttons on a set's page
         processingSessionQueryParams() {
             return {
                 status: this.processingSessionStatusFilter || undefined,
@@ -108,20 +108,10 @@ const ProcessingSessionsComponent = {
         //     }
         // },
         
-        async viewProcessingSession(sessionId) {
-            // Get all session IDs matching current filters for navigation
-            try {
-                const idsResponse = await ApiService.processingSessions.getIds(this.processingSessionQueryParams());
-                const allSessionIds = idsResponse.data.session_ids;
-                
-                // Open modal with session IDs for navigation
-                this.$refs.processingDetailsModal.viewProcessingSession(sessionId, allSessionIds);
-            } catch (error) {
-                console.error('Error loading session IDs for navigation:', error);
-                // Fallback: just show current session without navigation
-                this.$refs.processingDetailsModal.viewProcessingSession(sessionId, [sessionId]);
-            }
-        },
+        // list: the filters, when it's opened from the list
+        viewProcessingSession(id, list) { SessionPages.open('processing-set', id, list); },
+
+        processingSetAddress(id) { return SessionPages.address('processing-set', id, this.processingSessionQueryParams()); },
         
         // ==================
         // Pagination

@@ -419,6 +419,9 @@ class FinalImage(Base):
     description = Column(Text)
     masters = Column(Text)  # JSON array
     frames = Column(Text)  # JSON array of the stacked frames' names
+    combinations = Column(Text)  # JSON array of when its exposures were combined
+    likely = Column(Text)  # JSON array of [source, frames], for exposures that the history doesn't lead to
+    left_out = Column(Text)  # JSON object of WBPP's reasons by frame
 
     # For AstroBin
     exposures = Column(Text)  # JSON array of the groups that the user chose
@@ -594,6 +597,21 @@ class ObservingSite(Base):
     latitude = Column(Float, nullable=False)
     longitude = Column(Float, nullable=False)  # east is positive
     is_default = Column(Boolean, nullable=False, default=False)
+    forecast = Column(Boolean)  # show its Clear Sky Chart. See sky_forecast.py
+    chart = Column(String(40))  # name of the chart, if it isn't the one at this position
+
+
+class ObservingHorizon(Base):
+    """What blocks the view at a location, for example from one of its piers."""
+    __tablename__ = 'observing_horizons'
+
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, nullable=False, index=True)
+    name = Column(String(50), nullable=False)
+    file = Column(String(100))  # the name of the file that it came from
+    points = Column(Text, nullable=False)  # JSON: pairs of azimuth and altitude in degrees. See horizons.py
+    offset = Column(Float)  # how many degrees above it a target must be
+    with_lowest = Column(Boolean)  # the planner's lowest altitude counts too
 
 
 class PlannerWishList(Base):

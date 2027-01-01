@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AstroCat</title>
+    
+    <link rel="icon" type="image/png" href="/static/assets/favicon.png">
+    
+    <script src="/static/js/services/login.js"></script>
+    <script src="/static/js/lib/vue.global.prod.js"></script>
+    <script src="/static/js/components/icons.js"></script>
+    <script src="/static/js/components/starfield-background.js"></script> 
+    <script src="/static/js/components/app-header.js"></script>
+    <script src="/static/js/components/app-footer.js"></script>
+    <script src="/static/js/lib/axios.min.js"></script>
+    
+    <!-- Styles -->
+    <link rel="stylesheet" href="/static/css/lib/tailwind.min.css">
+    <link rel="stylesheet" href="/static/css/base.css">
+    <link rel="stylesheet" href="/static/css/buttons.css">
+    <link rel="stylesheet" href="/static/css/tables.css">
+    <link rel="stylesheet" href="/static/css/modals.css">
+    <link rel="stylesheet" href="/static/css/forms.css">
+    <link rel="stylesheet" href="/static/css/filters.css">
+    <link rel="stylesheet" href="/static/css/cards.css">
+    <link rel="stylesheet" href="/static/css/menu.css">
+    <link rel="stylesheet" href="/static/css/dashboard.css">
+
+</head>
+<body class="bg-gray-100">
+    <!-- The page of one imaging session or one processing set. session-page.js chooses by the address -->
+    <div id="app">
+        <app-header></app-header>
+
+        <main class="session-page mx-auto p-6">
+            <session-details ref="page"></session-details>
+        </main>
+
+        <app-footer></app-footer>
+
+        <calibration-modal ref="calibrationModal"></calibration-modal>
+        <calibration-scoring-modal ref="calibrationScoringModal"></calibration-scoring-modal>
+        <processing-session-modals ref="processingModals"></processing-session-modals>
+        <delete-session-dialog ref="deleteSessionDialog"></delete-session-dialog>
+    </div>
+
+    <script src="/static/js/services/api-service.js"></script>
+    <script src="/static/js/services/dialogs.js"></script>
+    <script src="/static/js/services/session-pages.js"></script>
+    <script src="/static/js/services/astrobin.js"></script>
+    <script src="/static/js/components/sky-map.js"></script>
+    <script src="/static/js/components/sky-picture.js"></script>
+    <script src="/static/js/components/frame-quality.js"></script>
+    <script src="/static/js/components/planner-charts.js"></script>
+    <script src="/static/js/components/session-sky.js"></script>
+    <script src="/static/js/components/imaging-session-page.js"></script>
+    <script src="/static/js/components/final-images.js"></script>
+    <script src="/static/js/components/matching-frames.js"></script>
+    <script src="/static/js/components/quality-removal.js"></script>
+    <script src="/static/js/components/processing-set-page.js"></script>
+    <script src="/static/js/components/calibration-modal.js"></script>
+    <script src="/static/js/components/calibration-scoring-modal.js"></script>
+    <script src="/static/js/components/processing-session-modals.js"></script>
+    <script src="/static/js/components/delete-session-dialog.js"></script>
+    <script src="/static/js/session-page.js"></script>
+</body>
+</html>
