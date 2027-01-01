@@ -8,6 +8,10 @@
 - The seasons of projects use N.I.N.A.'s own horizon and the offset of each project. There's a warning when that horizon is different from the one in AstroCat, when an offset isn't in the normal range of the computer, or when a project doesn't use the horizon. A chart shows both horizons, and N.I.N.A.'s can be imported as a new one.
 - Import wish list on the Projects page, which makes the file for Target Scheduler.
 
+### Changed
+
+- The header shows only the logo, without the name beside it.
+
 ### Fixed
 
 - Exported horizons had walls that N.I.N.A. turned into slopes, because it keeps only one of two points at the same azimuth. They are now a hundredth of a degree apart. Export your horizons again and load them in N.I.N.A.
