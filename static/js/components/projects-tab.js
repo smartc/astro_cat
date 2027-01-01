@@ -225,11 +225,11 @@ const ProjectsTab = {
         },
         toggle(project) { this.open = this.open.includes(project.id) ? this.open.filter(id => id !== project.id) : [...this.open, project.id]; },
         // A project's only target is open at once
-        targetOpen(project, target) { return this.targets[`${project.id} ${target.name}`] ?? project.targets.length === 1; },
+        targetOpen(project, target) { return this.targets[`${project.id} ${target.name}`] ?? project.parts.length === 1; },
         toggleTarget(project, target) { this.targets[`${project.id} ${target.name}`] = !this.targetOpen(project, target); },
         // The targets that are left, if each has a season of its own
         parts(project) {
-            const planned = project.apart ? project.targets.filter(t => t.season) : [], left = planned.filter(t => t.left);
+            const planned = project.apart ? project.parts.filter(t => t.season) : [], left = planned.filter(t => t.left);
             return project.apart ? (left.length ? left : planned) : [project];
         },
         days(project) { return Math.min(999, ...this.parts(project).map(p => p.season?.days ?? 999)); },
@@ -291,7 +291,7 @@ const ProjectsTab = {
                 case 'empty': return { text: 'No exposure plans', color: '#4b5563', why: '' };
                 case 'never': return { text: 'Never high enough', color: '#b91c1c', why: 'With its horizon and offset' };
                 case 'waiting': return { text: 'Out of season', color: '#4b5563', why: `Starts ${projectDate(p.starts || p.season.first)}` };
-                case 'partly': return { text: 'Partly in season', color: '#374151', why: `${p.now} of ${p.parts} targets` };
+                case 'partly': return { text: 'Partly in season', color: '#374151', why: `${p.now} of ${p.of} targets` };
                 case 'this_season': return { text: 'Finishes this season', color: '#1e40af', why: [`About ${projectDate(p.finish)}`, ends].filter(Boolean).join(', ') };
                 case 'next_season': return { text: 'Needs another season', color: '#92400e', why: [`${projectHours(p.short)} short`, ends].filter(Boolean).join(', ') };
                 default: return { text: ends ? ends[0].toUpperCase() + ends.slice(1) : 'In season', color: '#374151', why: '' };
@@ -301,12 +301,12 @@ const ProjectsTab = {
         plan(e) { return `${e.taken} of ${e.desired}` + (e.left ? `, ${e.left} left` : ''); },
         isMosaic(p) { return p.mosaic && p.targets.length > 1; },
         // All panels as one target, named by what their names have in common
-        openMosaic(computer, project) {
-            const names = project.targets.map(t => t.name), first = names[0];
+        openMosaic(computer, project, { targets } = project) {
+            const names = targets.map(t => t.name), first = names[0];
             let n = 0;
             while (n < first.length && names.every(name => name[n] === first[n])) n++;
             const name = first.slice(0, n).replace(/[\s\-_(#]*(panel|pane|p)?[\s\-_(#]*$/i, '') || project.name;
-            const mosaic = project.targets.map(({ ra, dec, rotation }) => ({ ra, dec, rotation })), { ra, dec } = mosaicAxes(mosaic);
+            const mosaic = targets.map(({ ra, dec, rotation }) => ({ ra, dec, rotation })), { ra, dec } = mosaicAxes(mosaic);
             const { telescope, camera } = computer.profiles.find(p => p.name === project.profile) || {};
             this.$root.openPlanner({ key: null, name, ra, dec, mosaic, telescope, camera });
         },
@@ -369,20 +369,24 @@ const ProjectsTab = {
                     <div v-if="open.includes(p.id)" class="project-detail">
                         <p v-if="isMosaic(p)" class="mb-3"><button type="button" class="link" @click="openMosaic(c, p)">Open the whole mosaic in Planner</button></p>
                         <p v-for="caution in p.cautions" :key="caution" class="project-caution">{{ caution }}</p>
-                        <div v-for="t in p.targets" :key="t.name" class="project-target">
+                        <div v-for="t in p.parts" :key="t.name" class="project-target">
                             <div class="project-row">
-                                <div class="name"><button type="button" :aria-expanded="targetOpen(p, t)" @click="toggleTarget(p, t)"><span class="arrow" aria-hidden="true">{{ targetOpen(p, t) ? '▾' : '▸' }}</span><strong>{{ t.name }}</strong></button>
-                                    <button type="button" class="link" :aria-label="'Open ' + t.name + ' in Planner'" @click="openPlanner(t)">{{ isMosaic(p) ? 'Open this panel' : 'Open in Planner' }}</button></div>
+                                <div class="name"><button type="button" :aria-expanded="targetOpen(p, t)" @click="toggleTarget(p, t)"><span class="arrow" aria-hidden="true">{{ targetOpen(p, t) ? '▾' : '▸' }}</span><span><strong>{{ t.name }}</strong><template v-if="t.mosaic"> · {{ t.targets.length }} panels</template></span></button>
+                                    <button v-if="t.mosaic" type="button" class="link" @click="openMosaic(c, p, t)">Open the mosaic in Planner</button>
+                                    <button v-else type="button" class="link" :aria-label="'Open ' + t.name + ' in Planner'" @click="openPlanner(t.targets[0])">{{ isMosaic(p) ? 'Open this panel' : 'Open in Planner' }}</button></div>
                                 <div class="taken"><div class="project-bar"><i :style="{ width: percent(t.taken, t.goal) }"></i></div><small>{{ projectHours(t.taken) }} of {{ projectHours(t.goal) }}<template v-if="nights(t)">, {{ nights(t) }}</template></small></div>
                                 <div class="season" aria-hidden="true"><i v-if="seasonBar(t)" class="open" :style="seasonBar(t)"></i><i v-if="t.state === 'active' && partNeed(t)" class="need" :style="partNeed(t)"></i></div>
                                 <div class="verdict"><template v-if="!t.active">Turned off</template><template v-else-if="p.apart"><strong :style="{ color: verdict(t).color }">{{ verdict(t).text }}</strong><span v-if="t.closing" class="project-mark">Closing soon</span><small>{{ verdict(t).why }}</small></template></div>
                             </div>
                             <template v-if="targetOpen(p, t)">
-                            <div v-for="(e, i) in t.plans" :key="i" class="project-plan">
+                            <template v-for="one in t.targets" :key="one.name">
+                            <p v-if="t.mosaic" class="project-panel"><strong>{{ one.name }}</strong><template v-if="!one.active"> (turned off)</template> <button type="button" class="link" :aria-label="'Open ' + one.name + ' in Planner'" @click="openPlanner(one)">Open this panel</button></p>
+                            <div v-for="(e, i) in one.plans" :key="i" class="project-plan">
                                 <span class="template">{{ e.template }}</span><span class="exposure">{{ e.filter }}, {{ e.exposure }} s</span>
                                 <span class="project-bar"><i :style="{ width: percent(e.taken, e.desired) }"></i></span><span class="count">{{ plan(e) }}</span>
                             </div>
-                            <p v-if="!t.plans.length" class="text-gray-600">No exposure plans.</p>
+                            <p v-if="!one.plans.length" class="project-plan text-gray-600">No exposure plans.</p>
+                            </template>
                             </template>
                         </div>
                     </div>

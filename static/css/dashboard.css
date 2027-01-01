@@ -548,6 +548,8 @@ section[aria-label="Matching frames"] { scroll-margin-top: 9rem; }
 .project-plan .template { flex: 0 0 190px; }
 .project-plan .exposure { flex: 0 0 150px; color: #4b5563; }
 .project-plan { padding-left: 20px; }
+.project-panel { padding: 8px 0 2px 20px; }
+.project-panel .link { margin-left: 12px; font-size: 0.8125rem; }
 .project-plan .project-bar { flex: 1 1 160px; }
 .project-plan .count { flex: 0 0 150px; }
 @media (max-width: 759px) {

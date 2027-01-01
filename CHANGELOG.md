@@ -9,7 +9,7 @@
 - The seasons of projects use N.I.N.A.'s own horizon and the offset of each project. There's a warning when that horizon is different from the one in AstroCat, when an offset isn't in the normal range of the computer, or when a project doesn't use the horizon. A chart shows both horizons, and N.I.N.A.'s can be imported as a new one.
 - In the framing of a target on a wish list, "Back to the saved position" goes back to where you saved it, not to the position in the catalog.
 - Move or copy a target to another wish list.
-- Each target of a project has its own season and forecast, unless it's a panel of a mosaic, and the project sums them up.
+- Each target of a project has its own season and forecast, unless it's a panel of a mosaic, and the project sums them up. Targets named like "M42 Panel 1" and "M42 Panel 2" are a mosaic, also in a project with other targets.
 - Wish lists have a description, and can be for broadband, narrowband or combined targets, as Target Scheduler takes the exposure plans of one target template for each import. After the download for Target Scheduler, one click removes the downloaded targets from the list. The type of each row in the file is now the target's name, so Target Scheduler can import one target of a list.
 
 ### Changed

@@ -197,19 +197,25 @@ def _lights(db, since: date) -> list:
 
 
 def gear(profile: dict, lights: list) -> Optional[tuple]:
-    """The camera and telescope of a profile: those of the frames at its targets with its filters and exposures."""
+    """The camera and telescope of a profile: those of the frames at its targets with its filters and exposures.
+
+    Each project has one vote, as one with thousands of frames from another telescope would decide alone.
+    """
     frames = defaultdict(list)
     for f in lights:
         frames[f[3]].append(f)
     votes = Counter()
     for project in profile['projects']:
+        found = Counter()
         for t in project['Targets']:
             ra, dec = t['RA'] * 15, t['Dec']
             for plan in t['ExposurePlan']:
                 if plan['Acquired']:
                     # Color cameras have no filter in the headers
-                    votes.update((f[0], f[1]) for f in frames[float(plan['Exposure'])]
+                    found.update((f[0], f[1]) for f in frames[float(plan['Exposure'])]
                                  if f[2] in ('', plan['FilterName'].strip().lower()) and abs(f[5] - dec) < NEAR and abs((f[4] - ra + 180) % 360 - 180) * math.cos(math.radians(dec)) < NEAR)
+        for rig, count in found.items():
+            votes[rig] += count / found.total()
     return votes.most_common(1)[0][0] if votes else None
 
 
@@ -316,6 +322,28 @@ def _totals(plans: List[dict]) -> dict:
             'verdict': 'empty' if not plans else None if left else 'done'}
 
 
+# "M42 Panel 1" and "M42 Panel 2" are a mosaic of M42. N.I.N.A. and AstroCat name panels like this
+PANEL = re.compile(r'(.+?)[\s_(#-]*\bpanel\b[\s_#-]*\d+\)?\s*', re.IGNORECASE)
+
+
+def _groups(project: dict, targets: List[dict]) -> List[dict]:
+    """What a project images: single targets, and mosaics with their panels."""
+    groups = {}
+    for i, t in enumerate(targets):
+        panel = PANEL.fullmatch(t['name'])
+        groups.setdefault(panel[1].lower() if panel else i, []).append((panel[1] if panel else t['name'], t))
+    # Without such names, only the project says that it's a mosaic
+    if project['Mosaic'] and len(groups) == len(targets) > 1 and not any(PANEL.fullmatch(t['name']) for t in targets):
+        groups = {'': [(project['Name'], t) for t in targets]}
+    return [_group(found[0][0] if len(found) > 1 else found[0][1]['name'], [t for _, t in found]) for found in groups.values()]
+
+
+def _group(name: str, targets: List[dict]) -> dict:
+    wanted = [t for t in targets if t['active']]
+    return {'name': name, 'mosaic': len(targets) > 1, 'active': bool(wanted), 'targets': targets,
+            'state': targets[0]['state'], 'priority': targets[0]['priority'], **_totals([p for t in wanted for p in t['plans']])}
+
+
 def _project(project: dict, profile: dict, computer, place, horizon, limits, today: date) -> dict:
     common = {'state': project['State'].lower(), 'priority': project['Priority']}
     targets = []
@@ -325,23 +353,25 @@ def _project(project: dict, profile: dict, computer, place, horizon, limits, tod
             targets.append({'name': t['Name'], 'ra': t['RA'] * 15, 'dec': t['Dec'], 'rotation': t['Rotation'], 'active': t['Active'], 'plans': plans,
                             **common, **_totals(plans)})
     wanted = [t for t in targets if t['active']]
-    result = {'id': project['Id'], 'name': project['Name'], 'profile': profile['name'], **common, 'mosaic': project['Mosaic'], 'targets': targets,
-              **_totals([p for t in wanted for p in t['plans']]), 'apart': False,
+    groups = _groups(project, targets)
+    # The parts are what the page lists. The panels of a mosaic have the same season, and other targets have one each
+    mosaic = len(groups) == 1 and groups[0]['mosaic']
+    result = {'id': project['Id'], 'name': project['Name'], 'profile': profile['name'], **common, 'mosaic': mosaic, 'targets': targets,
+              'parts': [_group(t['name'], [t]) for t in targets] if mosaic else groups,
+              **_totals([p for t in wanted for p in t['plans']]),
               'cautions': _cautions(project, computer) if common['state'] in ('active', 'draft') else []}
-    planned = [t for t in wanted if t['plans']]
-    # The panels of a mosaic have the same season, and other targets have one each
-    result['apart'] = len(planned) > 1 and not project['Mosaic']
-    if place and result['apart']:
-        for t in planned:
-            t['season'] = _season(project, t, place, horizon, limits, today)
-    elif place and wanted:
-        result['season'] = _season(project, next((t for t in wanted if t['left']), wanted[0]), place, horizon, limits, today)
+    planned = [g for g in groups if g['active'] and g['verdict'] != 'empty']
+    result['apart'] = len(planned) > 1
+    for part in planned if result['apart'] else [result]:
+        active = [t for t in part['targets'] if t['active']]
+        if place and active:
+            part['season'] = _season(project, next((t for t in active if t['left']), active[0]), place, horizon, limits, today)
     return result
 
 
 def _parts(project: dict) -> List[dict]:
-    """What the forecast looks at: the targets of a project if each has a season of its own, or else the project."""
-    return [t for t in project['targets'] if t['active'] and t['plans']] if project['apart'] else [project]
+    """What the forecast looks at: the parts of a project if each has a season of its own, or else the project."""
+    return [p for p in project['parts'] if p['active'] and p['verdict'] != 'empty'] if project['apart'] else [project]
 
 
 def _sum_up(project: dict) -> None:
@@ -352,7 +382,7 @@ def _sum_up(project: dict) -> None:
     found = {t['verdict'] for t in parts}
     project['closing'] = any(t.get('closing') for t in parts)
     project['now'] = sum(t['verdict'] not in ('waiting', 'never') for t in parts)
-    project['parts'] = len(parts)
+    project['of'] = len(parts)
     if all('nights' in t for t in parts):
         project['nights'] = sum(t['nights'] for t in parts)
     if len(found) == 1:
