@@ -79,11 +79,19 @@ const ImportWishList = {
 const ProjectsTab = {
     components: { 'dash-switch': DashSwitch, 'import-wish-list': ImportWishList },
 
-    data: () => ({ computers: null, today: '', reading: false, error: '', computer: '', which: 'active', open: [], importing: false, projectHours }),
+    data: () => ({ computers: null, today: '', reading: false, error: '', profile: '', which: 'active', open: [], importing: false, projectHours }),
 
     computed: {
-        shown() { return this.computers.filter(c => !this.computer || c.name === this.computer); },
-        choices() { return [['', 'All'], ...this.computers.map(c => [c.name, c.name])]; },
+        // The forecast still counts the other profiles of the computer, as they share its nights
+        shown() {
+            if (!this.profile) return this.computers;
+            return this.computers.filter(c => c.id === this.chosen?.computer).map(c => {
+                const projects = c.projects.filter(p => p.profile === this.chosen.name);
+                return { ...c, projects, profile: this.chosen, left: projects.reduce((sum, p) => sum + (p.state === 'active' ? p.left : 0), 0) };
+            });
+        },
+        profiles() { return this.computers.flatMap(c => c.profiles.map(p => ({ key: `${c.id} ${p.name}`, computer: c.id, where: c.name, name: p.name, in_use: p.in_use }))); },
+        chosen() { return this.profiles.find(p => p.key === this.profile); },
 
         // The months of the chart, each with the part of the width that it has
         months() {
@@ -139,7 +147,7 @@ const ProjectsTab = {
         show({ computers, today }) {
             this.today = today;
             this.computers = computers;
-            if (!computers.some(c => c.name === this.computer)) this.computer = '';
+            if (!this.chosen) this.profile = '';
         },
 
         // The ones to work on first, in the order that the forecast takes them
@@ -164,13 +172,14 @@ const ProjectsTab = {
         },
         // By the clock of N.I.N.A.'s computer. Only a plan that isn't over yet
         tonight(computer) {
+            if (computer.profile && !computer.profile.in_use) return 'This profile isn\'t in use';
             if (!computer.tonight) return 'Not known';
             const plan = computer.tonight.filter(part => part.end.slice(0, 10) >= this.today);
             return plan.map(part => `${part.name} ${part.start.slice(11, 16)}–${part.end.slice(11, 16)}`).join(', ') || 'Nothing planned';
         },
         pace(computer) {
             if (!computer.pace) return 'Not enough frames yet to know the pace';
-            return `About ${computer.pace.week} h a week and ${computer.pace.night} h a night. ${projectHours(computer.left)} left.`;
+            return `About ${computer.pace.week} h a week and ${computer.pace.night} h a night${computer.profile && computer.profiles.length > 1 ? ', with all profiles' : ''}. ${projectHours(computer.left)} left.`;
         },
         horizonCaution({ name, horizon }) {
             if (horizon.apart) {
@@ -217,7 +226,10 @@ const ProjectsTab = {
             <div class="flex flex-wrap items-center gap-3 mb-5">
                 <div style="flex: 1 1 300px"><h2 class="text-2xl font-bold text-gray-800">Projects</h2><p v-if="computers?.length" class="text-sm text-gray-600">{{ summary }}</p></div>
                 <template v-if="computers?.length">
-                    <dash-switch v-if="computers.length > 1" v-model="computer" :options="choices" label="Computer"></dash-switch>
+                    <select v-if="profiles.length > 1" v-model="profile" class="dash-button projects-profile" aria-label="Profile">
+                        <option value="">All profiles</option>
+                        <option v-for="p in profiles" :key="p.key" :value="p.key">{{ p.where }}: {{ p.name }}</option>
+                    </select>
                     <dash-switch v-model="which" :options="[['active', 'Active'], ['all', 'All states']]" label="Projects to show"></dash-switch>
                     <button type="button" class="dash-button" :disabled="reading" @click="refresh">{{ reading ? 'Reading…' : 'Refresh' }}</button>
                 </template>

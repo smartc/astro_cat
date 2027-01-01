@@ -4,7 +4,7 @@
 
 ### Added
 
-- Projects page for Target Scheduler in N.I.N.A.: the projects, targets and exposure plans on each computer, tonight's plan, and how much is left. It shows whether each project should finish this season at your average pace, needs another season or is out of season, and about how many nights it needs. AstroCat only reads, and keeps the last answers for when a computer is off. Add the computers on the Configuration page.
+- Projects page for Target Scheduler in N.I.N.A.: the projects, targets and exposure plans on each computer, tonight's plan, and how much is left. It shows whether each project should finish this season at your average pace, needs another season or is out of season, and about how many nights it needs. AstroCat only reads, and keeps the last answers for when a computer is off. You can look at one profile at a time. Add the computers on the Configuration page.
 - The seasons of projects use N.I.N.A.'s own horizon and the offset of each project. There's a warning when that horizon is different from the one in AstroCat, when an offset isn't in the normal range of the computer, or when a project doesn't use the horizon.
 - Import wish list on the Projects page, which makes the file for Target Scheduler.
 
