@@ -235,16 +235,18 @@ def _altitude(points, azimuth: float) -> float:
 
 
 def compare(theirs, ours) -> Optional[dict]:
-    """Where N.I.N.A.'s horizon is most different from the one here, if it matters."""
+    """Where N.I.N.A.'s horizon is most different from the one here, if it is.
+
+    It's minor when it only differs in narrow stretches, such as beside a wall.
+    """
     theirs, ours = horizons.around(tuple(map(tuple, theirs))), horizons.around(tuple(map(tuple, ours)))
     apart = [(a, _altitude(theirs, a), _altitude(ours, a)) for a in range(360)]
-    # A wall that is off by a few degrees sideways doesn't matter, so most of a stretch must differ
-    wide = [(a, t, o) for a, t, o in apart if abs(t - o) > DIFFERENT
-            and all(abs(apart[(a + n) % 360][1] - apart[(a + n) % 360][2]) > DIFFERENT for n in (-4, 4))]
-    if not wide:
+    far = [(a, t, o) for a, t, o in apart if abs(t - o) > DIFFERENT]
+    wide = [(a, t, o) for a, t, o in far if all(abs(apart[(a + n) % 360][1] - apart[(a + n) % 360][2]) > DIFFERENT for n in (-4, 4))]
+    if len(far) < 3:
         return None
-    a, t, o = max(wide, key=lambda p: abs(p[1] - p[2]))
-    return {'azimuth': a, 'side': SIDES[round(a / 45) % 8], 'theirs': round(t), 'ours': round(o), 'degrees': len(wide)}
+    a, t, o = max(wide or far, key=lambda p: abs(p[1] - p[2]))
+    return {'azimuth': a, 'side': SIDES[round(a / 45) % 8], 'theirs': round(t), 'ours': round(o), 'degrees': len(wide or far), 'minor': not wide}
 
 
 def only_walls(theirs, ours) -> bool:

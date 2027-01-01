@@ -553,3 +553,4 @@ section[aria-label="Matching frames"] { scroll-margin-top: 9rem; }
 .scheduler .link.text-red-700 { color: #b91c1c; }
 .projects-profile { max-width: 100%; margin-top: 6px; justify-content: flex-start; }
 .project-caution .link { color: inherit; font-weight: 600; }
+.project-caution.quiet { padding: 0; background: none; color: #4b5563; }

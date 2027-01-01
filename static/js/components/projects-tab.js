@@ -313,7 +313,8 @@ const ProjectsTab = {
         },
         horizonCaution({ name, horizon }) {
             if (horizon.apart) {
-                const { side, azimuth, theirs, ours, walls } = horizon.apart;
+                const { side, azimuth, theirs, ours, walls, minor } = horizon.apart;
+                if (minor && !walls) return `N.I.N.A.'s horizon on ${name} differs from ${horizon.name} here in a few narrow stretches, most of all in the ${side}. At azimuth ${azimuth}° it is ${theirs}° in N.I.N.A. and ${ours}° here. This page uses N.I.N.A.'s.`;
                 if (walls) return `N.I.N.A. on ${name} has the same points as ${horizon.name} here, but turns its walls into slopes. At azimuth ${azimuth}°, in the ${side}, that is ${theirs}° instead of ${ours}°. This page uses N.I.N.A.'s.`;
                 return `N.I.N.A.'s horizon on ${name} isn't like ${horizon.name} here. The biggest difference is in the ${side}, at azimuth ${azimuth}°: ${theirs}° in N.I.N.A. and ${ours}° here. This page uses N.I.N.A.'s.`;
             }
@@ -394,7 +395,7 @@ const ProjectsTab = {
                     <div style="flex: 1 1 240px"><strong>Average pace</strong><p class="text-gray-600">{{ pace(c) }}</p></div>
                 </div>
                 <p v-if="c.error && c.read_at && !c.offline" class="project-caution">{{ c.error }} This is what it had when it was last read.</p>
-                <p v-if="c.projects.length && horizonCaution(c)" class="project-caution">{{ horizonCaution(c) }} <button v-if="c.horizon.apart" type="button" class="link" :aria-expanded="overlays.includes(c.id)" @click="overlay(c)">{{ overlays.includes(c.id) ? 'Hide the chart' : 'Compare or import' }}</button></p>
+                <p v-if="c.projects.length && horizonCaution(c)" class="project-caution" :class="{ quiet: c.horizon.apart?.minor && !c.horizon.apart.walls }">{{ horizonCaution(c) }} <button v-if="c.horizon.apart" type="button" class="link" :aria-expanded="overlays.includes(c.id)" @click="overlay(c)">{{ overlays.includes(c.id) ? 'Hide the chart' : 'Compare or import' }}</button></p>
                 <horizon-overlay v-if="c.horizon.apart && overlays.includes(c.id)" :computer="c" @imported="imported(c, $event)"></horizon-overlay>
 
                 <p v-if="!projects(c).length && c.read_at" class="text-sm text-gray-600">No active projects.</p>
