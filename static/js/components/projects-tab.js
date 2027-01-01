@@ -171,9 +171,10 @@ const ProjectsTab = {
         // What is known at once, and then what the computers say now
         async load() {
             this.error = '';
+            // On their own, as they don't need the computers
+            if (!WishLists.lists.length) WishLists.load().catch(() => { this.error = 'The wish lists could not be loaded.'; });
             try {
                 this.show((await ApiService.projects.get()).data);
-                if (this.on && !WishLists.lists.length) await WishLists.load();
             } catch (e) {
                 this.error = 'The projects could not be loaded.';
                 return;
@@ -214,7 +215,7 @@ const ProjectsTab = {
 
         // The ones to work on first, in the order that the forecast takes them
         projects(computer) {
-            const order = { this_season: 0, next_season: 0, unknown: 0, partly: 0, waiting: 1, never: 2, empty: 3, done: 4 };
+            const order = { this_season: 0, next_season: 0, unknown: 0, partly: 0, waiting: 1, never: 2, off: 3, empty: 3, done: 4 };
             return computer.projects.filter(p => this.which === 'all' || p.state === 'active').sort((a, b) =>
                 (a.state !== 'active') - (b.state !== 'active') || (order[a.verdict] ?? 0) - (order[b.verdict] ?? 0) || b.priority - a.priority
                 || this.days(a) - this.days(b) || a.name.localeCompare(b.name));
@@ -228,6 +229,9 @@ const ProjectsTab = {
             const planned = project.apart ? project.parts.filter(t => t.season) : [], left = planned.filter(t => t.left);
             return project.apart ? (left.length ? left : planned) : [project];
         },
+        others(computer) { return this.which === 'all' ? 0 : computer.projects.filter(p => p.state !== 'active').length; },
+        // Not imaged any more
+        dim(p) { return p.state !== 'active' || p.active === false || ['done', 'off'].includes(p.verdict); },
         days(project) { return Math.min(999, ...this.parts(project).map(p => p.season?.days ?? 999)); },
         overlay({ id }) { this.overlays = this.overlays.includes(id) ? this.overlays.filter(other => other !== id) : [...this.overlays, id]; },
         imported({ id }, projects) {
@@ -250,7 +254,8 @@ const ProjectsTab = {
             return plan.map(part => `${part.name} ${part.start.slice(11, 16)}–${part.end.slice(11, 16)}`).join(', ') || 'Nothing planned';
         },
         pace(computer) {
-            if (!computer.pace) return computer.profiles.some(p => p.camera) ? 'Not enough frames yet to know the pace' : 'Not known, as no profile has a camera and telescope of AstroCat in its name';
+            if (!computer.profiles.length) return 'Not known';
+            if (!computer.pace) return computer.profiles.some(p => p.camera) ? 'Not enough frames yet to know the pace' : 'Not known, as AstroCat doesn\'t know the camera and telescope. Choose them on the Configuration page';
             return `About ${computer.pace.week} h a week and ${computer.pace.night} h a night${computer.profile && computer.profiles.length > 1 ? ', with all profiles' : ''}. ${projectHours(computer.left)} left.`;
         },
         horizonCaution({ name, horizon }) {
@@ -284,6 +289,7 @@ const ProjectsTab = {
             const ends = p.season && !p.season.all_year && p.season.now ? `season ends ${projectDate(p.season.last)}` : '';
             switch (p.verdict) {
                 case 'done': return { text: 'Goal reached', color: '#166534', why: 'Still active in Target Scheduler' };
+                case 'off': return { text: 'Targets turned off', color: '#4b5563', why: 'All of them' };
                 case 'empty': return { text: 'No exposure plans', color: '#4b5563', why: '' };
                 case 'never': return { text: 'Never high enough', color: '#b91c1c', why: 'With its horizon and offset' };
                 case 'waiting': return { text: 'Out of season', color: '#4b5563', why: `Starts ${projectDate(p.starts || p.season.first)}` };
@@ -313,7 +319,7 @@ const ProjectsTab = {
         <div class="projects">
             <div class="flex flex-wrap items-center gap-3 mb-4">
                 <h2 class="text-2xl font-bold text-gray-800 mr-3">Projects</h2>
-                <dash-switch v-if="on && computers" v-model="view" :options="views" label="Page"></dash-switch>
+                <dash-switch v-if="on && (computers || error)" v-model="view" :options="views" label="Page"></dash-switch>
             </div>
             <div v-if="view === 'computers' && computers?.length" class="flex flex-wrap items-center gap-3 mb-5">
                 <p class="text-sm text-gray-600" style="flex: 1 1 300px">{{ summary }}</p>
@@ -324,7 +330,7 @@ const ProjectsTab = {
             <p v-if="error" role="alert" class="mb-4 text-red-700">{{ error }}</p>
             <p v-if="!computers && !error" class="text-gray-600">Loading…</p>
             <p v-if="!on" class="bg-white rounded-lg shadow-md p-5 text-gray-700">This page shows the projects of Target Scheduler in N.I.N.A. It's turned off. You can turn it on under Target Scheduler on the <a href="/?tab=configuration" class="underline" @click.exact.prevent="$root.changeTab('configuration')">Configuration page</a>.</p>
-            <planner-wishes v-else-if="view === 'wishes' && computers && list" :computers="computers"></planner-wishes>
+            <planner-wishes v-else-if="view === 'wishes' && (computers || error) && list" :computers="computers || []"></planner-wishes>
             <section v-else-if="computers && !computers.length" class="bg-white rounded-lg shadow-md p-5">
                 <h3 class="text-lg font-bold text-gray-800">No computers yet</h3>
                 <p class="mt-1 text-gray-600">Add the computers that run N.I.N.A. with Target Scheduler on the <a href="/?tab=configuration" class="underline" @click.exact.prevent="$root.changeTab('configuration')">Configuration page</a>, and turn on Target Scheduler's API in the preferences of the profile that you use.</p>
@@ -341,22 +347,23 @@ const ProjectsTab = {
                     <div style="flex: 2 1 300px"><strong>Tonight</strong><p class="text-gray-600">{{ tonight(c) }}</p></div>
                     <div style="flex: 1 1 240px"><strong>Average pace</strong><p class="text-gray-600">{{ pace(c) }}</p></div>
                 </div>
-                <p v-if="c.error && c.read_at && !c.offline" class="project-caution">{{ c.error }} This is what it had when it was last read.</p>
+                <p v-if="c.error && c.read_at && !c.offline" class="project-caution">{{ c.error }}<template v-if="c.projects.length"> This is what it had when it was last read.</template></p>
                 <p v-if="c.projects.length && horizonCaution(c)" class="project-caution" :class="{ quiet: c.horizon.apart?.minor && !c.horizon.apart.walls }">{{ horizonCaution(c) }} <button v-if="c.horizon.apart" type="button" class="link" :aria-expanded="overlays.includes(c.id)" @click="overlay(c)">{{ overlays.includes(c.id) ? 'Hide the chart' : 'Compare or import' }}</button></p>
                 <horizon-overlay v-if="c.horizon.apart && overlays.includes(c.id)" :computer="c" @imported="imported(c, $event)"></horizon-overlay>
 
-                <p v-if="!projects(c).length && c.read_at" class="text-sm text-gray-600">No active projects.</p>
+                <p v-if="c.error && !c.read_at && !c.offline" class="project-caution">{{ c.error }}</p>
+                <p v-if="!projects(c).length && c.read_at && (!c.error || c.offline)" class="text-sm text-gray-600">No active projects.</p>
                 <template v-if="projects(c).length">
                 <div class="project-row project-head" aria-hidden="true">
                     <span class="name">Project</span><span class="taken">Taken</span>
                     <span class="season months"><span v-for="m in months" :key="m.name" :style="{ flex: m.days + ' 1 0' }">{{ m.name }}</span></span>
                     <span class="verdict">This season</span>
                 </div>
-                <div v-for="p in projects(c)" :key="p.id" class="project">
+                <div v-for="p in projects(c)" :key="p.id" class="project" :class="{ dim: dim(p) }">
                     <div class="project-row">
                         <button type="button" class="name" :aria-expanded="open.includes(p.id)" @click="toggle(p)">
                             <span class="arrow" aria-hidden="true">{{ open.includes(p.id) ? '▾' : '▸' }}</span>
-                            <span><strong>{{ p.name }}</strong><span v-if="p.cautions.length" class="project-mark">Check horizon</span><small>{{ p.profile }}<template v-if="isMosaic(p)"> · {{ p.targets.length }} panels</template></small></span>
+                            <span><strong>{{ p.name }}</strong><span v-if="p.cautions.length" class="project-mark">Check horizon</span><span v-if="p.templates_on.length" class="project-mark">Template turned on</span><small>{{ p.profile }}<template v-if="isMosaic(p)"> · {{ p.targets.length }} panels</template></small></span>
                         </button>
                         <div class="taken"><div class="project-bar"><i :style="{ width: percent(p.taken, p.goal) }"></i></div><small>{{ projectHours(p.taken) }} of {{ projectHours(p.goal) }}<template v-if="nights(p)">, {{ nights(p) }}</template></small></div>
                         <div class="season" aria-hidden="true"><i v-for="(bar, i) in parts(p).map(seasonBar).filter(Boolean)" :key="i" class="open" :style="bar"></i><i v-if="p.state === 'active' && needBar(p)" class="need" :style="needBar(p)"></i></div>
@@ -364,15 +371,16 @@ const ProjectsTab = {
                     </div>
                     <div v-if="open.includes(p.id)" class="project-detail">
                         <p v-if="isMosaic(p)" class="mb-3"><button type="button" class="link" @click="openMosaic(c, p)">Open the whole mosaic in Planner</button></p>
+                        <p v-for="name in p.templates_on" :key="name" class="project-caution">The template {{ name }} is turned on, so Target Scheduler can image it. Turn it off there, as templates aren't listed here.</p>
                         <p v-for="caution in p.cautions" :key="caution" class="project-caution">{{ caution }}</p>
-                        <div v-for="t in p.parts" :key="t.name" class="project-target">
+                        <div v-for="t in p.parts" :key="t.name" class="project-target" :class="{ dim: dim(t) }">
                             <div class="project-row">
-                                <div class="name"><button type="button" :aria-expanded="targetOpen(p, t)" @click="toggleTarget(p, t)"><span class="arrow" aria-hidden="true">{{ targetOpen(p, t) ? '▾' : '▸' }}</span><span><strong>{{ t.name }}</strong><template v-if="t.mosaic"> · {{ t.targets.length }} panels</template></span></button>
+                                <div class="name"><button type="button" :aria-expanded="targetOpen(p, t)" @click="toggleTarget(p, t)"><span class="arrow" aria-hidden="true">{{ targetOpen(p, t) ? '▾' : '▸' }}</span><span><strong>{{ t.name }}</strong><template v-if="t.mosaic"> · {{ t.targets.length }} panels{{ t.active && t.targets.some(one => !one.active) ? ', ' + t.targets.filter(one => !one.active).length + ' turned off' : '' }}</template></span></button>
                                     <button v-if="t.mosaic" type="button" class="link" @click="openMosaic(c, p, t)">Open the mosaic in Planner</button>
                                     <button v-else type="button" class="link" :aria-label="'Open ' + t.name + ' in Planner'" @click="openPlanner(t.targets[0])">{{ isMosaic(p) ? 'Open this panel' : 'Open in Planner' }}</button></div>
                                 <div class="taken"><div class="project-bar"><i :style="{ width: percent(t.taken, t.goal) }"></i></div><small>{{ projectHours(t.taken) }} of {{ projectHours(t.goal) }}<template v-if="nights(t)">, {{ nights(t) }}</template></small></div>
                                 <div class="season" aria-hidden="true"><i v-if="seasonBar(t)" class="open" :style="seasonBar(t)"></i><i v-if="t.state === 'active' && partNeed(t)" class="need" :style="partNeed(t)"></i></div>
-                                <div class="verdict"><template v-if="!t.active">Turned off</template><template v-else-if="p.apart"><strong :style="{ color: verdict(t).color }">{{ verdict(t).text }}</strong><span v-if="t.closing" class="project-mark">Closing soon</span><small>{{ verdict(t).why }}</small></template></div>
+                                <div class="verdict"><strong v-if="!t.active" style="color: #4b5563">Turned off</strong><strong v-else-if="t.verdict === 'done'" style="color: #166534">Goal reached</strong><template v-else-if="p.apart && p.state === 'active'"><strong :style="{ color: verdict(t).color }">{{ verdict(t).text }}</strong><span v-if="t.closing" class="project-mark">Closing soon</span><small>{{ verdict(t).why }}</small></template></div>
                             </div>
                             <template v-if="targetOpen(p, t)">
                             <template v-for="one in t.targets" :key="one.name">
@@ -388,6 +396,7 @@ const ProjectsTab = {
                     </div>
                 </div>
                 </template>
+                <p v-if="others(c)" class="mt-3 text-sm text-gray-600">{{ others(c) === 1 ? '1 more project is' : others(c) + ' more projects are' }} inactive, closed or a draft. <button type="button" class="link" @click="which = 'all'">Show all states</button></p>
             </section>
             <p v-if="shown.some(c => c.read_at)" class="text-sm text-gray-600 max-w-4xl">Light blue is the season that's left, with the horizon and offset of each project. Targets that aren't panels of a mosaic have a season each. The darker bar is when a project should be finished at the average pace of the last 120 days. All profiles of a computer share its nights: a higher priority goes first, and then the project whose season ends first. Nights are counted as if there was nothing else to take. Taken frames count before Target Scheduler has graded them.</p>
             </template>

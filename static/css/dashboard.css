@@ -548,6 +548,9 @@ section[aria-label="Matching frames"] { scroll-margin-top: 9rem; }
 .project-plan .template { flex: 0 0 190px; }
 .project-plan .exposure { flex: 0 0 150px; color: #4b5563; }
 .project-plan { padding-left: 20px; }
+/* Turned off or finished */
+.project.dim > .project-row .name, .project-target.dim .name, .project-target.dim .project-plan { color: #6b7280; }
+.project.dim > .project-row .project-bar, .project.dim > .project-row .season, .project-target.dim .project-bar, .project-target.dim .season { filter: grayscale(1); opacity: 0.6; }
 .project-panel { padding: 8px 0 2px 20px; }
 .project-panel .link { margin-left: 12px; font-size: 0.8125rem; }
 .project-plan .project-bar { flex: 1 1 160px; }

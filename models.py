@@ -621,6 +621,9 @@ class SchedulerComputer(Base):
     id = Column(Integer, primary_key=True)
     name = Column(String(50), nullable=False)
     address = Column(String(255), nullable=False)
+    port = Column(Integer)  # of Target Scheduler's API, and of the Advanced API. Empty for the usual ones
+    horizon_port = Column(Integer)
+    gear = Column(Text)  # JSON with what was chosen here in place of the name of a profile: {profile id: [camera, telescope]}
     horizon_id = Column(Integer)  # the one of its pier, to compare N.I.N.A.'s with
     offset_low = Column(Float, nullable=False, default=5)  # horizon offsets that are normal for it
     offset_high = Column(Float, nullable=False, default=10)

@@ -69,6 +69,7 @@ const ApiService = {
         refresh: () => axios.post('/api/projects/refresh'),
         getStatus: () => axios.get('/api/projects/status'),
         changeSettings: (values) => axios.put('/api/projects/settings', values),
+        chooseGear: (computer, profile, values) => axios.put(`/api/projects/computers/${computer}/gear/${encodeURIComponent(profile)}`, values),
         getComputers: () => axios.get('/api/projects/computers'),
         saveComputer: (values, id) => id ? axios.put(`/api/projects/computers/${id}`, values) : axios.post('/api/projects/computers', values),
         importHorizon: (id, values) => axios.post(`/api/projects/computers/${id}/horizon`, values),
