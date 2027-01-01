@@ -5,12 +5,13 @@
 ### Added
 
 - Projects page for Target Scheduler in N.I.N.A., which is off until you turn it on on the Configuration page: the projects, targets and exposure plans on each computer, tonight's plan, and how much is left. It shows whether each project should finish this season at your average pace, needs another season or is out of season, and about how many nights it needs. AstroCat only reads, and keeps the last answers for when a computer is off. It looks every 5 minutes if the computers are on, and an open page follows along. You can change how often on the Configuration page. You can look at one computer, and one profile on each, and the page remembers it. The panels of a mosaic open together in the Planner. Add the computers on the Configuration page.
+- The targets of a project open and close, each with its hours. Targets named like `_TEMPLATE - LRGB_`, which are only there for the import to copy their exposure plans, are left out of the page and the calculations.
 - The seasons of projects use N.I.N.A.'s own horizon and the offset of each project. There's a warning when that horizon is different from the one in AstroCat, when an offset isn't in the normal range of the computer, or when a project doesn't use the horizon. A chart shows both horizons, and N.I.N.A.'s can be imported as a new one.
 - Wish lists have a description, and can be for broadband, narrowband or combined targets, as Target Scheduler takes the exposure plans of one target template for each import. After the download for Target Scheduler, one click removes the downloaded targets from the list. The type of each row in the file is now the target's name, so Target Scheduler can import one target of a list.
 
 ### Changed
 
-- With the Projects page turned on, the wish lists are there instead of in the Planner. Each list can belong to a profile of a computer: the Planner then suggests targets for its telescope and camera. Without the Projects page, the lists stay in the Planner as before.
+- With the Projects page turned on, the wish lists are there on a subpage of their own, instead of in the Planner. Each list can belong to a profile of a computer: the Planner then suggests targets for its telescope and camera. Without the Projects page, the lists stay in the Planner as before.
 - The header shows only the logo, without the name beside it.
 
 ### Fixed

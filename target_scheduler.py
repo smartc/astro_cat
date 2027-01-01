@@ -9,6 +9,7 @@ N.I.N.A.'s horizon is from another plugin, the Advanced API, and is that of the 
 import json
 import logging
 import math
+import re
 import threading
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -290,9 +291,13 @@ def _cautions(project: dict, computer: SchedulerComputer) -> List[str]:
     return found
 
 
+# Targets that are only there for the import to copy their exposure plans, such as "_TEMPLATE - LRGB_"
+TEMPLATE = re.compile(r'\s*_TEMPLATE\s*-.*_\s*', re.IGNORECASE)
+
+
 def _project(project: dict, profile: dict, computer, place, horizon, limits, today: date) -> dict:
     targets = [{'name': t['Name'], 'ra': t['RA'] * 15, 'dec': t['Dec'], 'rotation': t['Rotation'], 'active': t['Active'],
-                'plans': [_plan(e) for e in t['ExposurePlan']]} for t in project['Targets']]
+                'plans': [_plan(e) for e in t['ExposurePlan']]} for t in project['Targets'] if not TEMPLATE.fullmatch(t['Name'])]
     wanted = [t for t in targets if t['active']]
     plans = [p for t in wanted for p in t['plans']]
     goal, left = _hours(plans, 'desired'), _hours(plans, 'left')

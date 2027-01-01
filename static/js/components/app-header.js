@@ -145,7 +145,8 @@ const AppHeader = {
     },
     
     computed: {
-        mainPages() { return this.allPages.filter(([tab]) => tab !== 'projects' || ProjectsSwitch.on); },
+        projects: () => ProjectsSwitch.on,
+        mainPages() { return this.allPages.filter(([tab]) => tab !== 'projects' || this.projects); },
         icons() {
             return window.Icons;
         },

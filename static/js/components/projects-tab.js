@@ -108,8 +108,8 @@ const ProjectsTab = {
     components: { 'dash-switch': DashSwitch, 'planner-wishes': PlannerWishes, 'horizon-overlay': HorizonOverlay },
 
     data() {
-        const { computer = '', profiles = {}, which = 'active' } = JSON.parse(localStorage.getItem(PROJECT_FILTERS) || '{}');
-        return { computers: null, on: true, watch: 0, now: Date.now(), today: '', reading: false, error: '', computer, profiles, which, overlays: [], open: [], projectHours };
+        const { view = 'computers', computer = '', profiles = {}, which = 'active' } = JSON.parse(localStorage.getItem(PROJECT_FILTERS) || '{}');
+        return { computers: null, on: true, watch: 0, now: Date.now(), today: '', reading: false, error: '', view, computer, profiles, which, overlays: [], open: [], targets: {}, projectHours };
     },
 
     computed: {
@@ -123,7 +123,8 @@ const ProjectsTab = {
             });
         },
         list: () => WishLists.list,
-        filters() { return JSON.stringify({ computer: this.computer, profiles: this.profiles, which: this.which }); },
+        filters() { return JSON.stringify({ view: this.view, computer: this.computer, profiles: this.profiles, which: this.which }); },
+        views() { return [['computers', 'Computers'], ['wishes', `Wish lists (${WishLists.wishes.length})`]]; },
         choices() { return [['', 'All'], ...this.computers.map(c => [c.name, c.name])]; },
 
         // The months of the chart, each with the part of the width that it has
@@ -223,6 +224,13 @@ const ProjectsTab = {
             return profile?.camera ? `${profile.camera} · ${profile.telescope}` : project.profile;
         },
         toggle(project) { this.open = this.open.includes(project.id) ? this.open.filter(id => id !== project.id) : [...this.open, project.id]; },
+        // A project's only target is open at once
+        targetOpen(project, target) { return this.targets[`${project.id} ${target.name}`] ?? project.targets.length === 1; },
+        toggleTarget(project, target) { this.targets[`${project.id} ${target.name}`] = !this.targetOpen(project, target); },
+        targetHours({ plans }) {
+            const hours = (count) => plans.reduce((sum, p) => sum + p[count] * p.exposure, 0) / 3600, goal = hours('desired');
+            return { goal, taken: goal - hours('left') };
+        },
         overlay({ id }) { this.overlays = this.overlays.includes(id) ? this.overlays.filter(other => other !== id) : [...this.overlays, id]; },
         imported({ id }, projects) {
             this.overlays = this.overlays.filter(other => other !== id);
@@ -302,25 +310,26 @@ const ProjectsTab = {
 
     template: `
         <div class="projects">
-            <div class="flex flex-wrap items-center gap-3 mb-5">
-                <div style="flex: 1 1 300px"><h2 class="text-2xl font-bold text-gray-800">Projects</h2><p v-if="computers?.length" class="text-sm text-gray-600">{{ summary }}</p></div>
-                <template v-if="computers?.length">
-                    <dash-switch v-if="computers.length > 1" v-model="computer" :options="choices" label="Computer"></dash-switch>
-                    <dash-switch v-model="which" :options="[['active', 'Active'], ['all', 'All states']]" label="Projects to show"></dash-switch>
-                    <button type="button" class="dash-button" :disabled="reading" @click="refresh">{{ reading ? 'Reading…' : 'Refresh' }}</button>
-                </template>
+            <div class="flex flex-wrap items-center gap-3 mb-4">
+                <h2 class="text-2xl font-bold text-gray-800 mr-3">Projects</h2>
+                <dash-switch v-if="on && computers" v-model="view" :options="views" label="Page"></dash-switch>
+            </div>
+            <div v-if="view === 'computers' && computers?.length" class="flex flex-wrap items-center gap-3 mb-5">
+                <p class="text-sm text-gray-600" style="flex: 1 1 300px">{{ summary }}</p>
+                <dash-switch v-if="computers.length > 1" v-model="computer" :options="choices" label="Computer"></dash-switch>
+                <dash-switch v-model="which" :options="[['active', 'Active'], ['all', 'All states']]" label="Projects to show"></dash-switch>
+                <button type="button" class="dash-button" :disabled="reading" @click="refresh">{{ reading ? 'Reading…' : 'Refresh' }}</button>
             </div>
             <p v-if="error" role="alert" class="mb-4 text-red-700">{{ error }}</p>
             <p v-if="!computers && !error" class="text-gray-600">Loading…</p>
             <p v-if="!on" class="bg-white rounded-lg shadow-md p-5 text-gray-700">This page shows the projects of Target Scheduler in N.I.N.A. It's turned off. You can turn it on under Target Scheduler on the <a href="/?tab=configuration" class="underline" @click.exact.prevent="$root.changeTab('configuration')">Configuration page</a>.</p>
+            <planner-wishes v-else-if="view === 'wishes' && computers && list" :computers="computers"></planner-wishes>
             <section v-else-if="computers && !computers.length" class="bg-white rounded-lg shadow-md p-5">
                 <h3 class="text-lg font-bold text-gray-800">No computers yet</h3>
                 <p class="mt-1 text-gray-600">Add the computers that run N.I.N.A. with Target Scheduler on the <a href="/?tab=configuration" class="underline" @click.exact.prevent="$root.changeTab('configuration')">Configuration page</a>, and turn on Target Scheduler's API in the preferences of the profile that you use.</p>
             </section>
 
-            <planner-wishes v-if="on && computers && list" :computers="computers"></planner-wishes>
-
-            <template v-if="computers">
+            <template v-if="computers && view === 'computers'">
             <section v-for="c in shown" :key="c.id" class="bg-white rounded-lg shadow-md p-5 mb-5" :aria-label="c.name">
                 <div class="flex flex-wrap gap-x-8 gap-y-3 mb-3 text-sm">
                     <div style="flex: 1 1 200px"><h3 class="text-lg font-bold text-gray-800">{{ c.name }}</h3><p class="text-gray-600">{{ read(c) }}</p>
@@ -356,12 +365,16 @@ const ProjectsTab = {
                         <p v-if="isMosaic(p)" class="mb-3"><button type="button" class="link" @click="openMosaic(c, p)">Open the whole mosaic in Planner</button></p>
                         <p v-for="caution in p.cautions" :key="caution" class="project-caution">{{ caution }}</p>
                         <div v-for="t in p.targets" :key="t.name" class="project-target">
-                            <p class="flex flex-wrap gap-x-4"><strong class="mr-auto">{{ t.name }}<span v-if="!t.active" class="font-normal text-gray-600"> (turned off)</span></strong><button type="button" class="link" :aria-label="'Open ' + t.name + ' in Planner'" @click="openPlanner(t)">{{ isMosaic(p) ? 'Open this panel' : 'Open in Planner' }}</button></p>
+                            <p class="project-plan head"><button type="button" class="name" :aria-expanded="targetOpen(p, t)" @click="toggleTarget(p, t)"><span class="arrow" aria-hidden="true">{{ targetOpen(p, t) ? '▾' : '▸' }}</span><span><strong>{{ t.name }}</strong><template v-if="!t.active"> (turned off)</template></span></button>
+                                <span class="project-bar"><i :style="{ width: percent(targetHours(t).taken, targetHours(t).goal) }"></i></span><span class="count">{{ projectHours(targetHours(t).taken) }} of {{ projectHours(targetHours(t).goal) }}</span>
+                                <button type="button" class="link" :aria-label="'Open ' + t.name + ' in Planner'" @click="openPlanner(t)">{{ isMosaic(p) ? 'Open this panel' : 'Open in Planner' }}</button></p>
+                            <template v-if="targetOpen(p, t)">
                             <div v-for="(e, i) in t.plans" :key="i" class="project-plan">
                                 <span class="template">{{ e.template }}</span><span class="exposure">{{ e.filter }}, {{ e.exposure }} s</span>
                                 <span class="project-bar"><i :style="{ width: percent(e.taken, e.desired) }"></i></span><span class="count">{{ plan(e) }}</span>
                             </div>
                             <p v-if="!t.plans.length" class="text-gray-600">No exposure plans.</p>
+                            </template>
                         </div>
                     </div>
                 </div>
