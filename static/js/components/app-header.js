@@ -1,3 +1,6 @@
+// The Projects page is optional. This is the event that tells when it's turned on or off, and where the browser keeps it
+const PROJECTS_ON = 'fitscat_projects_on';
+
 /**
  * App Header Component - Shared across all pages
  * Uses the StarfieldBackground component for visual effect
@@ -51,7 +54,7 @@ const AppHeader = {
                                 Planner
                             </a>
 
-                            <a @click="openTab('projects')" class="menu-item">
+                            <a v-if="projects" @click="openTab('projects')" class="menu-item">
                                 <span v-html="icons.clipboard"></span>
                                 Projects
                             </a>
@@ -134,12 +137,14 @@ const AppHeader = {
             menuOpen: false,
             userOpen: false,
             username: '',
-            mainPages: [['dashboard', 'Overview'], ['sky-map', 'Sky Map'], ['targets', 'Targets'], ['planner', 'Planner'], ['projects', 'Projects'],
+            projects: localStorage.getItem(PROJECTS_ON) === 'true',  // as it was the last time, until the server answers
+            allPages: [['dashboard', 'Overview'], ['sky-map', 'Sky Map'], ['targets', 'Targets'], ['planner', 'Planner'], ['projects', 'Projects'],
                         ['imaging-sessions', 'Imaging Sessions'], ['processing-sessions', 'Processing Sets']]
         }
     },
     
     computed: {
+        mainPages() { return this.allPages.filter(([tab]) => tab !== 'projects' || this.projects); },
         icons() {
             return window.Icons;
         },
@@ -154,6 +159,8 @@ const AppHeader = {
         // Clicks inside a page's frame only show up here as losing focus
         window.addEventListener('blur', this.closeMenus);
         document.addEventListener('keydown', this.closeOnEscape);
+        window.addEventListener(PROJECTS_ON, this.showProjects);
+        ApiService.projects.getStatus().then(({ data }) => this.showProjects({ detail: data.on }), () => {});
         const response = await fetch('/api/auth/status');
         if (response.ok) this.username = (await response.json()).username;
     },
@@ -162,9 +169,15 @@ const AppHeader = {
         document.removeEventListener('click', this.closeFromOutside);
         window.removeEventListener('blur', this.closeMenus);
         document.removeEventListener('keydown', this.closeOnEscape);
+        window.removeEventListener(PROJECTS_ON, this.showProjects);
     },
 
     methods: {
+        showProjects({ detail: on }) {
+            this.projects = on;
+            localStorage.setItem(PROJECTS_ON, on);
+        },
+
         toggle(menu) {
             const open = !this[menu];
             this.closeMenus();

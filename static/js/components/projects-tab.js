@@ -175,7 +175,7 @@ const ProjectsTab = {
 
     data() {
         const { computer = '', profiles = {}, which = 'active' } = JSON.parse(localStorage.getItem(PROJECT_FILTERS) || '{}');
-        return { computers: null, today: '', reading: false, error: '', computer, profiles, which, overlays: [], open: [], importing: false, projectHours };
+        return { computers: null, on: true, watch: 0, now: Date.now(), today: '', reading: false, error: '', computer, profiles, which, overlays: [], open: [], importing: false, projectHours };
     },
 
     computed: {
@@ -217,7 +217,18 @@ const ProjectsTab = {
 
     watch: {
         '$root.activeTab': { immediate: true, handler(tab) { if (tab === 'projects') this.load(); } },
+        // Times such as "2 min ago" too
+        computers() { this.now = Date.now(); },
         filters(filters) { localStorage.setItem(PROJECT_FILTERS, filters); },
+    },
+
+    mounted() {
+        this.timer = setInterval(this.follow, 60000);
+        document.addEventListener('visibilitychange', this.follow);
+    },
+    beforeUnmount() {
+        clearInterval(this.timer);
+        document.removeEventListener('visibilitychange', this.follow);
     },
 
     methods: {
@@ -230,8 +241,19 @@ const ProjectsTab = {
                 this.error = 'The projects could not be loaded.';
                 return;
             }
-            const old = (c) => !c.read_at || Date.now() - new Date(c.read_at) > 10 * 60000;
+            // The server watches them, unless that is turned off
+            const old = (c) => !c.read_at ? !c.error : !this.watch && Date.now() - new Date(c.read_at) > 10 * 60000;
             if (this.computers.some(old)) this.refresh();
+        },
+        // While the page is open, whether the server has read something new
+        async follow() {
+            this.now = Date.now();
+            if (this.$root.activeTab !== 'projects' || document.hidden || this.reading || !this.computers?.length) return;
+            const key = (list) => JSON.stringify(list.map(c => [c.id, c.read_at, c.error]).sort((a, b) => a[0] - b[0]));
+            try {
+                const { data } = await ApiService.projects.getStatus();
+                if (key(data.computers) !== key(this.computers) && !this.reading) this.show((await ApiService.projects.get()).data);
+            } catch (e) { /* the next time */ }
         },
         async refresh() {
             if (this.reading) return;
@@ -245,7 +267,9 @@ const ProjectsTab = {
                 this.reading = false;
             }
         },
-        show({ computers, today }) {
+        show({ computers, today, on, minutes }) {
+            this.on = on;
+            this.watch = minutes;
             this.today = today;
             this.computers = computers;
             if (!computers.some(c => c.name === this.computer)) this.computer = '';
@@ -272,9 +296,9 @@ const ProjectsTab = {
 
         read(computer) {
             if (!computer.read_at) return computer.error || 'Not read yet';
-            const minutes = Math.round((Date.now() - new Date(computer.read_at)) / 60000);
+            const minutes = Math.round((this.now - new Date(computer.read_at)) / 60000);
             const ago = minutes < 1 ? 'just now' : minutes < 60 ? `${minutes} min ago` : new Date(computer.read_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-            return `Last read ${ago}`;
+            return computer.offline ? `Offline, last read ${ago}` : `Last read ${ago}`;
         },
         // By the clock of N.I.N.A.'s computer. Only a plan that isn't over yet
         tonight(computer) {
@@ -348,11 +372,12 @@ const ProjectsTab = {
                     <dash-switch v-model="which" :options="[['active', 'Active'], ['all', 'All states']]" label="Projects to show"></dash-switch>
                     <button type="button" class="dash-button" :disabled="reading" @click="refresh">{{ reading ? 'Reading…' : 'Refresh' }}</button>
                 </template>
-                <button type="button" class="dash-button primary" @click="importing = true">Import wish list</button>
+                <button v-if="on" type="button" class="dash-button primary" @click="importing = true">Import wish list</button>
             </div>
             <p v-if="error" role="alert" class="mb-4 text-red-700">{{ error }}</p>
             <p v-if="!computers && !error" class="text-gray-600">Loading…</p>
-            <section v-if="computers && !computers.length" class="bg-white rounded-lg shadow-md p-5">
+            <p v-if="!on" class="bg-white rounded-lg shadow-md p-5 text-gray-700">This page shows the projects of Target Scheduler in N.I.N.A. It's turned off. You can turn it on under Target Scheduler on the <a href="/?tab=configuration" class="underline" @click.exact.prevent="$root.changeTab('configuration')">Configuration page</a>.</p>
+            <section v-else-if="computers && !computers.length" class="bg-white rounded-lg shadow-md p-5">
                 <h3 class="text-lg font-bold text-gray-800">No computers yet</h3>
                 <p class="mt-1 text-gray-600">Add the computers that run N.I.N.A. with Target Scheduler on the <a href="/?tab=configuration" class="underline" @click.exact.prevent="$root.changeTab('configuration')">Configuration page</a>, and turn on Target Scheduler's API in the preferences of the profile that you use.</p>
             </section>
@@ -368,7 +393,7 @@ const ProjectsTab = {
                     <div style="flex: 2 1 300px"><strong>Tonight</strong><p class="text-gray-600">{{ tonight(c) }}</p></div>
                     <div style="flex: 1 1 240px"><strong>Average pace</strong><p class="text-gray-600">{{ pace(c) }}</p></div>
                 </div>
-                <p v-if="c.error && c.read_at" class="project-caution">{{ c.error }} This is what it had when it was last read.</p>
+                <p v-if="c.error && c.read_at && !c.offline" class="project-caution">{{ c.error }} This is what it had when it was last read.</p>
                 <p v-if="c.projects.length && horizonCaution(c)" class="project-caution">{{ horizonCaution(c) }} <button v-if="c.horizon.apart" type="button" class="link" :aria-expanded="overlays.includes(c.id)" @click="overlay(c)">{{ overlays.includes(c.id) ? 'Hide the chart' : 'Compare or import' }}</button></p>
                 <horizon-overlay v-if="c.horizon.apart && overlays.includes(c.id)" :computer="c" @imported="imported(c, $event)"></horizon-overlay>
 

@@ -3,7 +3,7 @@
  */
 
 const SchedulerSettings = {
-    data: () => ({ computers: null, horizons: [], values: null, removing: null, saving: false, error: '' }),
+    data: () => ({ computers: null, horizons: [], on: false, minutes: null, values: null, removing: null, saving: false, error: '' }),
 
     watch: { '$root.activeTab': { immediate: true, handler(tab) { if (tab === 'configuration' && !this.values) this.load(); } } },
 
@@ -38,6 +38,23 @@ const SchedulerSettings = {
             }
         },
         save() { const { id, ...values } = this.values; this.run(() => ApiService.projects.saveComputer(values, id)); },
+        async setWatch(event) {
+            if (event.target.reportValidity()) await this.change({ minutes: Number(event.target.value) });
+        },
+        async turn(event) {
+            const box = event.target;
+            await this.change({ on: box.checked });
+            box.checked = this.on;
+            window.dispatchEvent(new CustomEvent(PROJECTS_ON, { detail: this.on }));
+        },
+        async change(values) {
+            this.error = '';
+            try {
+                Object.assign(this, (await ApiService.projects.changeSettings(values)).data);
+            } catch (e) {
+                this.error = 'This could not be saved.';
+            }
+        },
         // A second click removes it
         remove(c) {
             if (this.removing === c.id) this.run(() => ApiService.projects.removeComputer(c.id));
@@ -48,6 +65,8 @@ const SchedulerSettings = {
     template: `
         <section class="scheduler bg-white rounded-lg shadow p-6" aria-label="Target Scheduler">
             <h2 class="text-xl font-bold mb-1">Target Scheduler</h2>
+            <label v-if="computers" class="flex items-center gap-2 my-3"><input :checked="on" type="checkbox" @change="turn">Show the projects of Target Scheduler in N.I.N.A. on a Projects page</label>
+            <template v-if="on">
             <p class="text-sm text-gray-600 mb-4">The computers that run N.I.N.A. with Target Scheduler, for the Projects page. Turn on Target Scheduler's API in the preferences of the profile that you use, with port 8188. N.I.N.A.'s horizon comes from the Advanced API plugin, if it's there. AstroCat only reads.</p>
             <ul v-if="computers" class="text-sm">
                 <li v-for="c in computers" :key="c.id" class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 border-b border-gray-100">
@@ -81,6 +100,10 @@ const SchedulerSettings = {
                 </div>
             </form>
             <button v-else-if="computers" type="button" class="link text-sm mt-3" @click="edit(null)">Add a computer</button>
+            <label v-if="computers?.length" class="flex flex-wrap items-center gap-2 mt-4 text-sm">Read them every
+                <input :value="minutes" type="number" min="0" max="240" step="1" required class="w-20 px-3 py-2 border border-gray-300 rounded" @change="setWatch">
+                minutes, if they're on. 0 stops this.</label>
+            </template>
             <p v-if="error" role="alert" class="mt-3 text-sm text-red-700">{{ error }}</p>
         </section>
     `,

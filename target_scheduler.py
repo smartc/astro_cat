@@ -7,7 +7,9 @@ N.I.N.A.'s horizon is from another plugin, the Advanced API, and is that of the 
 """
 
 import json
+import logging
 import math
+import threading
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
@@ -19,8 +21,14 @@ import horizons
 import planner
 from models import FitsFile, SchedulerComputer
 
+logger = logging.getLogger(__name__)
+
 PORT, HORIZON_PORT = 8188, 1888
 TIMEOUT = (3, 25)  # seconds to connect and to answer. The plan for the night takes a few
+ON_SETTING = 'scheduler.enabled'  # off until the user turns it on, as not everyone has Target Scheduler
+WATCH_SETTING, WATCH_MINUTES = 'scheduler.minutes', 5  # between two readings in the background. 0 turns it off
+PLAN_MINUTES = 30  # between two plans for the night there, which are more work for the computer at the telescope
+OFFLINE = "It doesn't answer. N.I.N.A. may be closed, or Target Scheduler's API is turned off."
 PACE_DAYS = 120  # that the average pace is from
 NEAR = 0.35  # degrees between a target and a frame of it
 CLOSING = 30  # days before the end of a season
@@ -36,7 +44,7 @@ class Unreachable(Exception):
 # Reading a computer
 # ----------------------------------------------------------------------------
 
-def read(address: str) -> dict:
+def read(address: str, with_plan: bool = True) -> dict:
     """Everything that its Target Scheduler has. Raises Unreachable."""
     def get(path: str):
         answer = session.get(f'http://{address}:{PORT}/ts/v0/{path}', timeout=TIMEOUT)
@@ -51,30 +59,51 @@ def read(address: str) -> dict:
                 for project in profile['projects']:
                     project['Targets'] = get(f"projects/{project['Id']}/targets")
         except requests.ConnectionError:
-            raise Unreachable("It doesn't answer. N.I.N.A. may be closed, or Target Scheduler's API is turned off.") from None
+            raise Unreachable(OFFLINE) from None
         except requests.Timeout:
             raise Unreachable("It took too long to answer.") from None
         except (requests.RequestException, ValueError, KeyError, TypeError):
             raise Unreachable("Target Scheduler gave an answer that AstroCat doesn't understand.") from None
         # The rest is useful without these
-        try:
-            preview = next((get(f"profiles/{p['id']}/preview") for p in profiles if p['in_use']), [])
-        except (requests.RequestException, ValueError):
-            preview = None
+        preview = None
+        if with_plan:
+            try:
+                preview = next((get(f"profiles/{p['id']}/preview") for p in profiles if p['in_use']), [])
+            except (requests.RequestException, ValueError):
+                pass
         try:
             answer = session.get(f'http://{address}:{HORIZON_PORT}/v2/api/profile/horizon', timeout=TIMEOUT).json()['Response']
             horizon = sorted(zip(answer['Azimuths'], answer['Altitudes']))
             horizon = horizon if len(horizon) > 1 else None
         except (requests.RequestException, ValueError, KeyError, TypeError):
             horizon = None
-    return {'profiles': profiles, 'preview': preview, 'horizon': horizon}
+    answer = {'profiles': profiles, 'horizon': horizon}
+    return {**answer, 'preview': preview, 'planned_at': datetime.utcnow().isoformat()} if with_plan else answer
 
 
-def refresh(db) -> None:
-    """Reads all computers at the same time. One that doesn't answer keeps what it had."""
+_reading = threading.Lock()
+
+
+def refresh(db, every_plan: bool = True) -> None:
+    """Reads all computers at the same time. One that doesn't answer keeps what it had.
+
+    If they're being read already, this only waits for it. Without every_plan, the plans for the
+    night are only asked for again when they're old.
+    """
+    alone = _reading.acquire(blocking=False)
+    if not alone:
+        _reading.acquire()
+    try:
+        if alone:
+            _refresh(db, every_plan)
+    finally:
+        _reading.release()
+
+
+def _refresh(db, every_plan: bool) -> None:
     def one(address: str):
         try:
-            return read(address)
+            return read(address, address in planned)
         except Unreachable as e:
             return str(e)
 
@@ -82,18 +111,67 @@ def refresh(db) -> None:
     if not computers:
         return
     addresses = [c.address for c in computers]
+    old = (datetime.utcnow() - timedelta(minutes=PLAN_MINUTES)).isoformat()
+    planned = {c.address for c in computers if every_plan or not c.reading or c.error or json.loads(c.reading).get('planned_at', '') < old}
     db.rollback()  # no transaction while waiting for them
     with ThreadPoolExecutor(len(addresses)) as pool:
         answers = dict(zip(addresses, pool.map(one, addresses)))
     for c in db.query(SchedulerComputer):
         answer = answers.get(c.address)
         if isinstance(answer, str):
-            c.error = answer
+            if c.error != answer:
+                logger.info(f"{c.name} can't be read: {answer}")
+                c.error = answer
         elif answer:
-            # Without its horizon, the last one is still the best to use
-            answer['horizon'] = answer['horizon'] or (json.loads(c.reading)['horizon'] if c.reading else None)
-            c.reading, c.read_at, c.error = json.dumps(answer), datetime.utcnow(), None
-    db.commit()
+            if c.error or not c.read_at:
+                logger.info(f"{c.name} is online")
+            # Without its horizon or a new plan, the last one is still the best to use
+            before = json.loads(c.reading) if c.reading else {'horizon': None}
+            answer['horizon'] = answer['horizon'] or before['horizon']
+            c.reading, c.read_at, c.error = json.dumps({**before, **answer}), datetime.utcnow(), None
+    db.commit()  # writes nothing for a computer that is still off
+
+
+class Watcher:
+    """Reads the computers every few minutes. They are off most of the time, which costs one try each."""
+
+    def __init__(self, db_manager, db_service):
+        self.db_manager, self.db_service = db_manager, db_service
+        self._stopped = threading.Event()
+
+    def start(self) -> None:
+        threading.Thread(target=self._run, name='target-scheduler', daemon=True).start()
+
+    def stop(self) -> None:
+        self._stopped.set()
+
+    def _run(self) -> None:
+        waited = math.inf
+        while not self._stopped.wait(30):  # so that a new setting counts soon
+            waited += 0.5
+            try:
+                minutes = watch_minutes(self.db_service)
+                if not minutes or not is_on(self.db_service):
+                    waited = math.inf  # it reads them soon after it's turned on
+                    continue
+                if waited < minutes:
+                    continue
+                waited = 0
+                db = self.db_manager.get_session()
+                try:
+                    refresh(db, every_plan=False)
+                finally:
+                    db.close()
+            except Exception as e:
+                logger.error(f"The computers with Target Scheduler couldn't be read: {e}")
+
+
+def is_on(db_service) -> bool:
+    return bool(db_service.get_setting(ON_SETTING, False))
+
+
+def watch_minutes(db_service) -> int:
+    return int(db_service.get_setting(WATCH_SETTING, WATCH_MINUTES))
 
 
 # ----------------------------------------------------------------------------
@@ -311,7 +389,7 @@ def overview(db, place: Optional[planner.Site], limits: planner.Limits, our_hori
             apart.update(walls=only_walls(reading['horizon'], points), their_points=reading['horizon'], our_points=points)
         active = [p for p in projects if p['state'] == 'active']
         shown.append({
-            'id': c.id, 'name': c.name, 'read_at': c.read_at and c.read_at.isoformat() + 'Z', 'error': c.error,
+            'id': c.id, 'name': c.name, 'read_at': c.read_at and c.read_at.isoformat() + 'Z', 'error': c.error, 'offline': c.error == OFFLINE,
             'profiles': [{'name': p['name'], 'in_use': p['in_use'], 'camera': rigs[p['id']] and rigs[p['id']][0],
                           'telescope': rigs[p['id']] and rigs[p['id']][1]} for p in reading['profiles']],
             'projects': projects, 'left': round(sum(p['left'] for p in active), 1),

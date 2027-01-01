@@ -3,7 +3,6 @@ Projects of Target Scheduler, on the Projects page, and the computers that they'
 """
 
 import json
-import threading
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -18,8 +17,6 @@ from web.dependencies import get_db_service, get_db_session
 from web.routes.sites import HorizonValues, save_horizon
 
 router = APIRouter(prefix="/api/projects")
-
-_reading = threading.Lock()
 
 
 class ComputerValues(BaseModel):
@@ -37,6 +34,11 @@ class ComputerValues(BaseModel):
         return self
 
 
+class SettingValues(BaseModel):
+    on: Optional[bool] = None
+    minutes: Optional[int] = Field(None, ge=0, le=240)  # 0 stops the reading in the background
+
+
 class ImportValues(BaseModel):
     name: str = Field(min_length=1, max_length=50)
     use: bool = True  # compare the computer with it from now on
@@ -47,10 +49,17 @@ def _computers(db: Session) -> list:
             for c in sorted(db.query(SchedulerComputer), key=lambda c: c.name.lower())]
 
 
+def _settings(db_service) -> dict:
+    return {'on': target_scheduler.is_on(db_service), 'minutes': target_scheduler.watch_minutes(db_service)}
+
+
 def _show(db: Session, db_service) -> dict:
+    if not target_scheduler.is_on(db_service):
+        return {**_settings(db_service), 'computers': [], 'today': None}
     site = next((s for s in sites.all_sites(db) if s.is_default), None)
     place = site and planner.Site(site.latitude, site.longitude)
     return {'computers': target_scheduler.overview(db, place, planner.load_limits(db_service), {h.id: h for h in db.query(ObservingHorizon)}),
+            **_settings(db_service),
             'today': (planner.current_night(place) if place else None)}
 
 
@@ -62,20 +71,31 @@ def get_projects(db: Session = Depends(get_db_session), db_service=Depends(get_d
 @router.post("/refresh")
 def refresh(db: Session = Depends(get_db_session), db_service=Depends(get_db_service)) -> dict:
     """Reads the computers again. A second request waits for the first one, and uses its answers."""
-    alone = _reading.acquire(blocking=False)
-    if not alone:
-        _reading.acquire()
-    try:
-        if alone:
-            target_scheduler.refresh(db)
-    finally:
-        _reading.release()
+    if target_scheduler.is_on(db_service):
+        target_scheduler.refresh(db)
     return _show(db, db_service)
 
 
+@router.get("/status")
+def get_status(db: Session = Depends(get_db_session), db_service=Depends(get_db_service)) -> dict:
+    """Whether the page is used, for the menu, and when each computer was read, for a page that is open to know that there is something new."""
+    rows = db.query(SchedulerComputer.id, SchedulerComputer.read_at, SchedulerComputer.error).order_by(SchedulerComputer.id)
+    return {'on': target_scheduler.is_on(db_service),
+            'computers': [{'id': r.id, 'read_at': r.read_at and r.read_at.isoformat() + 'Z', 'error': r.error} for r in rows]}
+
+
+@router.put("/settings")
+def change_settings(values: SettingValues, db_service=Depends(get_db_service)) -> dict:
+    if values.on is not None:
+        db_service.set_setting(target_scheduler.ON_SETTING, values.on)
+    if values.minutes is not None:
+        db_service.set_setting(target_scheduler.WATCH_SETTING, values.minutes)
+    return _settings(db_service)
+
+
 @router.get("/computers")
-def get_computers(db: Session = Depends(get_db_session)) -> dict:
-    return {'computers': _computers(db),
+def get_computers(db: Session = Depends(get_db_session), db_service=Depends(get_db_service)) -> dict:
+    return {'computers': _computers(db), **_settings(db_service),
             'horizons': [{'id': h.id, 'name': h.name} for h in sorted(db.query(ObservingHorizon), key=lambda h: h.name.lower())]}
 
 
