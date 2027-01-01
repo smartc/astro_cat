@@ -539,15 +539,15 @@ section[aria-label="Matching frames"] { scroll-margin-top: 9rem; }
 .project-bar i { display: block; height: 100%; background: #2563eb; }
 .project-mark { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 9999px; background: #fef3c7; color: #78350f; font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
 .project-caution { margin-bottom: 10px; padding: 8px 12px; border-radius: 6px; background: #fef3c7; color: #78350f; font-size: 0.875rem; }
-.project-detail { margin-bottom: 12px; padding: 12px 16px; border-radius: 8px; background: #f9fafb; font-size: 0.875rem; }
+.project-detail { margin: 0 -12px 12px; padding: 4px 12px; border-radius: 8px; background: #f9fafb; font-size: 0.875rem; }
 .project-target + .project-target { border-top: 1px solid #e5e7eb; }
+.project-target .name { flex-wrap: wrap; align-content: center; gap: 2px 12px; }
+.project-target .name button:first-child { display: flex; align-items: center; gap: 8px; text-align: left; }
+.project-target .name .link { margin-left: 20px; font-size: 0.8125rem; }
 .project-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 20px; padding: 4px 0; }
 .project-plan .template { flex: 0 0 190px; }
 .project-plan .exposure { flex: 0 0 150px; color: #4b5563; }
-.project-plan.head .name { flex: 0 0 360px; max-width: 100%; display: flex; align-items: center; gap: 8px; min-height: 2.25rem; text-align: left; color: #111827; }
-.project-plan.head .arrow { width: 12px; color: #6b7280; }
-.project-plan:not(.head) { padding-left: 20px; }
-.project-plan:not(.head) .template { flex-basis: 170px; }
+.project-plan { padding-left: 20px; }
 .project-plan .project-bar { flex: 1 1 160px; }
 .project-plan .count { flex: 0 0 150px; }
 @media (max-width: 759px) {

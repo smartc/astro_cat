@@ -124,7 +124,7 @@ const ProjectsTab = {
         },
         list: () => WishLists.list,
         filters() { return JSON.stringify({ view: this.view, computer: this.computer, profiles: this.profiles, which: this.which }); },
-        views() { return [['computers', 'Computers'], ['wishes', `Wish lists (${WishLists.wishes.length})`]]; },
+        views() { return [['computers', 'Computers'], ['wishes', 'Wish lists']]; },
         choices() { return [['', 'All'], ...this.computers.map(c => [c.name, c.name])]; },
 
         // The months of the chart, each with the part of the width that it has
@@ -214,10 +214,10 @@ const ProjectsTab = {
 
         // The ones to work on first, in the order that the forecast takes them
         projects(computer) {
-            const order = { this_season: 0, next_season: 0, unknown: 0, waiting: 1, never: 2, empty: 3, done: 4 };
+            const order = { this_season: 0, next_season: 0, unknown: 0, partly: 0, waiting: 1, never: 2, empty: 3, done: 4 };
             return computer.projects.filter(p => this.which === 'all' || p.state === 'active').sort((a, b) =>
                 (a.state !== 'active') - (b.state !== 'active') || (order[a.verdict] ?? 0) - (order[b.verdict] ?? 0) || b.priority - a.priority
-                || (a.season?.days ?? 999) - (b.season?.days ?? 999) || a.name.localeCompare(b.name));
+                || this.days(a) - this.days(b) || a.name.localeCompare(b.name));
         },
         gear(computer, project) {
             const profile = computer.profiles.find(p => p.name === project.profile);
@@ -227,10 +227,12 @@ const ProjectsTab = {
         // A project's only target is open at once
         targetOpen(project, target) { return this.targets[`${project.id} ${target.name}`] ?? project.targets.length === 1; },
         toggleTarget(project, target) { this.targets[`${project.id} ${target.name}`] = !this.targetOpen(project, target); },
-        targetHours({ plans }) {
-            const hours = (count) => plans.reduce((sum, p) => sum + p[count] * p.exposure, 0) / 3600, goal = hours('desired');
-            return { goal, taken: goal - hours('left') };
+        // The targets that are left, if each has a season of its own
+        parts(project) {
+            const planned = project.apart ? project.targets.filter(t => t.season) : [], left = planned.filter(t => t.left);
+            return project.apart ? (left.length ? left : planned) : [project];
         },
+        days(project) { return Math.min(999, ...this.parts(project).map(p => p.season?.days ?? 999)); },
         overlay({ id }) { this.overlays = this.overlays.includes(id) ? this.overlays.filter(other => other !== id) : [...this.overlays, id]; },
         imported({ id }, projects) {
             this.overlays = this.overlays.filter(other => other !== id);
@@ -274,7 +276,9 @@ const ProjectsTab = {
             const from = season.now ? 0 : this.x(season.first), to = !season.now && season.last < season.first ? 100 : this.x(season.last);
             return to > from ? { left: `${from}%`, width: `${to - from}%` } : null;
         },
-        needBar(project) {
+        // The longest of its targets
+        needBar(project) { return this.parts(project).map(this.partNeed).filter(Boolean).sort((a, b) => parseFloat(b.width) - parseFloat(a.width))[0]; },
+        partNeed(project) {
             if (project.verdict === 'this_season') return { width: `${Math.max(1, this.x(project.finish))}%`, background: '#1e40af' };
             if (project.verdict === 'next_season') return { width: project.season.all_year ? '100%' : `${Math.max(1, this.x(project.season.last))}%`, background: '#b45309' };
             return null;
@@ -286,9 +290,10 @@ const ProjectsTab = {
                 case 'done': return { text: 'Goal reached', color: '#166534', why: 'Still active in Target Scheduler' };
                 case 'empty': return { text: 'No exposure plans', color: '#4b5563', why: '' };
                 case 'never': return { text: 'Never high enough', color: '#b91c1c', why: 'With its horizon and offset' };
-                case 'waiting': return { text: 'Out of season', color: '#4b5563', why: `Starts ${projectDate(p.season.first)}` };
+                case 'waiting': return { text: 'Out of season', color: '#4b5563', why: `Starts ${projectDate(p.starts || p.season.first)}` };
+                case 'partly': return { text: 'Partly in season', color: '#374151', why: `${p.now} of ${p.parts} targets` };
                 case 'this_season': return { text: 'Finishes this season', color: '#1e40af', why: [`About ${projectDate(p.finish)}`, ends].filter(Boolean).join(', ') };
-                case 'next_season': return { text: 'Needs another season', color: '#92400e', why: [`${projectHours(p.short)} short`, ends].join(', ') };
+                case 'next_season': return { text: 'Needs another season', color: '#92400e', why: [`${projectHours(p.short)} short`, ends].filter(Boolean).join(', ') };
                 default: return { text: ends ? ends[0].toUpperCase() + ends.slice(1) : 'In season', color: '#374151', why: '' };
             }
         },
@@ -358,16 +363,20 @@ const ProjectsTab = {
                             <span><strong>{{ p.name }}</strong><span v-if="p.cautions.length" class="project-mark">Check horizon</span><small>{{ gear(c, p) }}<template v-if="isMosaic(p)"> · {{ p.targets.length }} panels</template></small></span>
                         </button>
                         <div class="taken"><div class="project-bar"><i :style="{ width: percent(p.taken, p.goal) }"></i></div><small>{{ projectHours(p.taken) }} of {{ projectHours(p.goal) }}<template v-if="nights(p)">, {{ nights(p) }}</template></small></div>
-                        <div class="season" aria-hidden="true"><i v-if="seasonBar(p)" class="open" :style="seasonBar(p)"></i><i v-if="p.state === 'active' && needBar(p)" class="need" :style="needBar(p)"></i></div>
+                        <div class="season" aria-hidden="true"><i v-for="(bar, i) in parts(p).map(seasonBar).filter(Boolean)" :key="i" class="open" :style="bar"></i><i v-if="p.state === 'active' && needBar(p)" class="need" :style="needBar(p)"></i></div>
                         <div class="verdict"><strong :style="{ color: verdict(p).color }">{{ verdict(p).text }}</strong><span v-if="p.closing" class="project-mark">Closing soon</span><small>{{ verdict(p).why }}</small></div>
                     </div>
                     <div v-if="open.includes(p.id)" class="project-detail">
                         <p v-if="isMosaic(p)" class="mb-3"><button type="button" class="link" @click="openMosaic(c, p)">Open the whole mosaic in Planner</button></p>
                         <p v-for="caution in p.cautions" :key="caution" class="project-caution">{{ caution }}</p>
                         <div v-for="t in p.targets" :key="t.name" class="project-target">
-                            <p class="project-plan head"><button type="button" class="name" :aria-expanded="targetOpen(p, t)" @click="toggleTarget(p, t)"><span class="arrow" aria-hidden="true">{{ targetOpen(p, t) ? '▾' : '▸' }}</span><span><strong>{{ t.name }}</strong><template v-if="!t.active"> (turned off)</template></span></button>
-                                <span class="project-bar"><i :style="{ width: percent(targetHours(t).taken, targetHours(t).goal) }"></i></span><span class="count">{{ projectHours(targetHours(t).taken) }} of {{ projectHours(targetHours(t).goal) }}</span>
-                                <button type="button" class="link" :aria-label="'Open ' + t.name + ' in Planner'" @click="openPlanner(t)">{{ isMosaic(p) ? 'Open this panel' : 'Open in Planner' }}</button></p>
+                            <div class="project-row">
+                                <div class="name"><button type="button" :aria-expanded="targetOpen(p, t)" @click="toggleTarget(p, t)"><span class="arrow" aria-hidden="true">{{ targetOpen(p, t) ? '▾' : '▸' }}</span><strong>{{ t.name }}</strong></button>
+                                    <button type="button" class="link" :aria-label="'Open ' + t.name + ' in Planner'" @click="openPlanner(t)">{{ isMosaic(p) ? 'Open this panel' : 'Open in Planner' }}</button></div>
+                                <div class="taken"><div class="project-bar"><i :style="{ width: percent(t.taken, t.goal) }"></i></div><small>{{ projectHours(t.taken) }} of {{ projectHours(t.goal) }}<template v-if="nights(t)">, {{ nights(t) }}</template></small></div>
+                                <div class="season" aria-hidden="true"><i v-if="seasonBar(t)" class="open" :style="seasonBar(t)"></i><i v-if="t.state === 'active' && partNeed(t)" class="need" :style="partNeed(t)"></i></div>
+                                <div class="verdict"><template v-if="!t.active">Turned off</template><template v-else-if="p.apart"><strong :style="{ color: verdict(t).color }">{{ verdict(t).text }}</strong><span v-if="t.closing" class="project-mark">Closing soon</span><small>{{ verdict(t).why }}</small></template></div>
+                            </div>
                             <template v-if="targetOpen(p, t)">
                             <div v-for="(e, i) in t.plans" :key="i" class="project-plan">
                                 <span class="template">{{ e.template }}</span><span class="exposure">{{ e.filter }}, {{ e.exposure }} s</span>
@@ -380,7 +389,7 @@ const ProjectsTab = {
                 </div>
                 </template>
             </section>
-            <p v-if="shown.some(c => c.read_at)" class="text-sm text-gray-600 max-w-4xl">Light blue is the season that's left, with the horizon and offset of each project. The darker bar is when a project should be finished at the average pace of the last 120 days. All profiles of a computer share its nights: a higher priority goes first, and then the project whose season ends first. Nights are counted as if it was the only project. Taken frames count before Target Scheduler has graded them.</p>
+            <p v-if="shown.some(c => c.read_at)" class="text-sm text-gray-600 max-w-4xl">Light blue is the season that's left, with the horizon and offset of each project. Targets that aren't panels of a mosaic have a season each. The darker bar is when a project should be finished at the average pace of the last 120 days. All profiles of a computer share its nights: a higher priority goes first, and then the project whose season ends first. Nights are counted as if there was nothing else to take. Taken frames count before Target Scheduler has graded them.</p>
             </template>
 
         </div>

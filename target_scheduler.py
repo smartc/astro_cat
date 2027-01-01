@@ -295,45 +295,87 @@ def _cautions(project: dict, computer: SchedulerComputer) -> List[str]:
 TEMPLATE = re.compile(r'\s*_TEMPLATE\s*-.*_\s*', re.IGNORECASE)
 
 
-def _project(project: dict, profile: dict, computer, place, horizon, limits, today: date) -> dict:
-    targets = [{'name': t['Name'], 'ra': t['RA'] * 15, 'dec': t['Dec'], 'rotation': t['Rotation'], 'active': t['Active'],
-                'plans': [_plan(e) for e in t['ExposurePlan']]} for t in project['Targets'] if not TEMPLATE.fullmatch(t['Name'])]
-    wanted = [t for t in targets if t['active']]
-    plans = [p for t in wanted for p in t['plans']]
+def _season(project: dict, target: dict, place, horizon, limits, today: date) -> Optional[dict]:
+    # The project's own limits count in place of the planner's. Without N.I.N.A.'s horizon those are all there is
+    lowest = project['MinimumAltitude'] if horizon or not project['UseCustomHorizon'] else max(limits.altitude, project['MinimumAltitude'])
+    possible = planner.possible_hours(_site(place, project, horizon), target['ra'], target['dec'], today, limits._replace(altitude=lowest))
+    season = planner.in_season(possible, limits, today)
+    if season:
+        # A season under way ends this year, before its next one begins
+        now = season['all_year'] or season['last'] < season['first'] or season['first'] <= today.isoformat()
+        season['now'] = now
+        season['days'] = planner.NIGHTS if season['all_year'] else (date.fromisoformat(season['last']) - today).days + 1 if now else 0
+        nights = possible[:season['days']]
+        season['hours'] = round(float(nights.mean()), 1) if len(nights) else season['hours']
+    return season
+
+
+def _totals(plans: List[dict]) -> dict:
     goal, left = _hours(plans, 'desired'), _hours(plans, 'left')
-    state = project['State'].lower()
-    result = {'id': project['Id'], 'name': project['Name'], 'profile': profile['name'], 'state': state, 'priority': project['Priority'],
-              'mosaic': project['Mosaic'], 'targets': targets, 'goal': round(goal, 2), 'taken': round(goal - left, 2), 'left': round(left, 2),
-              'cautions': _cautions(project, computer) if state in ('active', 'draft') else [], 'season': None, 'verdict': None}
-    if not plans:
-        result['verdict'] = 'empty'
-    elif not left:
-        result['verdict'] = 'done'
-    # The season of what is still to be taken
-    target = next((t for t in wanted if any(p['left'] for p in t['plans'])), wanted[0] if wanted else None)
-    if target and place:
-        # The project's own limits count in place of the planner's. Without N.I.N.A.'s horizon those are all there is
-        lowest = project['MinimumAltitude'] if horizon or not project['UseCustomHorizon'] else max(limits.altitude, project['MinimumAltitude'])
-        possible = planner.possible_hours(_site(place, project, horizon), target['ra'], target['dec'], today, limits._replace(altitude=lowest))
-        season = planner.in_season(possible, limits, today)
-        if season:
-            # A season under way ends this year, before its next one begins
-            now = season['all_year'] or season['last'] < season['first'] or season['first'] <= today.isoformat()
-            season['now'] = now
-            season['days'] = planner.NIGHTS if season['all_year'] else (date.fromisoformat(season['last']) - today).days + 1 if now else 0
-            nights = possible[:season['days']]
-            season['hours'] = round(float(nights.mean()), 1) if len(nights) else season['hours']
-        result['season'] = season
+    return {'goal': round(goal, 2), 'taken': round(goal - left, 2), 'left': round(left, 2), 'season': None,
+            'verdict': 'empty' if not plans else None if left else 'done'}
+
+
+def _project(project: dict, profile: dict, computer, place, horizon, limits, today: date) -> dict:
+    common = {'state': project['State'].lower(), 'priority': project['Priority']}
+    targets = []
+    for t in project['Targets']:
+        if not TEMPLATE.fullmatch(t['Name']):
+            plans = [_plan(e) for e in t['ExposurePlan']]
+            targets.append({'name': t['Name'], 'ra': t['RA'] * 15, 'dec': t['Dec'], 'rotation': t['Rotation'], 'active': t['Active'], 'plans': plans,
+                            **common, **_totals(plans)})
+    wanted = [t for t in targets if t['active']]
+    result = {'id': project['Id'], 'name': project['Name'], 'profile': profile['name'], **common, 'mosaic': project['Mosaic'], 'targets': targets,
+              **_totals([p for t in wanted for p in t['plans']]), 'apart': False,
+              'cautions': _cautions(project, computer) if common['state'] in ('active', 'draft') else []}
+    planned = [t for t in wanted if t['plans']]
+    # The panels of a mosaic have the same season, and other targets have one each
+    result['apart'] = len(planned) > 1 and not project['Mosaic']
+    if place and result['apart']:
+        for t in planned:
+            t['season'] = _season(project, t, place, horizon, limits, today)
+    elif place and wanted:
+        result['season'] = _season(project, next((t for t in wanted if t['left']), wanted[0]), place, horizon, limits, today)
     return result
 
 
-def _forecast(projects: List[dict], rate: Optional[Pace], today: date) -> None:
-    """Whether each active project can be finished, if they're done one after the other.
+def _parts(project: dict) -> List[dict]:
+    """What the forecast looks at: the targets of a project if each has a season of its own, or else the project."""
+    return [t for t in project['targets'] if t['active'] and t['plans']] if project['apart'] else [project]
+
+
+def _sum_up(project: dict) -> None:
+    """The forecast of a project from those of its targets."""
+    parts = [t for t in _parts(project) if t['verdict'] != 'done']
+    if not project['apart'] or not parts or project['state'] != 'active':
+        return
+    found = {t['verdict'] for t in parts}
+    project['closing'] = any(t.get('closing') for t in parts)
+    project['now'] = sum(t['verdict'] not in ('waiting', 'never') for t in parts)
+    project['parts'] = len(parts)
+    if all('nights' in t for t in parts):
+        project['nights'] = sum(t['nights'] for t in parts)
+    if len(found) == 1:
+        project['verdict'] = found.pop()
+    elif 'next_season' in found:
+        project['verdict'] = 'next_season'
+    else:
+        project['verdict'] = 'partly' if project['now'] else 'waiting'
+    if project['verdict'] == 'this_season':
+        project['finish'] = max(t['finish'] for t in parts)
+    elif project['verdict'] == 'next_season':
+        project['short'] = round(sum(t.get('short', 0) for t in parts), 1)
+    elif project['verdict'] == 'waiting':
+        project['starts'] = min(t['season']['first'] for t in parts if t['season'])
+
+
+def _forecast(parts: List[dict], rate: Optional[Pace], today: date) -> None:
+    """Whether each active project or target can be finished, if they're done one after the other.
 
     All profiles of a computer share its nights. Like in Target Scheduler, a higher priority goes
     first, and then here the one whose season ends first.
     """
-    open_ones = [p for p in projects if p['state'] == 'active' and not p['verdict']]
+    open_ones = [p for p in parts if p['state'] == 'active' and not p['verdict']]
     for p in open_ones:
         season = p['season']
         if rate and season:
@@ -388,7 +430,9 @@ def overview(db, place: Optional[planner.Site], limits: planner.Limits, our_hori
         rigs = {p['id']: gear(p, lights) for p in reading['profiles']}
         rate = pace({r for r in rigs.values() if r}, lights, today)
         projects = [_project(p, profile, c, place, reading['horizon'], limits, today) for profile in reading['profiles'] for p in profile['projects']]
-        _forecast(projects, rate, today)
+        _forecast([part for p in projects for part in _parts(p)], rate, today)
+        for p in projects:
+            _sum_up(p)
         ours = our_horizons.get(c.horizon_id)
         points = ours and horizons.points_of(ours)
         apart = compare(reading['horizon'], points) if ours and reading['horizon'] else None
