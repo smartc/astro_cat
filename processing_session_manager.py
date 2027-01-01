@@ -64,8 +64,8 @@ class CalibrationMatch:
     file_count: int  # Whole set
     exposure_times: List[float]  # For darks
     files: List[FitsFile]  # Those not in the processing set yet
-    gains: List[int]
-    light_gains: Optional[List[int]] = None  # For darks and bias, which should match
+    settings: Tuple[Optional[int], Optional[int]]  # Gain and offset
+    light_settings: List[Tuple[Optional[int], Optional[int]]]  # Those the lights use, which should match
     days_from_lights: Optional[int] = None
     suggested: bool = False  # The best choice for lights that need it
 
@@ -419,8 +419,8 @@ class ProcessingSessionManager:
             if not setup:
                 continue
             # Flats of another gain can still be in use; used_flats() knows
-            fits_gone, fits_left = (any(setup(light) == setup(f) and (f.frame_type == 'FLAT' or not flat_grouping.gain_mismatch(
-                flat_grouping.gain_of(light), flat_grouping.gain_of(f))) for _, light in lights) for lights in (gone, left))
+            fits_gone, fits_left = (any(setup(light) == setup(f) and (f.frame_type == 'FLAT' or not flat_grouping.settings_mismatch(
+                flat_grouping.settings_of(light), flat_grouping.settings_of(f))) for _, light in lights) for lights in (gone, left))
             if (fits_gone and not fits_left) or p.id in only_before:
                 unneeded.append((p, f))
         return unneeded
@@ -548,8 +548,8 @@ class ProcessingSessionManager:
                 }
             
             # Build sets of what calibration combinations are NEEDED based on lights
-            needed_darks = defaultdict(set)  # (camera, exposure) -> gains
-            needed_bias = defaultdict(set)  # camera -> gains
+            needed_darks = defaultdict(set)  # (camera, exposure) -> gains and offsets
+            needed_bias = defaultdict(set)  # camera -> gains and offsets
             
             light_dates = set()
 
@@ -558,10 +558,10 @@ class ProcessingSessionManager:
                     light_dates.add(f.obs_date)
                     
                 if f.camera and f.camera != 'UNKNOWN':
-                    needed_bias[f.camera].add(flat_grouping.gain_of(f))
+                    needed_bias[f.camera].add(flat_grouping.settings_of(f))
                     
                     if f.exposure is not None:
-                        needed_darks[(f.camera, f.exposure)].add(flat_grouping.gain_of(f))
+                        needed_darks[(f.camera, f.exposure)].add(flat_grouping.settings_of(f))
             
             logger.info(f"Calibration analysis for session {session_id}:")
             logger.info(f"  Already covered - Darks: {covered_darks}, Bias: {covered_bias}; flat files in session: {len(session_flats)}")
@@ -574,9 +574,6 @@ class ProcessingSessionManager:
                 'flat_lights': flat_lights,
                 'flat_sets': flat_sets,
                 'bias': self._find_matching_bias(session, needed_bias, light_dates, calibration_ids['BIAS']),
-                # Cameras whose lights have several gains, which WBPP must be told to keep apart
-                'mixed_gains': [{'camera': camera, 'gains': sorted(gains - {None})}
-                                for camera, gains in sorted(needed_bias.items()) if len(gains - {None}) > 1],
                 'already_has': {
                     'darks': len(covered_darks) > 0,
                     'flats': len(session_flats) > 0,
@@ -590,14 +587,14 @@ class ProcessingSessionManager:
             session.close()
 
 
-    def _sets_by_session(self, files: List[FitsFile], light_gains: Set[Optional[int]], light_dates: Set[str],
+    def _sets_by_session(self, files: List[FitsFile], light_settings: Set[Tuple], light_dates: Set[str],
                          session_ids: Set[int], **details) -> List[CalibrationMatch]:
         """
-        The darks or bias to choose from, one set per imaging session and gain, closest first.
+        The darks or bias to choose from, one set per imaging session, gain and offset, closest first.
 
-        For each gain the lights use, the closest set with that gain is suggested,
-        unless the processing set already has one. A set with another gain never is,
-        but one whose gain isn't recorded can be. Age is measured from the middle light night to the
+        For each gain and offset the lights use, the closest set with those is suggested,
+        unless the processing set already has one. A set with another gain or offset never
+        is, but one where they aren't recorded can be. Age is measured from the middle light night to the
         middle of the set, with no limit.
         """
         def middle_date(dates):
@@ -615,10 +612,11 @@ class ProcessingSessionManager:
 
         by_session = defaultdict(list)
         for f in files:
-            by_session[f.imaging_session_id or 'UNKNOWN', flat_grouping.gain_of(f)].append(f)
+            by_session[f.imaging_session_id or 'UNKNOWN', flat_grouping.settings_of(f)].append(f)
 
+        recorded_first = lambda settings: [-1 if value is None else value for value in settings]
         sets = []
-        for (sid, set_gain), set_files in by_session.items():
+        for (sid, settings), set_files in by_session.items():
             set_date = middle_date(f.obs_date for f in set_files)
             if set_date is None:
                 continue
@@ -627,30 +625,27 @@ class ProcessingSessionManager:
                 capture_date=set_date.strftime('%Y-%m-%d'),
                 file_count=len(set_files),
                 files=[f for f in set_files if f.id not in session_ids],
-                gains=[] if set_gain is None else [set_gain],
-                light_gains=sorted(g for g in light_gains if g is not None),
+                settings=settings,
+                light_settings=sorted(light_settings, key=recorded_first),
                 days_from_lights=abs((set_date - lights_date).days),
                 **details
             ))
-        sets.sort(key=lambda m: (m.days_from_lights, m.capture_session_id, m.gains))
+        sets.sort(key=lambda m: (m.days_from_lights, m.capture_session_id, recorded_first(m.settings)))
 
-        def gain_rank(match, gain):
-            if gain is None or gain in match.gains:
-                return 0
-            return 2 if match.gains else 1  # not recorded is better than different
-
-        for gain in light_gains if sets else ():
-            best = min(gain_rank(m, gain) for m in sets)
-            fitting = [m for m in sets if gain_rank(m, gain) == best]
-            if best < 2 and not any(len(m.files) < m.file_count for m in fitting):
+        for wanted in light_settings:
+            fitting = [m for m in sets if not flat_grouping.settings_mismatch(wanted, m.settings)]
+            # Those that are sure to fit come before those where something isn't recorded
+            sure = [m for m in fitting if all(w in (None, s) for w, s in zip(wanted, m.settings))]
+            fitting = sure or fitting
+            if fitting and not any(len(m.files) < m.file_count for m in fitting):
                 fitting[0].suggested = True
         return sets
 
-    def _find_matching_darks(self, session, needed_combinations: Dict[Tuple[str, float], Set[Optional[int]]],
+    def _find_matching_darks(self, session, needed_combinations: Dict[Tuple[str, float], Set[Tuple]],
                              light_dates: Set[str], session_ids: Set[int]) -> List[CalibrationMatch]:
-        """Find the dark sets for each camera and exposure the lights use, given with their gains."""
+        """Find the dark sets for each camera and exposure the lights use, given with their gains and offsets."""
         matches = []
-        for (camera, exposure), light_gains in sorted(needed_combinations.items(), key=lambda item: item[0]):
+        for (camera, exposure), light_settings in sorted(needed_combinations.items(), key=lambda item: item[0]):
             darks = session.query(FitsFile).filter(
                 FitsFile.frame_type == 'DARK',
                 FitsFile.camera == camera,
@@ -658,7 +653,7 @@ class ProcessingSessionManager:
                 (FitsFile.migration_ready == True) | FitsFile.id.in_(session_ids)
             ).all()
             matches += self._sets_by_session(
-                darks, light_gains, light_dates, session_ids, frame_type='DARK', camera=camera,
+                darks, light_settings, light_dates, session_ids, frame_type='DARK', camera=camera,
                 telescope=None, filters=[], exposure_times=[exposure])
         return matches
 
@@ -764,18 +759,18 @@ class ProcessingSessionManager:
         if regroup:
             self._regroup_after_change(session_id)
 
-    def _find_matching_bias(self, session, needed_cameras: Dict[str, Set[Optional[int]]],
+    def _find_matching_bias(self, session, needed_cameras: Dict[str, Set[Tuple]],
                             light_dates: Set[str], session_ids: Set[int]) -> List[CalibrationMatch]:
-        """Find the bias sets for each camera the lights use, given with its gains."""
+        """Find the bias sets for each camera the lights use, given with its gains and offsets."""
         matches = []
-        for camera, light_gains in sorted(needed_cameras.items(), key=lambda item: item[0]):
+        for camera, light_settings in sorted(needed_cameras.items(), key=lambda item: item[0]):
             bias = session.query(FitsFile).filter(
                 FitsFile.frame_type == 'BIAS',
                 FitsFile.camera == camera,
                 (FitsFile.migration_ready == True) | FitsFile.id.in_(session_ids)
             ).all()
             matches += self._sets_by_session(
-                bias, light_gains, light_dates, session_ids, frame_type='BIAS', camera=camera,
+                bias, light_settings, light_dates, session_ids, frame_type='BIAS', camera=camera,
                 telescope=None, filters=[], exposure_times=[])
         return matches
 

@@ -116,7 +116,7 @@ Frontend (static/)  ──►  FastAPI routes (web/routes/)
 | `processing_history.py` | Reads PixInsight projects and XISF histories, follows an image back to its masters, and puts the steps in words. Only reads |
 | `final_images.py` | The final images of a processing set (`final_images` table): keeps their histories, writes them into the set's notes between two markers, and makes AstroBin's acquisition CSV on demand. Raise `VERSION` when the wording or tracing changes |
 | `wbpp.py` | Which light frames are in the masters that WBPP made, and its log's reasons for leaving others out. `final_images.py` uses it when an image's history doesn't lead to its frames. Only reads |
-| `flat_grouping.py` | Groups a session's lights with their flats in `raw/FLATSET_<date>`. Has `gain_of()` and `gain_mismatch()`, which all calibration matching uses: a gain that isn't recorded fits any other |
+| `flat_grouping.py` | Groups a session's lights with their flats in `raw/FLATSET_<date>`. Has `gain_of()` for matching flats, and `settings_of()` (gain and offset) for darks and bias: what isn't recorded fits any other |
 | `calibration_use.py` | Which bias, darks and flats of a processing set go with which of its light frames, for the frames table. Each file's size counts once |
 | `validation.py` | Scores files for metadata completeness |
 | `equipment_catalog.py` | The cameras and telescopes in the database. `load_config()` and `web.app` use its lists for matching; call `use_equipment()` after a change in the web app |

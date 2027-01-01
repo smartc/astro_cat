@@ -22,7 +22,8 @@
 ### Changed
 
 - Calibration is matched by gain everywhere. Find Calibration no longer ticks darks or bias with another gain when there are none with the right one, and says which gain is missing. Flats with the gain of the lights come before all others, also when lights are grouped with their flats, and frames of one night with different gains are kept apart. The frames table of a processing set no longer counts flats with another gain. Sets with another gain can still be chosen by hand.
-- When a processing set has lights with different gains, Find Calibration says how to keep them apart in WBPP.
+- Darks and bias are matched by offset in the same way. A gain or offset that isn't recorded, as in older frames, fits any other.
+- When a processing set has frames of one camera with different gains or offsets, Find Calibration says how to keep them apart in WBPP.
 - With the Projects page turned on, each wish list in the Planner can belong to a profile of a computer. The Planner then suggests targets for its telescope and camera.
 - The header shows only the logo, without the name beside it.
 

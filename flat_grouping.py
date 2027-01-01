@@ -81,6 +81,16 @@ def gain_mismatch(a: Optional[int], b: Optional[int]) -> bool:
     return None not in (a, b) and a != b
 
 
+def settings_of(f) -> Tuple[Optional[int], Optional[int]]:
+    """The gain and offset of a file, which darks and bias must share with the lights."""
+    return gain_of(f), None if f.offset is None or f.offset < 0 else f.offset
+
+
+def settings_mismatch(a: Tuple, b: Tuple) -> bool:
+    """Whether two files' settings_of() differ, as far as both are recorded."""
+    return any(gain_mismatch(x, y) for x, y in zip(a, b))
+
+
 def split_sets(files) -> Dict[SetKey, List]:
     """
     Split files into sets: one imaging session's files from one date at one camera angle and gain.
