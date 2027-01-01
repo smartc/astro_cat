@@ -12,6 +12,18 @@ const projectDay = (text) => new Date(`${text.slice(0, 10)}T12:00:00`);
 const projectDate = (text) => projectDay(text).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const projectHours = (hours) => `${hours >= 100 ? Math.round(hours) : Number(hours.toFixed(1))} h`;
 
+// The usual exposure plans: for each filter the seconds to choose from, and how many of the usual length
+const PROJECT_PLANS = {
+    Broadband: { seconds: [5, 15, 30, 60, 120], usual: 60, filters: { L: 240, R: 80, G: 80, B: 80 } },
+    Narrowband: { seconds: [30, 60, 120, 300], usual: 300, filters: { S: 90, H: 90, O: 90 } },
+};
+const PROJECT_FILTER_NAMES = { l: 'L', lum: 'L', luminance: 'L', r: 'R', red: 'R', g: 'G', green: 'G', b: 'B', blue: 'B',
+                               s: 'S', sii: 'S', s2: 'S', h: 'H', ha: 'H', halpha: 'H', o: 'O', oiii: 'O', o3: 'O' };
+// "Ha_4nm" and "Ha-3nm" are both H
+const projectFilter = (name) => PROJECT_FILTER_NAMES[name.toLowerCase().split(/[^a-z0-9]/)[0]];
+const usualPlans = () => Object.fromEntries(Object.entries(PROJECT_PLANS).map(([kind, { usual, filters }]) =>
+    [kind, Object.entries(filters).map(([letter, count]) => ({ letter, on: true, lines: [{ seconds: usual, count }] }))]));
+
 /**
  * Chooses targets of a wish list, and makes the file that Target Scheduler imports.
  * Target Scheduler can copy a project with its settings, and its import can copy the exposure plans
@@ -20,7 +32,7 @@ const projectHours = (hours) => `${hours >= 100 ? Math.round(hours) : Number(hou
 const ImportWishList = {
     props: { computers: Array, computer: String, profile: Object },
     emits: ['close'],
-    data: () => ({ lists: null, wishes: [], listId: null, left: [], error: '', done: false, rig: null, source: null, plan: null, title: null, projectHours }),
+    data: () => ({ lists: null, wishes: [], listId: null, left: [], error: '', done: false, rig: null, source: null, kind: null, plan: null, title: null, mixes: usualPlans(), PROJECT_PLANS, projectHours }),
 
     computed: {
         listed() { return this.wishes.filter(w => w.list_id === this.listId); },
@@ -75,8 +87,35 @@ const ImportWishList = {
                          hours: target.plans.reduce((sum, p) => sum + p.desired * p.exposure, 0) / 3600, text: this.describe(target.plans) };
             }).sort((a, b) => b.used - a.used || a.target.name.localeCompare(b.target.name));
         },
-        copied() { return this.plans.find(p => p.key === (this.plan ?? this.saved.plan)) || this.plans[0]; },
-        hours() { return (this.copied?.hours || 0) * this.panels; },
+        // The filter and exposure template of this profile for each letter, the most used if there are more
+        filters() {
+            const counts = {};
+            this.at.projects.forEach(project => project.targets.forEach(t => t.plans.forEach(p => {
+                const letter = projectFilter(p.filter), key = JSON.stringify([p.filter, p.template]);
+                if (letter) (counts[letter] ??= {})[key] = (counts[letter][key] || 0) + 1;
+            })));
+            return Object.fromEntries(Object.entries(counts).map(([letter, found]) => {
+                const [name, template] = JSON.parse(Object.entries(found).sort((a, b) => b[1] - a[1])[0][0]);
+                return [letter, { name, template }];
+            }));
+        },
+        // Only for a profile that has all of the filters. "like" takes the plans of a target as they are
+        kinds() { return Object.keys(PROJECT_PLANS).filter(kind => Object.keys(PROJECT_PLANS[kind].filters).every(letter => this.filters[letter])); },
+        how() {
+            const kind = this.kind ?? this.saved.kind;
+            return kind === 'like' || this.kinds.includes(kind) ? kind : this.kinds[0] || 'like';
+        },
+        wanted() {
+            if (this.how === 'like') return [];
+            return this.mixes[this.how].filter(f => f.on).flatMap(f => f.lines.filter(l => l.count > 0).map(l => ({ letter: f.letter, ...l })));
+        },
+        // The plans that need the fewest changes after the import
+        closest() {
+            return this.plans.map(set => ({ set, edits: this.edits(set.target.plans) })).sort((a, b) => a.edits.length - b.edits.length)[0];
+        },
+        copied() { return this.how === 'like' ? this.plans.find(p => p.key === (this.plan ?? this.saved.plan)) || this.plans[0] : this.closest?.set; },
+        each() { return this.how === 'like' ? this.copied?.hours || 0 : this.wanted.reduce((sum, w) => sum + w.seconds * w.count, 0) / 3600; },
+        hours() { return this.each * this.panels; },
         nights() { const pace = this.at.computer.pace; return pace ? Math.ceil(this.hours / pace.night) : 0; },
 
         usualTitle() {
@@ -95,17 +134,18 @@ const ImportWishList = {
             const into = how === 'new' ? this.name : project.name;
             steps.push(`On the profile, open the import. Under Import Targets choose the file, the project “${into}”${from ? ` and the target template “${from.target.name}”` : ''}, and import it.`);
             if (from?.twice) steps.push(`This profile has more than one target named “${from.target.name}”. Check that the exposure plans are ${from.text}.`);
+            if (this.how !== 'like' && this.closest?.edits.length) steps.push({ text: `Change the exposure plans of ${this.panels === 1 ? 'the new target' : `each of the ${this.panels} new targets`}:`, parts: this.closest.edits });
             if (from?.unsure) steps.push('Check that the exposure plans are turned on. AstroCat can\'t see that.');
             if (how === 'new' && project.mosaic !== this.mosaic) steps.push(`Turn “Mosaic Project” ${this.mosaic ? 'on' : 'off'}.`);
             if (project.state !== 'active') steps.push('Set the project to Active when it should be imaged.');
-            return steps;
+            return steps.map(step => step.text ? step : { text: step, parts: [] });
         },
     },
 
     watch: {
         chosen() { this.done = false; },
         listId() { this.rig = this.title = null; },
-        at(now, before) { if (now?.key !== before?.key) this.source = this.plan = null; },
+        at(now, before) { if (now?.key !== before?.key) this.source = this.plan = this.kind = null; },
     },
 
     async mounted() {
@@ -130,6 +170,28 @@ const ImportWishList = {
             }
             return [...exposures].map(([seconds, counts]) => [...counts].map(([desired, filters]) => `${filters.join(', ')} ${desired}`).join(' + ') + ` × ${seconds} s`).join('; ');
         },
+        // What to change in a target's plans to get the wanted ones
+        edits(plans) {
+            const left = plans.map(p => ({ letter: projectFilter(p.filter), filter: p.filter, seconds: p.exposure, count: p.desired }));
+            const take = (test) => { const i = left.findIndex(test); return i < 0 ? null : left.splice(i, 1)[0]; };
+            const open = this.wanted.filter(w => !take(p => p.letter === w.letter && p.seconds === w.seconds && p.count === w.count));
+            const changes = [], more = [];
+            // The same length first, so that only the number changes
+            const rest = open.filter(w => {
+                const old = take(p => p.letter === w.letter && p.seconds === w.seconds);
+                if (old) changes.push(`${old.filter} ${w.seconds} s: ${w.count} exposures instead of ${old.count}`);
+                return !old;
+            });
+            for (const w of rest) {
+                const old = take(p => p.letter === w.letter);
+                if (old) changes.push(`${old.filter}: ${w.count} × ${w.seconds} s instead of ${old.count} × ${old.seconds} s`);
+                else more.push(`Add ${this.filters[w.letter].name}: ${w.count} × ${w.seconds} s, with the exposure template “${this.filters[w.letter].template}”`);
+            }
+            return [...changes, ...more, ...left.map(p => `Delete ${p.filter}: ${p.count} × ${p.seconds} s`)];
+        },
+        free(filter) { return PROJECT_PLANS[this.how].seconds.filter(s => !filter.lines.some(l => l.seconds === s)); },
+        addLine(filter) { filter.lines.push({ seconds: this.free(filter).at(-1), count: filter.lines[0].count }); },
+
         // The target in this profile that has nearly the same position
         known(wish) {
             const rad = Math.PI / 180;
@@ -153,7 +215,7 @@ const ImportWishList = {
             const { how, project } = this.into;
             const all = JSON.parse(localStorage.getItem(PROJECT_IMPORT) || '{}');
             // A project to add to is for this time only
-            all[this.at.key] = { source: how === 'new' ? `new ${project.id}` : all[this.at.key]?.source, plan: this.copied?.key };
+            all[this.at.key] = { source: how === 'new' ? `new ${project.id}` : all[this.at.key]?.source, kind: this.how, plan: this.how === 'like' ? this.copied?.key : all[this.at.key]?.plan };
             localStorage.setItem(PROJECT_IMPORT, JSON.stringify(all));
         },
     },
@@ -189,13 +251,30 @@ const ImportWishList = {
                                 <label v-if="into.how === 'new'" class="block sm:col-span-2">Name of the new project
                                     <input :value="title ?? usualTitle" @input="title = $event.target.value" maxlength="100" required class="block w-full border border-gray-300 rounded px-3 py-2 mt-1">
                                 </label>
-                                <label v-if="copied" class="block sm:col-span-2">Exposure plans
+                                <label v-if="kinds.length" class="block sm:col-span-2">Exposure plans
+                                    <select :value="how" @change="kind = $event.target.value" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1"><option v-for="k in kinds" :key="k" :value="k">{{ k }}</option><option value="like">Like another target</option></select>
+                                </label>
+                                <div v-if="how !== 'like'" class="sm:col-span-2 import-plans">
+                                    <div v-for="f in mixes[how]" :key="how + f.letter" class="import-filter">
+                                        <label class="add-choice"><input v-model="f.on" type="checkbox">{{ filters[f.letter].name }}</label>
+                                        <div v-if="f.on">
+                                            <div v-for="(line, i) in f.lines" :key="i" class="import-line">
+                                                <input v-model.number="line.count" type="number" min="1" max="9999" required :aria-label="'Exposures with ' + filters[f.letter].name" class="border border-gray-300 rounded px-2 py-1">
+                                                ×
+                                                <select v-model="line.seconds" :aria-label="'Length with ' + filters[f.letter].name" class="border border-gray-300 rounded px-2 py-1"><option v-for="s in PROJECT_PLANS[how].seconds" :key="s" :value="s" :disabled="s !== line.seconds && !free(f).includes(s)">{{ s }} s</option></select>
+                                                <button v-if="f.lines.length > 1" type="button" class="underline" @click="f.lines.splice(i, 1)">Remove</button>
+                                                <button v-if="i === f.lines.length - 1 && free(f).length" type="button" class="underline" @click="addLine(f)">Add a length</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <label v-else-if="copied" class="block sm:col-span-2">{{ kinds.length ? 'Like' : 'Exposure plans' }}
                                     <select :value="copied.key" @change="plan = $event.target.value" class="block w-full border border-gray-300 rounded px-3 py-2 mt-1"><option v-for="p in plans" :key="p.key" :value="p.key">{{ p.text }} ({{ projectHours(p.hours) }}, like {{ p.target.name }})</option></select>
                                 </label>
                             </div>
-                            <p v-if="copied" class="mt-2">{{ panels === 1 ? '' : panels + ' targets with ' + projectHours(copied.hours) + ' each: ' }}<strong>{{ projectHours(hours) }}</strong> in all<template v-if="nights">, about {{ nights }} {{ nights === 1 ? 'night' : 'nights' }} at the average pace</template>.</p>
+                            <p v-if="each" class="mt-2">{{ panels === 1 ? '' : panels + ' targets with ' + projectHours(each) + ' each: ' }}<strong>{{ projectHours(hours) }}</strong> in all<template v-if="nights">, about {{ nights }} {{ nights === 1 ? 'night' : 'nights' }} at the average pace</template>.</p>
                             <p class="mt-4 font-semibold">In Target Scheduler, after you download the file</p>
-                            <ol class="list-decimal pl-5 mt-1 space-y-1"><li v-for="step in steps" :key="step">{{ step }}</li></ol>
+                            <ol class="list-decimal pl-5 mt-1 space-y-1"><li v-for="step in steps" :key="step.text">{{ step.text }}<ul v-if="step.parts.length" class="list-disc pl-5"><li v-for="part in step.parts" :key="part">{{ part }}</li></ul></li></ol>
                             <p v-if="chosen.length > 1" class="mt-2 text-gray-600">For a project for each target, repeat these steps and choose one target at a time under Import Type Filter.</p>
                         </template>
                         <p v-else-if="!at" class="mt-4 text-gray-600">Target Scheduler only takes new targets from a file. Download it, and then choose it for the bulk import of targets in the project that you want. The exposure plans are added there.</p>
@@ -204,7 +283,7 @@ const ImportWishList = {
                 <div class="flex flex-wrap items-center justify-end gap-2 px-5 py-3 border-t bg-gray-50 rounded-b-lg">
                     <span class="mr-auto text-gray-600" aria-live="polite">{{ done ? 'Downloaded.' : '' }}</span>
                     <button ref="close" type="button" data-dialog-close class="dash-button" @click="$emit('close')">Close</button>
-                    <button type="submit" class="dash-button primary" :disabled="!chosen.length">Download file</button>
+                    <button type="submit" class="dash-button primary" :disabled="!chosen.length || (at && how !== 'like' && !wanted.length)">Download file</button>
                 </div>
             </form>
         </div>
