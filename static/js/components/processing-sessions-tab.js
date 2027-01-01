@@ -32,7 +32,8 @@ const ProcessingSessionsTab = {
             <!-- Processing Sets List -->
             <div class="bg-white rounded-lg shadow">
                 <div class="p-6">
-                    <div v-if="processingSessions.length === 0" class="text-center py-8 text-gray-500">
+                    <p v-if="!$root.processingSessionsKnown" class="text-center py-8 text-gray-500">Loading…</p>
+                    <div v-else-if="processingSessions.length === 0" class="text-center py-8 text-gray-500">
                         <div class="text-6xl mb-4">📁</div>
                         <p class="text-lg">No processing sets found</p>
                         <p class="text-sm">{{ Object.values($root.processingSessionQueryParams()).some(Boolean) ? 'Try other filters' : 'Create your first processing set to get started' }}</p>

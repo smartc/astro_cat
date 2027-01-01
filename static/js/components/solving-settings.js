@@ -39,6 +39,8 @@ const SolvingSettings = {
         </form>
     `,
 
+    watch: { '$root.activeTab': { immediate: true, handler(tab) { if (tab === 'configuration' && !this.status) this.load(true); } } },
+
     methods: {
         async load(fill) {
             try {
@@ -70,7 +72,6 @@ const SolvingSettings = {
     },
 
     mounted() {
-        this.load(true);
         this.timer = setInterval(() => {
             if (this.$root.activeTab === 'configuration' && !document.hidden) this.load();
         }, 5000);

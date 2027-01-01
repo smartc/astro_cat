@@ -247,12 +247,19 @@ def waiting(db, conditions, quarantine: str) -> List[Dict]:
         results[session_id, target] = done or solved, tries + 1
     tried = {i for i, in db.query(SkySolution.fits_file_id)}
 
+    # Most are solved, and reading all light frames takes long
+    conditions = [*conditions, FitsFile.imaging_session_id.isnot(None)]
+    still_open = {session_id for session_id, target in db.query(FitsFile.imaging_session_id, FitsFile.object).filter(*conditions).distinct()
+                  if not results.get((session_id, target), (False, 0))[0]}
+    if not still_open:
+        return []
+
     groups = {}
     for f in db.query(
         FitsFile.id, FitsFile.folder, FitsFile.file, FitsFile.imaging_session_id, FitsFile.object, FitsFile.filter,
         FitsFile.exposure, FitsFile.obs_timestamp, FitsFile.obs_date, FitsFile.ra, FitsFile.dec,
         FitsFile.focal_length, (Camera.pixel_size * func.coalesce(FitsFile.binning_x, 1)).label('pixel_size'),
-    ).outerjoin(Camera, Camera.name == FitsFile.camera).filter(*conditions, FitsFile.imaging_session_id.isnot(None)):
+    ).outerjoin(Camera, Camera.name == FitsFile.camera).filter(*conditions, FitsFile.imaging_session_id.in_(still_open)):
         done, tries = results.get((f.imaging_session_id, f.object), (False, 0))
         # Files in quarantine are about to be moved
         if done or tries >= MAX_TRIES or f.id in tried or Path(quarantine) in Path(f.folder or '').parents \

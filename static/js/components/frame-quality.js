@@ -207,6 +207,21 @@ const FrameQuality = {
 const QualitySettings = {
     data: () => ({ limits: null, counts: null, saving: false, message: '', error: '' }),
 
+    // Counting goes through all frames, so it waits until this is on the screen
+    mounted() {
+        this.observer = new IntersectionObserver(([box]) => {
+            clearTimeout(this.timer);
+            // While the page loads, sections are only here until those above fill up
+            if (box.isIntersecting) this.timer = setTimeout(() => {
+                this.observer.disconnect();
+                this.seen = true;
+                this.preview();
+            }, 700);
+        });
+        this.$watch(() => !!this.limits, () => this.observer.observe(this.$el));
+    },
+    beforeUnmount() { this.observer.disconnect(); clearTimeout(this.timer); },
+
     template: `
         <form class="bg-white rounded-lg shadow p-6" @submit.prevent="save">
             <h2 class="text-xl font-bold mb-1">Frame Quality</h2>
@@ -243,7 +258,7 @@ const QualitySettings = {
     },
 
     watch: {
-        limits: { deep: true, handler() { this.message = ''; clearTimeout(this.timer); this.timer = setTimeout(this.preview, 500); } },
+        limits: { deep: true, handler() { this.message = ''; if (!this.seen) return; clearTimeout(this.timer); this.timer = setTimeout(this.preview, 500); } },
         '$root.activeTab': { immediate: true, handler(tab) { if (tab === 'configuration' && !this.limits) this.load(); } },
     },
 
