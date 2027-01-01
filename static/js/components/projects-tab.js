@@ -105,11 +105,11 @@ const HorizonOverlay = {
 };
 
 const ProjectsTab = {
-    components: { 'dash-switch': DashSwitch, 'import-wish-list': ImportWishList, 'planner-wishes': PlannerWishes, 'horizon-overlay': HorizonOverlay },
+    components: { 'dash-switch': DashSwitch, 'planner-wishes': PlannerWishes, 'horizon-overlay': HorizonOverlay },
 
     data() {
         const { computer = '', profiles = {}, which = 'active' } = JSON.parse(localStorage.getItem(PROJECT_FILTERS) || '{}');
-        return { computers: null, on: true, watch: 0, now: Date.now(), today: '', reading: false, error: '', computer, profiles, which, overlays: [], open: [], importing: false, projectHours };
+        return { computers: null, on: true, watch: 0, now: Date.now(), today: '', reading: false, error: '', computer, profiles, which, overlays: [], open: [], projectHours };
     },
 
     computed: {
@@ -318,7 +318,7 @@ const ProjectsTab = {
                 <p class="mt-1 text-gray-600">Add the computers that run N.I.N.A. with Target Scheduler on the <a href="/?tab=configuration" class="underline" @click.exact.prevent="$root.changeTab('configuration')">Configuration page</a>, and turn on Target Scheduler's API in the preferences of the profile that you use.</p>
             </section>
 
-            <planner-wishes v-if="on && computers && list" :computers="computers" @import="importing = true"></planner-wishes>
+            <planner-wishes v-if="on && computers && list" :computers="computers"></planner-wishes>
 
             <template v-if="computers">
             <section v-for="c in shown" :key="c.id" class="bg-white rounded-lg shadow-md p-5 mb-5" :aria-label="c.name">
@@ -370,7 +370,6 @@ const ProjectsTab = {
             <p v-if="shown.some(c => c.read_at)" class="text-sm text-gray-600 max-w-4xl">Light blue is the season that's left, with the horizon and offset of each project. The darker bar is when a project should be finished at the average pace of the last 120 days. All profiles of a computer share its nights: a higher priority goes first, and then the project whose season ends first. Nights are counted as if it was the only project. Taken frames count before Target Scheduler has graded them.</p>
             </template>
 
-            <import-wish-list v-if="importing" :computers="computers" @close="importing = false"></import-wish-list>
         </div>
     `,
 };

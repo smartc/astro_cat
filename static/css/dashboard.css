@@ -191,11 +191,7 @@
 /* Choosing light frames */
 .add-choice { display: flex; align-items: center; gap: 0.625rem; min-height: 2.25rem; cursor: pointer; }
 .add-choice input, .session-pick input { flex: none; width: 1.25rem; height: 1.25rem; }
-.import-filter { display: flex; gap: 0.5rem; }
-.import-filter > label { width: 8rem; flex: none; align-self: flex-start; }
-.import-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-height: 2.25rem; }
-.import-line input { width: 5rem; }
-@media (max-width: 640px) { .import-filter { flex-direction: column; gap: 0; } .import-line { padding-left: 1.875rem; } .import-line input { width: 4rem; } }
+
 .session-pick { display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; margin: -0.375rem 0 -0.375rem -0.5rem; cursor: pointer; }
 .session-row.picked { border-color: #166534; box-shadow: 0 0 0 1px #166534; }
 .picked-bar { position: sticky; bottom: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.75rem 1rem; border: 1px solid #d1d5db; border-radius: 0.5rem; background: #fff; box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.12); }
@@ -301,9 +297,9 @@
 @media (max-width: 640px) { .final-image { grid-template-columns: 1fr; } .final-image-picture { max-width: 260px; } }
 
 /* Planner */
-.planner label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4b5563; }
+.planner label, .planner-wish label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4b5563; }
 .planner label > span { display: flex; align-items: center; gap: 5px; }
-.planner input, .planner select { height: 40px; padding: 0 10px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; color: #1f2937; font-size: 15px; }
+.planner input, .planner select, .planner-wish input, .planner-wish select { height: 40px; padding: 0 10px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; color: #1f2937; font-size: 15px; }
 .planner input[type="number"] { width: 76px; }
 .planner input:invalid { border-color: #b91c1c; }
 .planner-search { position: relative; flex: 1 1 260px; max-width: 420px; }
@@ -337,6 +333,7 @@
 .planner-facts dt { color: #4b5563; }
 .planner-facts dd { color: #1f2937; font-variant-numeric: tabular-nums; }
 .planner-wish { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; margin: 12px 0; }
+.planner-wish label { max-width: 100%; }
 .planner-wish select { max-width: 100%; }
 .planner-wish label.check { flex-direction: row; align-items: center; gap: 8px; height: 40px; font-size: 14px; }
 .planner-wish label.check input { width: 18px; height: 18px; }

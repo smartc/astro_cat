@@ -638,6 +638,8 @@ class PlannerWishList(Base):
     profile = Column(String(100))  # ID of the one in N.I.N.A. that it's for, if Target Scheduler is used
     telescope = Column(String(100))  # of that profile
     camera = Column(String(100))
+    description = Column(String(200))
+    kind = Column(String(20))  # Broadband, Narrowband or Combined: which exposure plans its targets are for
 
 
 class PlannerWish(Base):

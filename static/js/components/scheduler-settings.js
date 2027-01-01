@@ -3,8 +3,7 @@
  */
 
 const SchedulerSettings = {
-    components: { 'profile-defaults': ProfileDefaults },
-    data: () => ({ computers: null, profiles: [], horizons: [], on: false, minutes: null, values: null, removing: null, saving: false, error: '' }),
+    data: () => ({ computers: null, horizons: [], on: false, minutes: null, values: null, removing: null, saving: false, error: '' }),
 
     watch: { '$root.activeTab': { immediate: true, handler(tab) { if (tab === 'configuration' && !this.values) this.load(); } } },
 
@@ -15,15 +14,6 @@ const SchedulerSettings = {
                 Object.assign(this, (await ApiService.projects.getComputers()).data);
             } catch (e) {
                 this.error = 'The computers could not be loaded.';
-            }
-            this.loadProfiles();
-        },
-        // Takes longer, as the seasons are calculated too
-        async loadProfiles() {
-            try {
-                this.profiles = this.on ? (await ApiService.projects.get()).data.computers : [];
-            } catch (e) {
-                this.error = 'The profiles could not be loaded.';
             }
         },
         edit(computer) {
@@ -56,7 +46,6 @@ const SchedulerSettings = {
             await this.change({ on: box.checked });
             box.checked = this.on;
             window.dispatchEvent(new CustomEvent(PROJECTS_ON, { detail: this.on }));
-            this.loadProfiles();
         },
         async change(values) {
             this.error = '';
@@ -114,7 +103,6 @@ const SchedulerSettings = {
             <label v-if="computers?.length" class="flex flex-wrap items-center gap-2 mt-4 text-sm">Read them every
                 <input :value="minutes" type="number" min="0" max="240" step="1" required class="w-20 px-3 py-2 border border-gray-300 rounded" @change="setWatch">
                 minutes, if they're on. 0 stops this.</label>
-            <profile-defaults :computers="profiles"></profile-defaults>
             </template>
             <p v-if="error" role="alert" class="mt-3 text-sm text-red-700">{{ error }}</p>
         </section>

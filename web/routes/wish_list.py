@@ -3,7 +3,7 @@ The planner's wish lists: targets with the framing that the user chose for them.
 """
 
 import json
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -33,6 +33,8 @@ class ListValues(BaseModel):
     profile: Optional[str] = Field(None, max_length=100)
     telescope: Optional[str] = Field(None, max_length=100)
     camera: Optional[str] = Field(None, max_length=100)
+    description: Optional[str] = Field(None, max_length=200)
+    kind: Optional[Literal['Broadband', 'Narrowband', 'Combined']] = None
 
 
 class WishValues(BaseModel):

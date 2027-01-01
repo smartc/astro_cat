@@ -3,7 +3,7 @@ Projects of Target Scheduler, on the Projects page, and the computers that they'
 """
 
 import json
-from typing import Dict, List, Literal, Optional
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
@@ -39,39 +39,6 @@ class SettingValues(BaseModel):
     minutes: Optional[int] = Field(None, ge=0, le=240)  # 0 stops the reading in the background
 
 
-class ProjectDefaults(BaseModel):
-    priority: int = Field(ge=0, le=2)
-    minimum_time: int = Field(ge=1, le=1440)
-    minimum_altitude: float = Field(ge=0, le=90)
-    maximum_altitude: float = Field(ge=0, le=90)
-    horizon: bool
-    offset: float = Field(ge=0, le=90)
-    meridian: int = Field(ge=0, le=720)
-    filter_switch: int = Field(ge=0, le=999)
-    dither: int = Field(ge=0, le=999)
-    smart: bool
-    grader: bool
-    flats: int = Field(ge=0, le=200)
-
-
-class PlanLine(BaseModel):
-    seconds: int = Field(ge=1, le=3600)
-    count: int = Field(ge=1, le=9999)
-
-
-class FilterPlans(BaseModel):
-    letter: Literal['L', 'R', 'G', 'B', 'S', 'H', 'O']
-    on: bool
-    lines: List[PlanLine] = Field(min_length=1, max_length=10)
-
-
-class DefaultValues(BaseModel):
-    """For the imports to a profile. What is left out stays as it is."""
-    profile: str = Field(min_length=1, max_length=100)
-    project: Optional[ProjectDefaults] = None
-    plans: Dict[Literal['Broadband', 'Narrowband'], List[FilterPlans]] = {}
-
-
 class ImportValues(BaseModel):
     name: str = Field(min_length=1, max_length=50)
     use: bool = True  # compare the computer with it from now on
@@ -91,8 +58,7 @@ def _show(db: Session, db_service) -> dict:
         return {**_settings(db_service), 'computers': [], 'today': None}
     site = next((s for s in sites.all_sites(db) if s.is_default), None)
     place = site and planner.Site(site.latitude, site.longitude)
-    return {'computers': target_scheduler.overview(db, place, planner.load_limits(db_service), {h.id: h for h in db.query(ObservingHorizon)},
-                                                   target_scheduler.import_defaults(db_service)),
+    return {'computers': target_scheduler.overview(db, place, planner.load_limits(db_service), {h.id: h for h in db.query(ObservingHorizon)}),
             **_settings(db_service),
             'today': (planner.current_night(place) if place else None)}
 
@@ -125,28 +91,6 @@ def change_settings(values: SettingValues, db_service=Depends(get_db_service)) -
     if values.minutes is not None:
         db_service.set_setting(target_scheduler.WATCH_SETTING, values.minutes)
     return _settings(db_service)
-
-
-@router.put("/defaults")
-def change_defaults(values: DefaultValues, db_service=Depends(get_db_service)) -> dict:
-    """Keeps them in AstroCat. Nothing is changed in Target Scheduler."""
-    every = target_scheduler.import_defaults(db_service)
-    ours = every.setdefault(values.profile, {})
-    if values.project:
-        ours['project'] = values.project.model_dump()
-    if values.plans:
-        ours['plans'] = {**ours.get('plans', {}), **values.model_dump()['plans']}
-    db_service.set_setting(target_scheduler.DEFAULTS_SETTING, json.dumps(every))
-    return ours
-
-
-@router.delete("/defaults/{profile}")
-def forget_defaults(profile: str, db_service=Depends(get_db_service)) -> dict:
-    """Goes back to what most projects of the profile have."""
-    every = target_scheduler.import_defaults(db_service)
-    every.pop(profile, None)
-    db_service.set_setting(target_scheduler.DEFAULTS_SETTING, json.dumps(every))
-    return {}
 
 
 @router.get("/computers")
