@@ -554,13 +554,17 @@ section[aria-label="Matching frames"] { scroll-margin-top: 9rem; }
 .project-panel { padding: 8px 0 2px 20px; }
 .project-panel .link { margin-left: 12px; font-size: 0.8125rem; }
 .project-plan .project-bar { flex: 1 1 160px; }
-.project-plan .count { flex: 0 0 150px; }
+.project-plan .count { flex: 0 0 170px; }
+.project-plan .link { flex: 0 0 68px; white-space: nowrap; font-size: 0.8125rem; text-align: left; }
+.project-plan.unused { color: #6b7280; }
+.project-plan.unused .project-bar { filter: grayscale(1); opacity: 0.6; }
 @media (max-width: 759px) {
     .project-head { display: none; }
     .project-row .verdict { flex-basis: 100%; }
     .project-plan .project-bar { flex-basis: 100%; }
 }
 .projects .link, .scheduler .link { color: #1f3a5f; text-decoration: underline; }
+.scheduler li.editing { margin: 8px 0; padding: 16px; border: 1px solid #c7d2e0; border-left: 4px solid #1f3a5f; border-radius: 8px; background: #f8fafc; }
 .scheduler .link.text-red-700 { color: #b91c1c; }
 .projects-profile { max-width: 100%; margin-top: 6px; justify-content: flex-start; }
 .project-caution .link { color: inherit; font-weight: 600; }

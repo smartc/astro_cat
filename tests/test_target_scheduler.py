@@ -1,5 +1,6 @@
 """The rules about names, and the forecast, of the Projects page."""
 
+import json
 from datetime import date, timedelta
 
 import pytest
@@ -39,7 +40,7 @@ def plan(desired=10, acquired=0, seconds=360):
 
 
 def target(name, active=True, plans=None, ra=5):
-    return {'Name': name, 'RA': ra, 'Dec': 10, 'Rotation': 0, 'Active': active, 'ExposurePlan': [plan()] if plans is None else plans}
+    return {'Id': name, 'Name': name, 'RA': ra, 'Dec': 10, 'Rotation': 0, 'Active': active, 'ExposurePlan': [plan()] if plans is None else plans}
 
 
 def project(*targets, mosaic=False, state='Active', priority=1):
@@ -58,8 +59,8 @@ def seasons(monkeypatch):
     monkeypatch.setattr(ts, '_season', lambda p, t, *rest: SEASONS.get(t['name'], dict(usual)))
 
 
-def show(raw, rate=ts.Pace(7, 4)):
-    shown = ts._project(raw, {'name': 'Rig'}, SchedulerComputer(name='Rig', offset_low=5, offset_high=10), object(), None, None, TODAY)
+def show(raw, rate=ts.Pace(7, 4), unused=None):
+    shown = ts._project(raw, {'name': 'Rig'}, SchedulerComputer(name='Rig', offset_low=5, offset_high=10, unused=unused and json.dumps(unused)), object(), None, None, TODAY)
     ts._forecast(ts._parts(shown), rate, TODAY)
     ts._sum_up(shown)
     return shown
@@ -199,3 +200,25 @@ def test_plan_depends_on_targets_and_not_on_counts():
     assert same(target('A'), target('A', plans=[plan(acquired=3)]))
     assert not same(target('A'), target('A', active=False))
     assert not same(target('A'), target('A', plans=[plan(desired=20)]))
+
+
+def test_plans_that_are_not_used():
+    two = project(target('A', plans=[plan(), plan(seconds=30, desired=120)]), target('B'))
+    assert show(two)['left'] == 3
+    some = show(two, unused={'A': [['Lum', 'L', 30]]})
+    assert some['left'] == 2 and [p['used'] for p in some['targets'][0]['plans']] == [True, False]
+    # A target without any is like one that's turned off
+    none = show(two, unused={'A': [['Lum', 'L', 30], ['Lum', 'L', 360]]})
+    assert [p['verdict'] for p in none['parts']][0] == 'off' and none['verdict'] == 'this_season' and none['left'] == 1
+    assert show(project(target('A')), unused={'A': [['Lum', 'L', 360]]})['verdict'] == 'off'
+
+
+def test_marking_a_plan():
+    profiles = [{'projects': [project(target('A', plans=[plan(), plan(seconds=30)]))]}]
+    computer = SchedulerComputer(reading=json.dumps({'profiles': profiles}))
+    assert ts.use_plan(computer, 'A', ['Lum', 'L', 30.0], False) and ts.use_plan(computer, 'A', ['Lum', 'L', 30.0], False)
+    assert ts.unused_plans(computer) == {'A': [['Lum', 'L', 30]]}
+    assert not ts.use_plan(computer, 'A', ['Lum', 'L', 31], False) and not ts.use_plan(computer, 'B', ['Lum', 'L', 30], False)
+    # Once it's removed in Target Scheduler, it's forgotten
+    assert ts._still_there(ts.unused_plans(computer), [{'projects': [project(target('A'))]}]) == {}
+    assert ts.use_plan(computer, 'A', ['Lum', 'L', 30], True) and ts.unused_plans(computer) == {}

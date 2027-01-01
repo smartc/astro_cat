@@ -10,6 +10,8 @@
 - In the framing of a target on a wish list, "Back to the saved position" goes back to where you saved it, not to the position in the catalog.
 - Choose the camera and telescope of a N.I.N.A. profile under Target Scheduler on the Configuration page, if its name doesn't say them, and the ports of each computer.
 - Projects and targets that are turned off or have reached their goal are gray, and there's a warning when a template is turned on.
+- A computer on the Configuration page is edited in its own place in the list, under its name.
+- Exposure plans can be marked as not used, which leaves them out of the hours and the forecast. Target Scheduler's API doesn't say which ones are turned off.
 - Tonight's plan is read again as soon as something changed in Target Scheduler, such as a target that was turned off.
 - When Target Scheduler gives an answer that AstroCat doesn't know, only that computer has an error, and it keeps what was read before.
 - Move or copy a target to another wish list.

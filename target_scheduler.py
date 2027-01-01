@@ -14,6 +14,7 @@ import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
 import requests
@@ -164,6 +165,8 @@ def _refresh(db, every_plan: bool) -> None:
             before = json.loads(c.reading) if c.reading else {'horizon': None}
             answer['horizon'] = answer['horizon'] or before['horizon']
             c.reading, c.read_at, c.error = json.dumps({**before, **answer}), datetime.utcnow(), None
+            if c.unused:
+                c.unused = json.dumps(_still_there(unused_plans(c), answer['profiles']))
     db.commit()  # writes nothing for a computer that is still off
 
 
@@ -331,10 +334,38 @@ def only_walls(theirs, ours) -> bool:
 # What is left, and whether it can be done
 # ----------------------------------------------------------------------------
 
-def _plan(e: dict) -> dict:
+def _name_of(e: dict) -> list:
+    """What tells the exposure plans of a target apart, as they have no ID in the API."""
+    return [e['TemplateName'], e['FilterName'], e['Exposure']]
+
+
+def unused_plans(computer: SchedulerComputer) -> Dict[str, list]:
+    """The exposure plans that don't count. The API doesn't say which are turned off, so they're marked here."""
+    return json.loads(computer.unused or '{}')
+
+
+def _still_there(unused: Dict[str, list], profiles: List[dict]) -> Dict[str, list]:
+    """Without the ones that were removed, so that a new plan like it counts."""
+    there = {t.get('Id'): [_name_of(e) for e in t['ExposurePlan']] for f in profiles for p in f['projects'] for t in p['Targets']}
+    left = {target: [name for name in names if name in there.get(target, [])] for target, names in unused.items()}
+    return {target: names for target, names in left.items() if names}
+
+
+def use_plan(computer: SchedulerComputer, target: str, name: list, used: bool) -> bool:
+    """Whether an exposure plan counts. False if it isn't there any more."""
+    profiles = json.loads(computer.reading)['profiles'] if computer.reading else []
+    if not _still_there({target: [name]}, profiles):
+        return False
+    unused = unused_plans(computer)
+    others = [n for n in unused.get(target, []) if n != name]
+    computer.unused = json.dumps(_still_there({**unused, target: others if used else [*others, name]}, profiles))
+    return True
+
+
+def _plan(e: dict, unused: list) -> dict:
     # Accepted stays at 0 until grading starts, which is after most of the frames are taken
     taken = e['Accepted'] + e['Ungraded']
-    return {'template': e['TemplateName'], 'filter': e['FilterName'], 'exposure': e['Exposure'], 'desired': e['Desired'],
+    return {'used': _name_of(e) not in unused, 'template': e['TemplateName'], 'filter': e['FilterName'], 'exposure': e['Exposure'], 'desired': e['Desired'],
             'acquired': e['Acquired'], 'accepted': e['Accepted'], 'ungraded': e['Ungraded'], 'taken': taken,
             'left': max(0, e['Desired'] - taken)}
 
@@ -363,10 +394,18 @@ def _cautions(project: dict, computer: SchedulerComputer) -> List[str]:
 TEMPLATE = re.compile(r'\s*_TEMPLATE\s*-.*_\s*', re.IGNORECASE)
 
 
+@lru_cache(maxsize=256)
+def _possible(site: planner.Site, ra: float, dec: float, today: date, limits: planner.Limits):
+    """The same for each look at the page that day, and the slowest part of it."""
+    hours = planner.possible_hours(site, ra, dec, today, limits)
+    hours.setflags(write=False)
+    return hours
+
+
 def _season(project: dict, target: dict, place, horizon, limits, today: date) -> Optional[dict]:
     # The project's own limits count in place of the planner's. Without N.I.N.A.'s horizon those are all there is
     lowest = project['MinimumAltitude'] if horizon or not project['UseCustomHorizon'] else max(limits.altitude, project['MinimumAltitude'])
-    possible = planner.possible_hours(_site(place, project, horizon), target['ra'], target['dec'], today, limits._replace(altitude=lowest))
+    possible = _possible(_site(place, project, horizon), target['ra'], target['dec'], today, limits._replace(altitude=lowest))
     season = planner.in_season(possible, limits, today)
     if season:
         # A season under way ends this year, before its next one begins
@@ -378,10 +417,14 @@ def _season(project: dict, target: dict, place, horizon, limits, today: date) ->
     return season
 
 
+NOTHING_TO_DO = ('empty', 'off')
+
+
 def _totals(plans: List[dict]) -> dict:
-    goal, left = _hours(plans, 'desired'), _hours(plans, 'left')
+    used = [p for p in plans if p['used']]
+    goal, left = _hours(used, 'desired'), _hours(used, 'left')
     return {'goal': round(goal, 2), 'taken': round(goal - left, 2), 'left': round(left, 2), 'season': None,
-            'verdict': 'empty' if not plans else None if left else 'done'}
+            'verdict': 'empty' if not plans else 'off' if not used else None if left else 'done'}
 
 
 # "M42 Panel 1" and "M42 Panel 2" are a mosaic of M42. N.I.N.A. and AstroCat name panels like this
@@ -409,11 +452,11 @@ def _group(name: str, targets: List[dict]) -> dict:
 
 def _project(project: dict, profile: dict, computer, place, horizon, limits, today: date) -> dict:
     common = {'state': project['State'].lower(), 'priority': project['Priority']}
-    targets = []
+    targets, unused = [], unused_plans(computer)
     for t in project['Targets']:
         if not TEMPLATE.fullmatch(t['Name']):
-            plans = [_plan(e) for e in t['ExposurePlan']]
-            targets.append({'name': t['Name'], 'ra': t['RA'] * 15, 'dec': t['Dec'], 'rotation': t['Rotation'], 'active': t['Active'], 'plans': plans,
+            plans = [_plan(e, unused.get(t.get('Id'), [])) for e in t['ExposurePlan']]
+            targets.append({'id': t.get('Id'), 'name': t['Name'], 'ra': t['RA'] * 15, 'dec': t['Dec'], 'rotation': t['Rotation'], 'active': t['Active'], 'plans': plans,
                             **common, **_totals(plans)})
     wanted = [t for t in targets if t['active']]
     groups = _groups(project, targets)
@@ -427,7 +470,7 @@ def _project(project: dict, profile: dict, computer, place, horizon, limits, tod
         result['verdict'] = 'off'
     # These aren't listed, so nobody would see that they are imaged
     result['templates_on'] = [t['Name'].strip() for t in project['Targets'] if t['Active'] and TEMPLATE.fullmatch(t['Name'])] if common['state'] == 'active' else []
-    planned = [g for g in groups if g['active'] and g['verdict'] != 'empty']
+    planned = [g for g in groups if g['active'] and g['verdict'] not in NOTHING_TO_DO]
     result['apart'] = len(planned) > 1
     for part in planned if result['apart'] else [result]:
         active = [t for t in part['targets'] if t['active']]
@@ -438,7 +481,7 @@ def _project(project: dict, profile: dict, computer, place, horizon, limits, tod
 
 def _parts(project: dict) -> List[dict]:
     """What the forecast looks at: the parts of a project if each has a season of its own, or else the project."""
-    return [p for p in project['parts'] if p['active'] and p['verdict'] != 'empty'] if project['apart'] else [project]
+    return [p for p in project['parts'] if p['active'] and p['verdict'] not in NOTHING_TO_DO] if project['apart'] else [project]
 
 
 def _sum_up(project: dict) -> None:

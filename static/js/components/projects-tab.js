@@ -109,7 +109,7 @@ const ProjectsTab = {
 
     data() {
         const { view = 'computers', computer = '', profiles = {}, which = 'active' } = JSON.parse(localStorage.getItem(PROJECT_FILTERS) || '{}');
-        return { computers: null, on: true, watch: 0, now: Date.now(), today: '', reading: false, error: '', view, computer, profiles, which, overlays: [], open: [], targets: {}, projectHours };
+        return { computers: null, on: true, watch: 0, now: Date.now(), today: '', saving: false, reading: false, error: '', view, computer, profiles, which, overlays: [], open: [], targets: {}, projectHours };
     },
 
     computed: {
@@ -289,7 +289,7 @@ const ProjectsTab = {
             const ends = p.season && !p.season.all_year && p.season.now ? `season ends ${projectDate(p.season.last)}` : '';
             switch (p.verdict) {
                 case 'done': return { text: 'Goal reached', color: '#166534', why: 'Still active in Target Scheduler' };
-                case 'off': return { text: 'Targets turned off', color: '#4b5563', why: 'All of them' };
+                case 'off': return { text: 'Nothing to take', color: '#4b5563', why: 'All of it is turned off or not used' };
                 case 'empty': return { text: 'No exposure plans', color: '#4b5563', why: '' };
                 case 'never': return { text: 'Never high enough', color: '#b91c1c', why: 'With its horizon and offset' };
                 case 'waiting': return { text: 'Out of season', color: '#4b5563', why: `Starts ${projectDate(p.starts || p.season.first)}` };
@@ -300,7 +300,23 @@ const ProjectsTab = {
             }
         },
         nights(p) { return p.nights ? `needs ${p.nights} ${p.nights === 1 ? 'night' : 'nights'}` : ''; },
-        plan(e) { return `${e.taken} of ${e.desired}` + (e.left ? `, ${e.left} left` : ''); },
+        // Only here: Target Scheduler's API doesn't say which exposure plans are turned off
+        async usePlan(computer, target, plan) {
+            if (this.saving) return;
+            const { template, filter, exposure, used } = plan;
+            this.saving = true;
+            this.error = '';
+            plan.used = !used;  // the hours follow with the answer
+            try {
+                this.show((await ApiService.projects.usePlan(computer.id, { target: target.id, template, filter, exposure, used: !used })).data);
+            } catch (e) {
+                plan.used = used;
+                this.error = e.response?.status === 404 ? 'This exposure plan isn\'t in Target Scheduler any more. Press Refresh.' : 'This could not be saved.';
+            } finally {
+                this.saving = false;
+            }
+        },
+        plan(e) { return `${e.taken} of ${e.desired}` + (!e.used ? ', not used' : e.left ? `, ${e.left} left` : ''); },
         isMosaic(p) { return p.mosaic && p.targets.length > 1; },
         // All panels as one target, named by what their names have in common
         openMosaic(computer, project, { targets } = project) {
@@ -380,14 +396,14 @@ const ProjectsTab = {
                                     <button v-else type="button" class="link" :aria-label="'Open ' + t.name + ' in Planner'" @click="openPlanner(t.targets[0])">{{ isMosaic(p) ? 'Open this panel' : 'Open in Planner' }}</button></div>
                                 <div class="taken"><div class="project-bar"><i :style="{ width: percent(t.taken, t.goal) }"></i></div><small>{{ projectHours(t.taken) }} of {{ projectHours(t.goal) }}<template v-if="nights(t)">, {{ nights(t) }}</template></small></div>
                                 <div class="season" aria-hidden="true"><i v-if="seasonBar(t)" class="open" :style="seasonBar(t)"></i><i v-if="t.state === 'active' && partNeed(t)" class="need" :style="partNeed(t)"></i></div>
-                                <div class="verdict"><strong v-if="!t.active" style="color: #4b5563">Turned off</strong><strong v-else-if="t.verdict === 'done'" style="color: #166534">Goal reached</strong><template v-else-if="p.apart && p.state === 'active'"><strong :style="{ color: verdict(t).color }">{{ verdict(t).text }}</strong><span v-if="t.closing" class="project-mark">Closing soon</span><small>{{ verdict(t).why }}</small></template></div>
+                                <div class="verdict"><strong v-if="!t.active" style="color: #4b5563">Turned off</strong><strong v-else-if="t.verdict === 'off'" style="color: #4b5563">No plans in use</strong><strong v-else-if="t.verdict === 'done'" style="color: #166534">Goal reached</strong><template v-else-if="p.apart && p.state === 'active'"><strong :style="{ color: verdict(t).color }">{{ verdict(t).text }}</strong><span v-if="t.closing" class="project-mark">Closing soon</span><small>{{ verdict(t).why }}</small></template></div>
                             </div>
                             <template v-if="targetOpen(p, t)">
                             <template v-for="one in t.targets" :key="one.name">
                             <p v-if="t.mosaic" class="project-panel"><strong>{{ one.name }}</strong><template v-if="!one.active"> (turned off)</template> <button type="button" class="link" :aria-label="'Open ' + one.name + ' in Planner'" @click="openPlanner(one)">Open this panel</button></p>
-                            <div v-for="(e, i) in one.plans" :key="i" class="project-plan">
+                            <div v-for="(e, i) in one.plans" :key="i" class="project-plan" :class="{ unused: !e.used }">
                                 <span class="template">{{ e.template }}</span><span class="exposure">{{ e.filter }}, {{ e.exposure }} s</span>
-                                <span class="project-bar"><i :style="{ width: percent(e.taken, e.desired) }"></i></span><span class="count">{{ plan(e) }}</span>
+                                <span class="project-bar"><i :style="{ width: percent(e.taken, e.desired) }"></i></span><span class="count">{{ plan(e) }}</span><button type="button" class="link" :aria-label="(e.used ? 'Not used: ' : 'Use again: ') + e.template + ', ' + e.exposure + ' s, ' + one.name" :title="e.used ? 'Leave it out of the hours here, for example because it is turned off in Target Scheduler' : ''" @click="usePlan(c, one, e)">{{ e.used ? 'Not used' : 'Use again' }}</button>
                             </div>
                             <p v-if="!one.plans.length" class="project-plan text-gray-600">No exposure plans.</p>
                             </template>

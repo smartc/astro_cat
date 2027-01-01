@@ -42,6 +42,14 @@ class GearValues(BaseModel):
     telescope: Optional[str] = Field(None, max_length=50)
 
 
+class PlanValues(BaseModel):
+    target: str = Field(max_length=100)
+    template: str = Field(max_length=200)
+    filter: str = Field(max_length=200)
+    exposure: float
+    used: bool
+
+
 class SettingValues(BaseModel):
     on: Optional[bool] = None
     minutes: Optional[int] = Field(None, ge=0, le=240)  # 0 stops the reading in the background
@@ -168,6 +176,16 @@ def choose_gear(profile: str, values: GearValues, computer: SchedulerComputer = 
     db.query(PlannerWishList).filter(PlannerWishList.profile == profile).update(used)
     db.commit()
     return {'computers': _computers(db)}
+
+
+@router.put("/computers/{computer_id}/plan")
+def use_plan(values: PlanValues, computer: SchedulerComputer = Depends(_find), db: Session = Depends(get_db_session),
+             db_service=Depends(get_db_service)) -> dict:
+    """Whether an exposure plan counts here. Changes nothing in Target Scheduler."""
+    if not target_scheduler.use_plan(computer, values.target, [values.template, values.filter, values.exposure], values.used):
+        raise HTTPException(status_code=404, detail="This exposure plan isn't in Target Scheduler any more")
+    db.commit()
+    return _show(db, db_service)
 
 
 @router.delete("/computers/{computer_id}")
