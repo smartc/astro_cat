@@ -140,6 +140,15 @@ def change_defaults(values: DefaultValues, db_service=Depends(get_db_service)) -
     return ours
 
 
+@router.delete("/defaults/{profile}")
+def forget_defaults(profile: str, db_service=Depends(get_db_service)) -> dict:
+    """Goes back to what most projects of the profile have."""
+    every = target_scheduler.import_defaults(db_service)
+    every.pop(profile, None)
+    db_service.set_setting(target_scheduler.DEFAULTS_SETTING, json.dumps(every))
+    return {}
+
+
 @router.get("/computers")
 def get_computers(db: Session = Depends(get_db_session), db_service=Depends(get_db_service)) -> dict:
     return {'computers': _computers(db), **_settings(db_service),

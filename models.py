@@ -635,6 +635,9 @@ class PlannerWishList(Base):
 
     id = Column(Integer, primary_key=True)
     name = Column(String(50), nullable=False)
+    profile = Column(String(100))  # ID of the one in N.I.N.A. that it's for, if Target Scheduler is used
+    telescope = Column(String(100))  # of that profile
+    camera = Column(String(100))
 
 
 class PlannerWish(Base):

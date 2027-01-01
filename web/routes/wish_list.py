@@ -28,7 +28,11 @@ class WishTarget(BaseModel):
 
 
 class ListValues(BaseModel):
+    """What is left out stays as it is."""
     name: str = Field(min_length=1, max_length=50)
+    profile: Optional[str] = Field(None, max_length=100)
+    telescope: Optional[str] = Field(None, max_length=100)
+    camera: Optional[str] = Field(None, max_length=100)
 
 
 class WishValues(BaseModel):
@@ -49,6 +53,10 @@ class WishValues(BaseModel):
 
 def _show(wish: PlannerWish) -> dict:
     return {'id': wish.id, **{name: getattr(wish, name) for name in WishValues.model_fields}, 'target': json.loads(wish.target)}
+
+
+def _show_list(wish_list: PlannerWishList) -> dict:
+    return {'id': wish_list.id, **{name: getattr(wish_list, name) for name in ListValues.model_fields}}
 
 
 def _find(wish_id: int, db: Session = Depends(get_db_session)) -> PlannerWish:
@@ -83,10 +91,11 @@ def _save_list(wish_list: PlannerWishList, values: ListValues, db: Session) -> d
         raise HTTPException(status_code=400, detail="The list needs a name")
     if any(other.name.lower() == name.lower() and other.id != wish_list.id for other in _lists(db)):
         raise HTTPException(status_code=400, detail=f"There is already a list named {name}")
-    wish_list.name = name
+    for field, value in {**values.model_dump(exclude_unset=True), 'name': name}.items():
+        setattr(wish_list, field, value)
     db.add(wish_list)
     db.commit()
-    return {'id': wish_list.id, 'name': name}
+    return _show_list(wish_list)
 
 
 def _save(wish: PlannerWish, values: WishValues, db: Session) -> dict:
@@ -101,7 +110,7 @@ def _save(wish: PlannerWish, values: WishValues, db: Session) -> dict:
 
 @router.get("")
 def get_wishes(db: Session = Depends(get_db_session)) -> dict:
-    return {'lists': [{'id': each.id, 'name': each.name} for each in _lists(db)],
+    return {'lists': [_show_list(each) for each in _lists(db)],
             'wishes': [_show(w) for w in db.query(PlannerWish).order_by(PlannerWish.id)]}
 
 
@@ -111,7 +120,7 @@ def add_list(values: ListValues, db: Session = Depends(get_db_session)) -> dict:
 
 
 @router.put("/lists/{list_id}")
-def rename_list(values: ListValues, wish_list: PlannerWishList = Depends(_find_list), db: Session = Depends(get_db_session)) -> dict:
+def change_list(values: ListValues, wish_list: PlannerWishList = Depends(_find_list), db: Session = Depends(get_db_session)) -> dict:
     return _save_list(wish_list, values, db)
 
 

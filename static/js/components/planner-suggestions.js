@@ -8,8 +8,8 @@ const PLANNER_CONTRAST = { 1: 'High contrast', 2: 'Medium contrast', 3: 'Low con
 
 const PlannerSuggestions = {
     components: { 'facet-select': FacetSelect },
-    props: { gear: Object, limits: Object, above: String, start: String, wishes: Array, list: Object, rig: Object },
-    emits: ['pick', 'wish', 'rig', 'error'],
+    props: { gear: Object, limits: Object, above: String, start: String, wishes: Array, list: Object, lists: Array, rig: Object },  // the lists are on another page
+    emits: ['pick', 'wish', 'rig', 'open-list', 'error'],
 
     data() {
         return {
@@ -129,6 +129,7 @@ const PlannerSuggestions = {
             <h3 class="text-lg font-bold text-gray-800">Suggestions</h3>
             <p class="text-sm text-gray-600">Targets that fit your gear and are up at the time you choose. Pick one to see its year.</p>
             <div class="planner-wish">
+                <label v-if="lists.length > 1">Wish list<select :value="list.id" @change="$emit('open-list', Number($event.target.value))"><option v-for="each in lists" :key="each.id" :value="each.id">{{ each.name }}</option></select></label>
                 <label>Telescope<select v-model="telescope"><option v-for="name in gear.telescopes" :key="name">{{ name }}</option></select></label>
                 <label>Camera<select v-model="camera"><option v-for="name in gear.cameras" :key="name">{{ name }}</option></select></label>
                 <label>When<select v-model="when"><option v-for="t in times" :key="t.value" :value="t.value">{{ t.text }}</option></select></label>

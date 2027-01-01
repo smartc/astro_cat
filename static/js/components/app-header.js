@@ -1,5 +1,7 @@
 // The Projects page is optional. This is the event that tells when it's turned on or off, and where the browser keeps it
 const PROJECTS_ON = 'fitscat_projects_on';
+// As it was the last time, until the server answers. Without the Projects page, the wish lists are in the Planner
+const ProjectsSwitch = Vue.reactive({ on: localStorage.getItem('fitscat_projects_on') === 'true' });
 
 /**
  * App Header Component - Shared across all pages
@@ -137,14 +139,13 @@ const AppHeader = {
             menuOpen: false,
             userOpen: false,
             username: '',
-            projects: localStorage.getItem(PROJECTS_ON) === 'true',  // as it was the last time, until the server answers
             allPages: [['dashboard', 'Overview'], ['sky-map', 'Sky Map'], ['targets', 'Targets'], ['planner', 'Planner'], ['projects', 'Projects'],
                         ['imaging-sessions', 'Imaging Sessions'], ['processing-sessions', 'Processing Sets']]
         }
     },
     
     computed: {
-        mainPages() { return this.allPages.filter(([tab]) => tab !== 'projects' || this.projects); },
+        mainPages() { return this.allPages.filter(([tab]) => tab !== 'projects' || ProjectsSwitch.on); },
         icons() {
             return window.Icons;
         },
@@ -174,7 +175,7 @@ const AppHeader = {
 
     methods: {
         showProjects({ detail: on }) {
-            this.projects = on;
+            ProjectsSwitch.on = on;
             localStorage.setItem(PROJECTS_ON, on);
         },
 
