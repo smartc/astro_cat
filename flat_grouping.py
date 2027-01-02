@@ -23,8 +23,8 @@ UNMATCHED = f"{PREFIX}none"  # lights with no usable flats in the session
 ANGLE_TOLERANCE = 5  # degrees; a rotator rarely returns to exactly the same angle
 RECENT_DAYS = 30  # how old flats at the right angle can be and still beat closer ones at the wrong angle
 
-# (date, imaging session, camera angle or None)
-SetKey = Tuple[str, str, Optional[float]]
+# (date, imaging session, camera angle or None, gain or None)
+SetKey = Tuple[str, str, Optional[float], Optional[int]]
 
 # The part of the session notes' folder diagram that depends on the layout
 UNGROUPED_TREE = """│   ├── lights/           # Light frames (symbolic links)
@@ -71,18 +71,43 @@ def angle_mismatch(a: Optional[float], b: Optional[float]) -> bool:
     return a is not None and b is not None and abs((a - b + 180) % 360 - 180) > ANGLE_TOLERANCE
 
 
+def gain_of(f) -> Optional[int]:
+    """The gain of a file, or None if it isn't recorded. Some programs write a negative one for that."""
+    return None if f.gain is None or f.gain < 0 else f.gain
+
+
+def gain_mismatch(a: Optional[int], b: Optional[int]) -> bool:
+    """Whether two gains are known and differ. 0 is a gain like any other."""
+    return None not in (a, b) and a != b
+
+
+def settings_of(f) -> Tuple[Optional[int], Optional[int]]:
+    """The gain and offset of a file, which darks and bias must share with the lights."""
+    return gain_of(f), None if f.offset is None or f.offset < 0 else f.offset
+
+
+def settings_mismatch(a: Tuple, b: Tuple) -> bool:
+    """Whether two files' settings_of() differ, as far as both are recorded."""
+    return any(gain_mismatch(x, y) for x, y in zip(a, b))
+
+
 def split_sets(files) -> Dict[SetKey, List]:
     """
-    Split files into sets: one imaging session's files from one date at one camera angle.
+    Split files into sets: one imaging session's files from one date at one camera angle and gain.
 
-    Files without an angle join the others when those have just one.
+    Files without an angle or gain join the others when those have just one.
     """
-    nights = defaultdict(list)
+    nights = defaultdict(lambda: defaultdict(list))
     for f in files:
-        nights[(f.obs_date or 'unknown', f.imaging_session_id or '')].append(f)
+        nights[(f.obs_date or 'unknown', f.imaging_session_id or '')][gain_of(f)].append(f)
+    for by_gain in nights.values():
+        if None in by_gain and len(by_gain) == 2:
+            without = by_gain.pop(None)
+            next(iter(by_gain.values())).extend(without)
 
     sets = {}
-    for (date, session_id), night_files in nights.items():
+    for (date, session_id, gain), night_files in (
+            ((*night, gain), night_files) for night, by_gain in nights.items() for gain, night_files in by_gain.items()):
         by_angle, without = {}, []
         for f in sorted(night_files, key=lambda f: f.rotator_angle or 0):
             if f.rotator_angle is None:
@@ -94,29 +119,38 @@ def split_sets(files) -> Dict[SetKey, List]:
             angle = next(iter(by_angle)) if len(by_angle) == 1 else None
             by_angle.setdefault(angle, []).extend(without)
         for angle, angle_files in by_angle.items():
-            sets[(date, session_id, angle)] = angle_files
+            sets[(date, session_id, angle, gain)] = angle_files
     return sets
 
 
 def set_id(key: SetKey) -> str:
-    """A set key as text, for the web page and ProcessingSessionFile.flat_set."""
-    return '|'.join('' if part is None else str(part) for part in key)
+    """
+    A set key as text, for the web page and ProcessingSessionFile.flat_set.
+
+    The gain follows the imaging session, as in 2027-01-10|20270110_ABC~0|23.6. There are always
+    three parts, because versions before 1.15 need that. They then ignore the choice.
+    """
+    date, session_id, angle, gain = key
+    return '|'.join((date, session_id if gain is None else f'{session_id}~{gain}', '' if angle is None else str(angle)))
 
 
 def find_set(text: Optional[str], sets) -> Optional[SetKey]:
     """The set that a set_id() refers to, allowing for a slightly different angle."""
     if not text:
         return None
-    date, session_id, angle = text.split('|')
+    date, session_id, angle = text.split('|')[:3]
+    session_id, _, gain = session_id.partition('~')  # choices from before 1.15 have no gain
     angle = float(angle) if angle else None
+    gain = int(gain) if gain else None
     same = [key for key in sets if key[:2] == (date, session_id)
-            and (key[2] is None) == (angle is None) and not angle_mismatch(key[2], angle)]
+            and (key[2] is None) == (angle is None) and not angle_mismatch(key[2], angle)
+            and not gain_mismatch(key[3], gain)]
     return same[0] if same else None
 
 
 def _same_setup(files, others) -> bool:
-    """Whether two sets have the same gain and binning, as far as those are recorded."""
-    for field in ('gain', 'binning_x', 'binning_y'):
+    """Whether two sets have the same binning, as far as that is recorded."""
+    for field in ('binning_x', 'binning_y'):
         a, b = ({getattr(f, field) for f in group} - {None} for group in (files, others))
         if a and b and not a & b:
             return False
@@ -128,7 +162,8 @@ def rank_sets(light_key: SetKey, light_files, sets: Dict[SetKey, List], prefer=(
     The flat sets that could calibrate an imaging session's lights, best first,
     each with its age in days.
 
-    The imaging session's own sets come first, then the closest. Between sets of
+    Sets with another gain than the lights come last. Of the others, the imaging
+    session's own sets come first, then the closest. Between sets of
     the same age, one with the same camera angle wins, then one in `prefer`. If
     the best one was still taken at another angle, the closest set at the right
     angle replaces it, if that is recent and has the same gain and binning. All
@@ -150,21 +185,21 @@ def rank_sets(light_key: SetKey, light_files, sets: Dict[SetKey, List], prefer=(
             angle_rank = 1
         else:
             angle_rank = 2 if angle_mismatch(light_key[2], key[2]) else 0
-        ranked.append((not own, days, angle_rank, key not in prefer, _sortable(key), key))
-    ranked = [(r[-1], r[1]) for r in sorted(ranked)]
+        ranked.append((gain_mismatch(light_key[3], key[3]), not own, days, angle_rank, key not in prefer, _sortable(key), key))
+    ranked = [(r[-1], r[2]) for r in sorted(ranked)]
 
     angle = light_key[2]
     if ranked and angle_mismatch(angle, ranked[0][0][2]):
         for i, (key, days) in enumerate(ranked):
             if (key[2] is not None and not angle_mismatch(angle, key[2]) and days <= RECENT_DAYS
-                    and _same_setup(light_files, sets[key])):
+                    and not gain_mismatch(light_key[3], key[3]) and _same_setup(light_files, sets[key])):
                 ranked.insert(0, ranked.pop(i))
                 break
     return ranked
 
 
 def _sortable(key: SetKey) -> Tuple:
-    return key[0], key[1], -1 if key[2] is None else key[2]
+    return key[0], key[1], *(-1 if part is None else part for part in key[2:])
 
 
 def plan_groups(rows: List[Tuple]) -> Tuple[Dict[int, str], List[dict]]:

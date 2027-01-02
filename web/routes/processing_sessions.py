@@ -305,7 +305,7 @@ async def get_processing_session(
 
         # The calibration that goes with each line of the table
         columns = (FitsFile.frame_type, FitsFile.object, FitsFile.filter, FitsFile.filter_id, FitsFile.exposure, FitsFile.camera,
-                   FitsFile.telescope, FitsFile.gain, FitsFile.binning_x, FitsFile.binning_y, FitsFile.rotator_angle, FitsFile.obs_date,
+                   FitsFile.telescope, FitsFile.gain, FitsFile.offset, FitsFile.binning_x, FitsFile.binning_y, FitsFile.rotator_angle, FitsFile.obs_date,
                    FitsFile.imaging_session_id, FitsFile.width_pixels, FitsFile.height_pixels)
         lines = [(o['name'], f['filter'], e['exposure']) for o in objects_list for f in o['filters'] for e in f['exposure_breakdown']]
         rows = session.query(ProcessingSessionFile, FitsFile).join(
@@ -648,8 +648,8 @@ async def get_calibration_matches(
                     "frame_type": match.frame_type,
                     "file_count": match.file_count,
                     "exposure_times": match.exposure_times,
-                    "gains": match.gains,
-                    "light_gains": match.light_gains,
+                    "settings": match.settings,
+                    "light_settings": match.light_settings,
                     "suggested": match.suggested,
                     "file_ids": [f.id for f in match.files]
                 }

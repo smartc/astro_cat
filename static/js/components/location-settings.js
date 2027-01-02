@@ -20,9 +20,22 @@ function readHorizon(text) {
 
 const horizonText = (points) => points.map(p => p.join(', ')).join('\n');
 
+// N.I.N.A. keeps only the last of two points at the same azimuth, and a wall would become a slope.
+// So one side of a vertical edge is moved by a hundredth of a degree
+function withoutEdges(points) {
+    const at = new Map();
+    points.forEach(([azimuth, altitude]) => at.set(azimuth, [...(at.get(azimuth) || []), altitude]));
+    return [...at].flatMap(([azimuth, altitudes]) => {
+        const first = altitudes[0], last = altitudes[altitudes.length - 1];
+        if (first === last) return [[azimuth, last]];
+        const near = Math.round((azimuth + (azimuth ? -0.01 : 0.01)) * 100) / 100;
+        return azimuth ? [[near, first], [azimuth, last]] : [[azimuth, first], [near, last]];
+    });
+}
+
 // As in the files of N.I.N.A.
 function downloadHorizon(name, points) {
-    const url = URL.createObjectURL(new Blob([`# ${name.trim()}\n# Azimuth\tAltitude\n`, points.map(p => p.join('\t') + '\n').join('')], { type: 'text/plain' }));
+    const url = URL.createObjectURL(new Blob([`# ${name.trim()}\n# Azimuth\tAltitude\n`, withoutEdges(points).map(p => p.join('\t') + '\n').join('')], { type: 'text/plain' }));
     const link = Object.assign(document.createElement('a'), { href: url, download: `${name.trim().replace(/[^\p{L}\p{N}-]+/gu, '_') || 'Horizon'}.hrz` });
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -342,7 +355,7 @@ const LocationSettings = {
     data: () => ({ sites: null, open: '', error: '', FORECAST_CREDITS }),
 
     watch: {
-        '$root.activeTab': { immediate: true, handler(tab) { if (tab === 'configuration' && !this.sites) this.load(); } },
+        '$root.activeTab': { immediate: true, handler(tab) { if (tab === 'configuration' && (!this.sites || !this.open)) this.load(); } },
     },
 
     methods: {

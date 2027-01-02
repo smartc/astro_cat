@@ -60,7 +60,7 @@ const TargetsTab = {
                 <input v-model="search" type="search" aria-label="Search targets" placeholder="Search targets" class="border border-gray-300 rounded-lg px-3 py-2">
             </div>
             <div class="target-grid"><target-card v-for="target in shown" :key="target.key" :target="target"></target-card></div>
-            <p v-if="!shown.length" class="text-center text-gray-500 py-8">No targets match.</p>
+            <p v-if="!shown.length" class="text-center text-gray-500 py-8">{{ $root.imagingHistory ? 'No targets match.' : 'Loading…' }}</p>
         </div>
     `,
 };

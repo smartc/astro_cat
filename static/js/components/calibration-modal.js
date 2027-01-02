@@ -5,6 +5,11 @@
 
 const degrees = (angle) => `${Math.round(angle * 10) / 10}°`;
 
+// Gains and offsets are [gain, offset], with null for what isn't recorded, which fits any other
+const sameSetting = (a, b) => a === null || b === null || a === b;
+const settingsFit = (a, b) => a.every((value, i) => sameSetting(value, b[i]));
+const settingsText = (settings) => ['gain', 'offset'].map((name, i) => settings[i] === null ? '' : `${name} ${settings[i]}`).filter(Boolean).join(', ');
+
 const CALIBRATION_TYPES = { darks: 'Darks', flats: 'Flats', bias: 'Bias' };
 
 // The flats chosen for some lights, or that could be
@@ -18,6 +23,8 @@ const FlatSet = {
         </template>
         <span class="text-gray-600">{{ set.file_count }} files</span>
         <span v-if="set.angle !== null" class="text-gray-600">angle {{ degrees(set.angle) }}</span>
+        <span v-if="set.gain !== null" class="text-gray-600">gain {{ set.gain }}</span>
+        <span v-if="option.gain_mismatch" class="dash-pill bg-yellow-100 text-yellow-800">Mismatched gain</span>
         <span v-if="option.angle_mismatch" class="dash-pill bg-yellow-100 text-yellow-800">Mismatched angle</span>
         <span v-if="!set.file_ids.length" class="dash-pill bg-blue-100 text-blue-800">In this set</span>
         <span v-else-if="set.file_ids.length < set.file_count" class="text-gray-600">{{ set.file_ids.length }} not in this set yet</span>
@@ -47,13 +54,16 @@ const CalibrationModalComponent = {
 
                     <p v-else-if="!types.length" class="text-center text-gray-600 py-8">
                         No calibration frames fit this processing set.
-                        Darks need the same camera and exposure, flats the same camera, telescope and filter within 90 days, and bias the same camera.
+                        Darks need the same camera, exposure, gain and offset, flats the same camera, telescope, filter and gain within 90 days, and bias the same camera, gain and offset.
                     </p>
 
                     <template v-else>
                         <p class="text-sm text-gray-600 mb-4">
                             {{ needed ? 'The best sets are ticked.' : 'This set already has the best sets.' }}
-                            Each imaging session gets its own flats when it has them, otherwise the closest within 90 days. Recent flats at the same camera angle come before any at a different angle.
+                            Each imaging session gets its own flats when it has them, otherwise the closest within 90 days. Recent flats at the same camera angle come before any at a different angle. Flats with another gain, and darks or bias with another gain or offset, are never ticked for you.
+                        </p>
+                        <p v-for="mixed in mixed" :key="mixed.camera + mixed.name" class="text-sm bg-yellow-50 border border-yellow-200 rounded p-3 mb-4">
+                            {{ mixed.camera }} frames with {{ mixed.name }} {{ mixed.values.join(' and ') }} will be in this set. In WBPP, add <strong>{{ mixed.name.toUpperCase() }}</strong> as a grouping keyword with Pre ticked, or it can mix their darks and bias.<template v-if="mixed.lights"> Tick Post as well for a separate master light of each {{ mixed.name }}.</template>
                         </p>
 
                         <section v-for="type in types" :key="type.key" class="mb-5">
@@ -73,7 +83,8 @@ const CalibrationModalComponent = {
                                            :disabled="locked(shownItems(group))" @change="tick(shownItems(group), $event.target.checked)">
                                     <button type="button" class="flex-1 flex items-center justify-between gap-3 py-2 text-left" style="min-width: 0" :aria-expanded="isOpen(group)" @click="open[group.key] = !isOpen(group)">
                                         <span style="min-width: 0"><strong>{{ group.title }}</strong> <span class="text-gray-600 break-words">{{ group.rig }}</span>
-                                            <span v-if="missing(group)" class="dash-pill bg-red-100 text-red-800 ml-1">{{ missing(group) }} without flats</span></span>
+                                            <span v-if="missing(group)" class="dash-pill bg-red-100 text-red-800 ml-1">{{ missing(group) }} without flats</span>
+                                            <span v-if="missingSettings(group).length" class="dash-pill bg-red-100 text-red-800 ml-1">None with {{ missingSettings(group).map(settingsText).join(' or ') }}</span></span>
                                         <span class="flex items-center gap-2 text-gray-600 whitespace-nowrap">
                                             {{ type.key === 'flats' ? group.sessions + (group.sessions === 1 ? ' session' : ' sessions') : group.items.filter(isTicked).length + ' of ' + group.items.length + (group.items.length === 1 ? ' set' : ' sets') }}
                                             <span aria-hidden="true">{{ isOpen(group) ? '▾' : '▸' }}</span>
@@ -88,13 +99,13 @@ const CalibrationModalComponent = {
                                             <span v-else class="w-5 flex-shrink-0 text-center text-red-800 font-bold" aria-hidden="true">!</span>
                                             <span class="flex-1 grid sm:grid-cols-2 gap-x-4 gap-y-1" style="min-width: 0">
                                                 <span>
-                                                    <strong>{{ dashDate(light.date) }}</strong> · {{ light.lights }} {{ light.lights === 1 ? 'light' : 'lights' }}<template v-if="light.angle !== null"> · angle {{ degrees(light.angle) }}</template>
+                                                    <strong>{{ dashDate(light.date) }}</strong> · {{ light.lights }} {{ light.lights === 1 ? 'light' : 'lights' }}<template v-if="light.angle !== null"> · angle {{ degrees(light.angle) }}</template><template v-if="light.gain !== null"> · gain {{ light.gain }}</template>
                                                     <span class="block text-xs text-gray-500 font-mono break-all">{{ light.imaging_session_id }}</span>
                                                 </span>
                                                 <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
                                                     <flat-set v-if="isTicked(light)" :light="light" :option="optionOf(light)" :set="setOf(light)" :age="age"></flat-set>
                                                     <span v-else-if="!light.options.length" class="text-red-800">No match found</span>
-                                                    <span v-else-if="!light.best" class="text-red-800">No flats within 90 days</span>
+                                                    <span v-else-if="!light.best" class="text-red-800">No flats{{ light.gain === null ? '' : ' with gain ' + light.gain }} within 90 days</span>
                                                     <span v-else class="text-gray-600">No flats chosen</span>
                                                     <button v-if="light.options.length > (light.best ? 1 : 0)" type="button" class="text-blue-700 underline" :aria-expanded="!!all[light.key]"
                                                             @click="all[light.key] = !all[light.key]">{{ all[light.key] ? 'Close' : isTicked(light) ? 'Change' : 'Choose from ' + light.options.length }}</button>
@@ -121,10 +132,10 @@ const CalibrationModalComponent = {
                                             <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
                                                 <strong>{{ dashDate(set.capture_date) }}</strong>
                                                 <span>{{ set.file_count }} files</span>
-                                                <span v-if="set.gains.length">gain {{ set.gains.join(', ') }}</span>
-                                                <template v-if="wrongGain(set)">
-                                                    <span>lights gain {{ set.light_gains.join(', ') }}</span>
-                                                    <span class="dash-pill bg-yellow-100 text-yellow-800">Mismatched gain</span>
+                                                <span v-if="settingsText(set.settings)">{{ settingsText(set.settings) }}</span>
+                                                <template v-if="mismatch(set)">
+                                                    <span>lights {{ set.light_settings.map(settingsText).filter(Boolean).join(' or ') }}</span>
+                                                    <span class="dash-pill bg-yellow-100 text-yellow-800">Mismatched {{ mismatch(set) }}</span>
                                                 </template>
                                                 <span v-if="inSession(set)" class="dash-pill bg-blue-100 text-blue-800">In this set</span>
                                                 <span v-else-if="set.file_ids.length < set.file_count">{{ set.file_ids.length }} not in this set yet</span>
@@ -178,22 +189,36 @@ const CalibrationModalComponent = {
                     const groupOf = (x) => group(x.filter, `${x.camera} · ${x.telescope}`);
                     for (const light of this.matches.flat_lights || []) {
                         const g = groupOf(light);
-                        g.items.push({ ...light, key: [g.key, light.imaging_session_id, light.date, light.angle].join('|'), sets: g.sets, suggested: !!(light.picked || light.best) });
+                        g.items.push({ ...light, key: [g.key, light.imaging_session_id, light.date, light.angle, light.gain].join('|'), sets: g.sets, suggested: !!(light.picked || light.best) });
                     }
                     for (const set of this.matches.flat_sets || []) groupOf(set).sets[set.set] = set;
                     for (const g of Object.values(groups)) g.sessions = new Set(g.items.map(i => i.imaging_session_id + i.date)).size;
                 } else {
                     for (const match of this.matches[key] || []) {
                         const g = key === 'darks' ? group(`${match.exposure_times.join(', ')} s`, match.camera) : group(match.camera, '');
-                        g.items.push({ ...match, key: [g.key, match.capture_session_id, match.capture_date].join('|') });
+                        g.items.push({ ...match, key: [g.key, match.capture_session_id, match.capture_date, match.settings].join('|') });
                     }
                 }
                 return { key, label, groups: Object.values(groups), items: Object.values(groups).flatMap(g => g.items) };
             }).filter(type => type.groups.length);
         },
 
+        // Cameras with several gains or offsets among their lights, and the darks and bias that
+        // are in the set or ticked. WBPP must be told to keep those apart
+        mixed() {
+            const cameras = {};
+            for (const set of this.types.flatMap(t => t.items).filter(i => !i.options)) {
+                const camera = cameras[set.camera] ||= { lights: [], all: [] };
+                camera.lights.push(...set.light_settings);
+                camera.all.push(...set.light_settings, ...(this.isTicked(set) || set.file_ids.length < set.file_count ? [set.settings] : []));
+            }
+            const values = (settings, i) => [...new Set(settings.map(s => s[i]).filter(v => v !== null))].sort((a, b) => a - b);
+            return Object.entries(cameras).flatMap(([camera, { lights, all }]) => ['gain', 'offset'].map((name, i) => (
+                { camera, name, values: values(all, i), lights: values(lights, i).length > 1 }))).filter(m => m.values.length > 1);
+        },
+
         needed() {
-            return this.tickedIds.length > 0 || this.types.some(type => type.groups.some(this.missing));
+            return this.tickedIds.length > 0 || this.types.some(type => type.groups.some(g => this.missing(g) || this.missingSettings(g).length));
         },
 
         tickedIds() {
@@ -212,6 +237,7 @@ const CalibrationModalComponent = {
     methods: {
         dashDate,
         degrees,
+        settingsText,
 
         async findCalibrationFiles(sessionId, sessionName = '') {
             const request = ++this.request;
@@ -274,8 +300,10 @@ const CalibrationModalComponent = {
             return item.options ? !!this.choice[item.key] : this.inSession(item) || !!this.ticked[item.key];
         },
 
-        wrongGain({ gains, light_gains: needed }) {
-            return !!(needed && needed.length && gains.length) && !gains.some(g => needed.includes(g));
+        // What keeps a set from fitting any of the lights: 'gain', 'offset' or ''
+        mismatch({ settings, light_settings: needed }) {
+            if (needed.some(n => settingsFit(n, settings))) return '';
+            return needed.some(n => sameSetting(n[0], settings[0])) ? 'offset' : 'gain';
         },
 
         locked(sets) {
@@ -302,6 +330,12 @@ const CalibrationModalComponent = {
 
         missing(group) {
             return group.items.filter(i => i.options && !i.best && !this.isTicked(i)).length;
+        },
+
+        // Gains and offsets of the lights that no set of darks or bias fits
+        missingSettings(group) {
+            const sets = group.items.filter(i => !i.options);
+            return (sets[0]?.light_settings || []).filter(needed => !sets.some(s => settingsFit(needed, s.settings)));
         },
 
         // A long list starts closed

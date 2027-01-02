@@ -479,7 +479,8 @@ def get_solving(db: Session = Depends(get_db_session), config=Depends(get_config
     settings = sky_solver.load_settings()
     solver = _solver()
     conditions = light_frames()
-    solved = sky_solver.solutions(db, conditions)
+    solved = {(s, t) for s, t in db.query(FitsFile.imaging_session_id, FitsFile.object).join(
+        SkySolution, SkySolution.fits_file_id == FitsFile.id).filter(*conditions, SkySolution.solved == True)}  # noqa: E712
     waiting = len(sky_solver.waiting(db, conditions, config.paths.quarantine_dir))
     tries = Counter((s, t) for s, t in db.query(FitsFile.imaging_session_id, FitsFile.object).join(
         SkySolution, SkySolution.fits_file_id == FitsFile.id).filter(*conditions, SkySolution.solved == False))  # noqa: E712

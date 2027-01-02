@@ -191,6 +191,7 @@
 /* Choosing light frames */
 .add-choice { display: flex; align-items: center; gap: 0.625rem; min-height: 2.25rem; cursor: pointer; }
 .add-choice input, .session-pick input { flex: none; width: 1.25rem; height: 1.25rem; }
+
 .session-pick { display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; margin: -0.375rem 0 -0.375rem -0.5rem; cursor: pointer; }
 .session-row.picked { border-color: #166534; box-shadow: 0 0 0 1px #166534; }
 .picked-bar { position: sticky; bottom: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.75rem 1rem; border: 1px solid #d1d5db; border-radius: 0.5rem; background: #fff; box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.12); }
@@ -296,9 +297,9 @@
 @media (max-width: 640px) { .final-image { grid-template-columns: 1fr; } .final-image-picture { max-width: 260px; } }
 
 /* Planner */
-.planner label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4b5563; }
+.planner label, .planner-wish label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4b5563; }
 .planner label > span { display: flex; align-items: center; gap: 5px; }
-.planner input, .planner select { height: 40px; padding: 0 10px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; color: #1f2937; font-size: 15px; }
+.planner input, .planner select, .planner-wish input, .planner-wish select { height: 40px; padding: 0 10px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; color: #1f2937; font-size: 15px; }
 .planner input[type="number"] { width: 76px; }
 .planner input:invalid { border-color: #b91c1c; }
 .planner-search { position: relative; flex: 1 1 260px; max-width: 420px; }
@@ -332,6 +333,7 @@
 .planner-facts dt { color: #4b5563; }
 .planner-facts dd { color: #1f2937; font-variant-numeric: tabular-nums; }
 .planner-wish { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; margin: 12px 0; }
+.planner-wish label { max-width: 100%; }
 .planner-wish select { max-width: 100%; }
 .planner-wish label.check { flex-direction: row; align-items: center; gap: 8px; height: 40px; font-size: 14px; }
 .planner-wish label.check input { width: 18px; height: 18px; }
@@ -517,3 +519,53 @@ section[aria-label="Matching frames"] { scroll-margin-top: 9rem; }
 .match-map { flex: 1 1 240px; max-width: 360px; min-width: 0; align-self: flex-start; }
 .match-map.mosaic { flex-basis: 300px; max-width: 520px; }
 @media (min-width: 1024px) { .match-map { position: sticky; top: 8rem; } }
+
+/* Projects of Target Scheduler */
+.project, .project-head { border-bottom: 1px solid #e5e7eb; }
+.project-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; padding: 10px 0; font-size: 0.875rem; }
+.project-row small { display: block; font-size: 0.8125rem; color: #4b5563; }
+.project-row .name { flex: 1 1 210px; display: flex; align-items: center; gap: 8px; min-height: 2.5rem; text-align: left; color: #111827; }
+.project-row .name .arrow { width: 12px; color: #6b7280; }
+.project-row .taken { flex: 1 1 190px; }
+.project-row .season { flex: 2 1 300px; position: relative; height: 26px; }
+.project-row .season i { position: absolute; left: 0; border-radius: 4px; }
+.project-row .season .open { top: 2px; height: 22px; background: #dbe7f7; }
+.project-row .season .need { top: 9px; height: 8px; }
+.project-row .verdict { flex: 0 0 225px; }
+.project-head { color: #4b5563; font-size: 0.8125rem; padding: 6px 0; }
+.project-head .name { min-height: 0; color: inherit; }
+.project-head .season { display: flex; height: auto; }
+.project-bar { display: block; height: 8px; border-radius: 4px; background: #e5e7eb; overflow: hidden; }
+.project-bar i { display: block; height: 100%; background: #2563eb; }
+.project-mark { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 9999px; background: #fef3c7; color: #78350f; font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
+.project-caution { margin-bottom: 10px; padding: 8px 12px; border-radius: 6px; background: #fef3c7; color: #78350f; font-size: 0.875rem; }
+.project-detail { margin: 0 -12px 12px; padding: 4px 12px; border-radius: 8px; background: #f9fafb; font-size: 0.875rem; }
+.project-target + .project-target { border-top: 1px solid #e5e7eb; }
+.project-target .name { flex-wrap: wrap; align-content: center; gap: 2px 12px; }
+.project-target .name button:first-child { display: flex; align-items: center; gap: 8px; text-align: left; }
+.project-target .name .link { margin-left: 20px; font-size: 0.8125rem; }
+.project-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 20px; padding: 4px 0; }
+.project-plan .template { flex: 0 0 190px; }
+.project-plan .exposure { flex: 0 0 150px; color: #4b5563; }
+.project-plan { padding-left: 20px; }
+/* Turned off or finished */
+.project.dim > .project-row .name, .project-target.dim .name, .project-target.dim .project-plan { color: #6b7280; }
+.project.dim > .project-row .project-bar, .project.dim > .project-row .season, .project-target.dim .project-bar, .project-target.dim .season { filter: grayscale(1); opacity: 0.6; }
+.project-panel { padding: 8px 0 2px 20px; }
+.project-panel .link { margin-left: 12px; font-size: 0.8125rem; }
+.project-plan .project-bar { flex: 1 1 160px; }
+.project-plan .count { flex: 0 0 170px; }
+.project-plan .link { flex: 0 0 68px; white-space: nowrap; font-size: 0.8125rem; text-align: left; }
+.project-plan.unused { color: #6b7280; }
+.project-plan.unused .project-bar { filter: grayscale(1); opacity: 0.6; }
+@media (max-width: 759px) {
+    .project-head { display: none; }
+    .project-row .verdict { flex-basis: 100%; }
+    .project-plan .project-bar { flex-basis: 100%; }
+}
+.projects .link, .scheduler .link { color: #1f3a5f; text-decoration: underline; }
+.scheduler li.editing { margin: 8px 0; padding: 16px; border: 1px solid #c7d2e0; border-left: 4px solid #1f3a5f; border-radius: 8px; background: #f8fafc; }
+.scheduler .link.text-red-700 { color: #b91c1c; }
+.projects-profile { max-width: 100%; margin-top: 6px; justify-content: flex-start; }
+.project-caution .link { color: inherit; font-weight: 600; }
+.project-caution.quiet { padding: 0; background: none; color: #4b5563; }

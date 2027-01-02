@@ -34,6 +34,7 @@ window.ImagingSessionsComponent = {
         return {
             // Imaging Sessions
             imagingSessions: [],
+            imagingSessionsKnown: false,  // after the first answer
             imagingSessionPagination: { page: 1, limit: 20, total: 0, pages: 0 },
             imagingSessionFilters: emptyImagingSessionFilters(),
             imagingSessionRequest: 0,
@@ -88,6 +89,8 @@ window.ImagingSessionsComponent = {
             } catch (error) {
                 console.error('Error loading imaging sessions:', error);
                 this.errorMessage = 'Failed to load imaging sessions: ' + error.message;
+            } finally {
+                this.imagingSessionsKnown = true;
             }
         },
 

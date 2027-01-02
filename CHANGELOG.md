@@ -1,5 +1,39 @@
 # Changelog
 
+## v1.15.0
+
+Changes since v1.14.0.
+
+### Added
+
+- Projects page for Target Scheduler in N.I.N.A., which is off until you turn it on on the Configuration page: the projects, targets and exposure plans on each computer, tonight's plan, and how much is left. It shows whether each project should finish this season at your average pace, needs another season or is out of season, and about how many nights it needs. AstroCat only reads, and keeps the last answers for when a computer is off. It looks every 5 minutes if the computers are on, and an open page follows along. You can change how often on the Configuration page. You can look at one computer, and one profile on each, and the page remembers it. The panels of a mosaic open together in the Planner. Add the computers on the Configuration page.
+- The targets of a project open and close, each with its hours. Targets named like `_TEMPLATE - LRGB_`, which are only there for the import to copy their exposure plans, are left out of the page and the calculations.
+- The seasons of projects use N.I.N.A.'s own horizon and the offset of each project. There's a warning when that horizon is different from the one in AstroCat, when an offset isn't in the normal range of the computer, or when a project doesn't use the horizon. A chart shows both horizons, and N.I.N.A.'s can be imported as a new one.
+- In the framing of a target on a wish list, "Back to the saved position" goes back to where you saved it, not to the position in the catalog.
+- Choose the camera and telescope of a N.I.N.A. profile under Target Scheduler on the Configuration page, if its name doesn't say them, and the ports of each computer.
+- Projects and targets that are turned off or have reached their goal are gray, and there's a warning when a template is turned on.
+- A computer on the Configuration page is edited in its own place in the list, under its name.
+- Exposure plans can be marked as not used, which leaves them out of the hours and the forecast. Target Scheduler's API doesn't say which ones are turned off.
+- Tonight's plan is read again as soon as something changed in Target Scheduler, such as a target that was turned off.
+- When Target Scheduler gives an answer that AstroCat doesn't know, only that computer has an error, and it keeps what was read before.
+- Move or copy a target to another wish list.
+- Each target of a project has its own season and forecast, unless it's a panel of a mosaic, and the project sums them up. Targets named like "M42 Panel 1" and "M42 Panel 2" are a mosaic, also in a project with other targets.
+- Wish lists have a description, and can be for broadband, narrowband or combined targets, as Target Scheduler takes the exposure plans of one target template for each import. After the download for Target Scheduler, one click removes the downloaded targets from the list. The type of each row in the file is now the target's name, so Target Scheduler can import one target of a list.
+
+### Changed
+
+- Calibration is matched by gain everywhere. Find Calibration no longer ticks darks or bias with another gain when there are none with the right one, and says which gain is missing. Flats with the gain of the lights come before all others, also when lights are grouped with their flats, and frames of one night with different gains are kept apart. The frames table of a processing set no longer counts flats with another gain. Sets with another gain can still be chosen by hand.
+- Darks and bias are matched by offset in the same way. A gain or offset that isn't recorded, as in older frames, fits any other.
+- When a processing set has frames of one camera with different gains or offsets, Find Calibration says how to keep them apart in WBPP.
+- With the Projects page turned on, each wish list in the Planner can belong to a profile of a computer. The Planner then suggests targets for its telescope and camera.
+- Pages open faster, as each tab only loads its own data, when it's opened. The Configuration page no longer goes through all light frames every 5 seconds.
+- The header shows only the logo, without the name beside it.
+
+### Fixed
+
+- In the Planner's framing, the sky lost its zoom after another tab was open.
+- Exported horizons had walls that N.I.N.A. turned into slopes, because it keeps only one of two points at the same azimuth. They are now a hundredth of a degree apart. Export your horizons again and load them in N.I.N.A.
+
 ## v1.14.0
 
 Changes since v1.13.1.

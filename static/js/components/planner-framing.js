@@ -51,6 +51,36 @@ const mosaicPanels = (ra, dec, [width, height], rotation, columns, rows, overlap
     return panels;
 };
 
+// The grid that is closest to the panels of a mosaic that was planned elsewhere, such as in N.I.N.A.
+// Miss is how far the worst panel is from its place in the grid, in arcminutes
+const mosaicAxes = (panels) => {
+    const rad = Math.PI / 180, rotation = panels[0].rotation || 0, turn = rotation * rad, { ra, dec } = panels[0], sin = Math.sin(dec * rad), cos = Math.cos(dec * rad);
+    // Arcminutes right and up of the first panel, which framePlaces turns back into positions
+    const places = panels.map(p => {
+        const d = p.dec * rad, a = (p.ra - ra) * rad, depth = sin * Math.sin(d) + cos * Math.cos(d) * Math.cos(a);
+        const east = Math.cos(d) * Math.sin(a) / depth, north = (cos * Math.sin(d) - sin * Math.cos(d) * Math.cos(a)) / depth;
+        return [(north * Math.sin(turn) - east * Math.cos(turn)) / rad * 60, (north * Math.cos(turn) + east * Math.sin(turn)) / rad * 60];
+    });
+    const middle = [0, 1].map(i => (Math.min(...places.map(p => p[i])) + Math.max(...places.map(p => p[i]))) / 2);
+    const [center] = framePlaces(ra, dec, rotation, [middle]);
+    return { rotation, places, ra: center[0], dec: center[1] };
+};
+
+const mosaicGrid = (panels, field) => {
+    const { rotation, places, ra, dec } = mosaicAxes(panels);
+    const [across, down] = field.map((side, i) => {
+        const sorted = places.map(p => p[i]).sort((a, b) => a - b), span = sorted[sorted.length - 1] - sorted[0];
+        const count = 1 + sorted.filter((v, n) => n && v - sorted[n - 1] > side * 0.3).length;
+        return { count, overlap: count > 1 ? 1 - span / (count - 1) / side : null };
+    });
+    const overlaps = [across.overlap, down.overlap].filter(v => v !== null), mean = overlaps.reduce((sum, v) => sum + v, 0) / (overlaps.length || 1);
+    const grid = { ra, dec, rotation: Math.round(rotation * 10) / 10, columns: Math.min(6, across.count), rows: Math.min(6, down.count),
+                   overlap: overlaps.length ? Math.round(Math.min(60, Math.max(0, mean * 100))) : 20 };
+    const own = mosaicPanels(ra, dec, field, grid.rotation, grid.columns, grid.rows, grid.overlap), cos = Math.cos(dec * Math.PI / 180);
+    const miss = Math.max(...panels.map(p => Math.min(...own.map(o => Math.hypot(((p.ra - o.ra + 540) % 360 - 180) * cos, p.dec - o.dec) * 60))));
+    return { ...grid, miss };
+};
+
 const EDGE = 40;  // pixels from the side of the view where dragging the frame moves the sky too
 const EDGE_SPEED = 450;  // pixels in a second, right at the side
 
@@ -61,7 +91,7 @@ const PlannerFraming = {
     emits: ['save', 'rig'],
 
     data() {
-        return { name: '', listId: this.wish?.list_id ?? this.list.id, telescope: '', camera: '', rotation: 0, columns: 1, rows: 1, overlap: 20, ra: this.target.ra, dec: this.target.dec, state: 'loading', hovered: false, held: null };
+        return { name: '', listId: this.wish?.list_id ?? this.list.id, telescope: '', camera: '', rotation: 0, columns: 1, rows: 1, overlap: 20, ra: this.target.ra, dec: this.target.dec, state: 'loading', hovered: false, held: null, miss: null };
     },
 
     computed: {
@@ -100,14 +130,16 @@ const PlannerFraming = {
             return { telescopes: own(this.gear.telescopes, this.telescope), cameras: own(this.gear.cameras, this.camera) };
         },
         starFields() { return !!(this.gear.star_fields && plannerField(this.gear, this.telescope, this.camera) && this.panels.length); },
-        moved() { return Math.abs(this.ra - this.target.ra) > 1e-4 || Math.abs(this.dec - this.target.dec) > 1e-4; },
+        strays() { return !!(this.field && this.target.mosaic && this.miss > 3); },
+        // Where it was saved, or else the target in the catalog
+        home() { return this.wish || this.target; },
+        moved() { return Math.abs(this.ra - this.home.ra) > 1e-4 || Math.abs(this.dec - this.home.dec) > 1e-4; },
     },
 
     watch: {
         target: { immediate: true, handler() { this.reset(); } },
         size() {
-            this.aladin?.gotoRaDec(this.ra, this.dec);
-            this.aladin?.setFoV(this.view());
+            this.look();
             this.draw();
         },
         angle() { this.draw(); },
@@ -126,8 +158,12 @@ const PlannerFraming = {
             this.aladin.addOverlay(this.overlay);
             this.labels = A.catalog({ name: 'Panels', color: '#c9d6e6', sourceSize: 7, displayLabel: true, labelColumn: 'name', labelColor: '#fff', labelFont: '15px sans-serif' });
             this.aladin.addCatalog(this.labels);
-            // It starts with the size of the window, and learns that of its box later
-            this.aladin.on('resizeChanged', () => this.aladin.setFoV(this.view()));
+            // It starts with the size of the window, and learns that of its box later,
+            // and it only takes the new size in right after this, which would change a view that is set at once
+            this.aladin.on('resizeChanged', () => setTimeout(() => {
+                if (this.unseen || !this.visible()) this.look();
+                else this.aladin.setFoV(this.view());
+            }, 20));
             this.state = 'ready';
             this.draw();
         } catch (error) {
@@ -138,6 +174,17 @@ const PlannerFraming = {
 
     methods: {
         sides: (size) => size.map(side => `${Math.round(side)}′`).join(' × '),
+
+        visible() { return !!this.$refs.sky?.clientHeight; },
+
+        // Shows the frame. Without a size, as in a hidden tab, Aladin Lite gets it wrong, so that waits until it's visible
+        look() {
+            if (!this.aladin) return;
+            this.unseen = !this.visible();
+            if (this.unseen) return;
+            this.aladin.gotoRaDec(this.ra, this.dec);
+            this.aladin.setFoV(this.view());
+        },
 
         // Degrees across, so that the frame fits at any angle
         view() {
@@ -219,7 +266,13 @@ const PlannerFraming = {
             this.columns = this.rows = 1;
             this.name = TargetScheduler.name(this.target);
             this.listId = this.wish?.list_id ?? this.list.id;
-            if (this.wish) {
+            this.miss = null;
+            const field = this.target.mosaic && plannerField(this.gear, this.telescope, this.camera);
+            if (field && !this.wish) {
+                const { miss, ra, dec, ...grid } = mosaicGrid(this.target.mosaic, field);
+                Object.assign(this, grid, { miss });
+                this.center({ ra, dec });
+            } else if (this.wish) {
                 const { name, telescope, camera, rotation, columns, rows, overlap, ra, dec } = this.wish;
                 Object.assign(this, { name, telescope, camera, rotation, columns, rows, overlap });
                 this.center({ ra, dec });
@@ -234,11 +287,10 @@ const PlannerFraming = {
             this.overlap = 20;
         },
 
-        center({ ra, dec } = this.target) {
+        center({ ra, dec } = this.home) {
             this.ra = ra;
             this.dec = dec;
-            this.aladin?.gotoRaDec(this.ra, this.dec);
-            this.aladin?.setFoV(this.view());
+            this.look();
             this.draw();
         },
 
@@ -261,6 +313,8 @@ const PlannerFraming = {
                 this.overlay.add(A.polygon(corners));
                 if (!panel.row) this.overlay.add(A.polyline(corners.slice(0, 2), { color: '#5aa5f5', lineWidth: 5 }));
             }
+            // Where the panels really are, when the grid can't follow them
+            if (this.strays) this.target.mosaic.forEach(p => this.overlay.add(A.polygon(frameCorners(p.ra, p.dec, ...this.field, p.rotation), { color: '#f5b041', lineWidth: 2 })));
             if (this.panels.length > 1) this.labels.addSources(this.panels.map((p, i) => A.source(p.ra, p.dec, { name: String(i + 1) })));
         },
     },
@@ -276,7 +330,7 @@ const PlannerFraming = {
                 <label>Panels across<input v-model.number="columns" type="number" min="1" max="6" step="1"></label>
                 <label>Panels down<input v-model.number="rows" type="number" min="1" max="6" step="1"></label>
                 <label v-if="panels.length > 1">Overlap<span><input v-model.number="overlap" type="number" min="0" max="60" step="5">%</span></label>
-                <button type="button" class="dash-button" :disabled="!moved" @click="center()">Back to the target</button>
+                <button type="button" class="dash-button" :disabled="!moved" @click="center()">{{ wish ? 'Back to the saved position' : 'Back to the target' }}</button>
                 <button type="button" class="dash-button" title="One panel at 0°" :disabled="rotation === 0 && columns === 1 && rows === 1" @click="straighten">Reset</button>
             </div>
             <div class="planner-sky" :class="{ grab: hovered || held }" @wheel.capture="onWheel" @pointerdown.capture="grab" @pointermove.capture="drag"
@@ -290,6 +344,7 @@ const PlannerFraming = {
                 <span v-if="field" class="text-sm text-gray-600">Frame {{ sides(field) }}<template v-if="panels.length > 1">, mosaic of {{ panels.length }} panels {{ sides(size) }}</template></span>
                 <span v-if="starFields && panels.length === 1" class="planner-stars text-sm text-gray-600">Star field <a :href="stars(panels[0])" download>FITS</a> <a :href="stars(panels[0], true)" target="_blank">View</a></span>
             </div>
+            <p v-if="miss !== null" class="text-sm text-gray-600 mt-2">{{ strays ? 'These panels don\\'t form an even grid. The blue-gray one is the closest, up to ' + Math.round(miss) + '′ off. Orange shows where they are in Target Scheduler.' : 'The grid is made from the panels in Target Scheduler. Changes here don\\'t change them there.' }}</p>
             <div v-if="panels.length > 1" class="frame-table-box"><table class="frame-table planner-panels">
                 <thead><tr><th scope="col" class="total">Panel</th><th scope="col">Center and rotation</th><th v-if="starFields" scope="col">Star field</th></tr></thead>
                 <tbody><tr v-for="panel in panels" :key="panel.name">

@@ -61,6 +61,7 @@ webdav_server = None
 s3_backup_process = None
 sky_worker = None
 quality_worker = None
+scheduler_watcher = None
 
 app = FastAPI(
     title="FITS Cataloger",
@@ -174,7 +175,7 @@ def restart_s3_backup_web():
 @app.on_event("startup")
 async def startup_event():
     """Initialize application on startup with enhanced error checking."""
-    global config, db_manager, db_service, cameras, telescopes, filter_mappings, processing_manager, webdav_server, sky_worker, quality_worker
+    global config, db_manager, db_service, cameras, telescopes, filter_mappings, processing_manager, webdav_server, sky_worker, quality_worker, scheduler_watcher
     
     try:
         logger.info("=" * 60)
@@ -279,6 +280,11 @@ async def startup_event():
                                        lambda: upload_in_progress() or operation_running())
         quality_worker.start()
 
+        # Read Target Scheduler on the computers at the telescopes, whenever they are on
+        from target_scheduler import Watcher
+        scheduler_watcher = Watcher(db_manager, db_service)
+        scheduler_watcher.start()
+
         logger.info("=" * 60)
         logger.info("Web interface ready!")
         logger.info("Open your browser to: http://localhost:8000")
@@ -304,6 +310,8 @@ async def shutdown_event():
         sky_worker.stop()
     if quality_worker:
         quality_worker.stop()
+    if scheduler_watcher:
+        scheduler_watcher.stop()
     
     # Stop sqlite_web
     if sqlite_web_process:
@@ -365,7 +373,7 @@ from web.routes import (
     login,
     passkeys,
     sky,
-    quality, filters, final_images, planner, acquisition, wish_list, sites as site_routes,
+    quality, filters, final_images, planner, acquisition, wish_list, projects, sites as site_routes,
 )
 
 # Register all routers
@@ -394,6 +402,7 @@ app.include_router(final_images.router)
 app.include_router(planner.router)
 app.include_router(acquisition.router)
 app.include_router(wish_list.router)
+app.include_router(projects.router)
 app.include_router(site_routes.router)
 
 logger.info("✓ All routes registered")
