@@ -109,7 +109,10 @@ def read(address: str, port: Optional[int] = None, horizon_port: Optional[int] =
         except (requests.RequestException, ValueError, KeyError, TypeError):
             horizon = None
     answer = {'profiles': profiles, 'horizon': horizon}
-    return {**answer, 'preview': preview, 'planned_at': datetime.utcnow().isoformat()} if with_plan else answer
+    if with_plan:
+        # A plan that couldn't be read is asked for again the next time
+        answer.update(preview=preview, planned_at='' if preview is None else datetime.utcnow().isoformat())
+    return answer
 
 
 _reading = threading.Lock()

@@ -130,7 +130,7 @@ def _save(computer: SchedulerComputer, values: ComputerValues, db: Session) -> d
         raise HTTPException(status_code=400, detail="Another computer already has this address and port")
     if values.horizon_id is not None and not db.get(ObservingHorizon, values.horizon_id):
         raise HTTPException(status_code=400, detail="This horizon doesn't exist any more")
-    if computer.address != address:
+    if (computer.address, computer.port or target_scheduler.PORT) != (address, values.port):
         computer.reading = computer.read_at = computer.error = None
     computer.name, computer.address, computer.horizon_id = name, address, values.horizon_id
     computer.port, computer.horizon_port = values.port, values.horizon_port

@@ -5,9 +5,13 @@ from datetime import date, timedelta
 
 import pytest
 import requests
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 import target_scheduler as ts
-from models import SchedulerComputer
+from models import Base, SchedulerComputer
+from web.routes import projects as routes
 
 TODAY = date(2027, 1, 1)
 EQUIPMENT = (['ASI183', 'ASI1600', 'ASI2600', 'EOSRP', 'SkyEye26AM Plus'],
@@ -222,3 +226,52 @@ def test_marking_a_plan():
     # Once it's removed in Target Scheduler, it's forgotten
     assert ts._still_there(ts.unused_plans(computer), [{'projects': [project(target('A'))]}]) == {}
     assert ts.use_plan(computer, 'A', ['Lum', 'L', 30], True) and ts.unused_plans(computer) == {}
+
+
+def database():
+    engine = create_engine('sqlite://', poolclass=StaticPool, connect_args={'check_same_thread': False})
+    Base.metadata.create_all(engine)
+    return sessionmaker(engine)()
+
+
+def test_plan_that_failed_is_asked_for_again(monkeypatch):
+    asked, working = [], [False]
+
+    class Answer:
+        def __init__(self, data):
+            self.data = data
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.data
+
+    def get(self, url, timeout):
+        if url.endswith('/preview'):
+            asked.append(url)
+            if not working[0]:
+                raise requests.Timeout()
+            return Answer([])
+        if url.endswith('/horizon'):
+            raise requests.ConnectionError()
+        return Answer([{'Id': 'p', 'Name': 'ASI2600 - FF130', 'Active': True}] if url.endswith('/profiles') else [])
+
+    monkeypatch.setattr(requests.Session, 'get', get)
+    db = database()
+    db.add(SchedulerComputer(name='Rig', address='rig'))
+    db.commit()
+    for works, times in ((False, 1), (True, 2), (True, 2)):  # the plan that worked is kept
+        working[0] = works
+        ts.refresh(db, every_plan=False)
+        assert len(asked) == times
+        assert (json.loads(db.query(SchedulerComputer).one().reading)['preview'] is not None) == works
+
+
+@pytest.mark.parametrize('change, kept', [({}, True), ({'port': 9000}, False), ({'address': 'other'}, False), ({'horizon_port': 9001}, True)])
+def test_another_address_or_port_forgets_the_reading(change, kept):
+    db = database()
+    db.add(SchedulerComputer(name='Rig', address='rig', reading=json.dumps({'profiles': [], 'horizon': None, 'preview': []})))
+    db.commit()
+    routes._save(db.query(SchedulerComputer).one(), routes.ComputerValues(**{'name': 'Rig', 'address': 'rig', **change}), db)
+    assert bool(db.query(SchedulerComputer).one().reading) == kept
