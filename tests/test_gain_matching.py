@@ -70,6 +70,7 @@ def test_saved_choices():
     sets = [('2027-01-10', 'S', 10.0, 0), ('2027-01-10', 'S', 10.0, 100), ('2027-01-10', 'S', None, None)]
     for key in sets:
         assert fg.find_set(fg.set_id(key), sets) == key
+        assert fg.set_id(key).count('|') == 2  # v1.14 can't read more parts
     assert fg.find_set('2027-01-10|S|10.0', sets[1:]) == sets[1]  # saved before gains were
 
 

@@ -124,15 +124,22 @@ def split_sets(files) -> Dict[SetKey, List]:
 
 
 def set_id(key: SetKey) -> str:
-    """A set key as text, for the web page and ProcessingSessionFile.flat_set."""
-    return '|'.join('' if part is None else str(part) for part in key)
+    """
+    A set key as text, for the web page and ProcessingSessionFile.flat_set.
+
+    The gain follows the imaging session, as in 2027-01-10|20270110_ABC~0|23.6. There are always
+    three parts, because versions before 1.15 need that. They then ignore the choice.
+    """
+    date, session_id, angle, gain = key
+    return '|'.join((date, session_id if gain is None else f'{session_id}~{gain}', '' if angle is None else str(angle)))
 
 
 def find_set(text: Optional[str], sets) -> Optional[SetKey]:
     """The set that a set_id() refers to, allowing for a slightly different angle."""
     if not text:
         return None
-    date, session_id, angle, gain = (text.split('|') + [''])[:4]  # older ones have no gain
+    date, session_id, angle = text.split('|')[:3]
+    session_id, _, gain = session_id.partition('~')  # choices from before 1.15 have no gain
     angle = float(angle) if angle else None
     gain = int(gain) if gain else None
     same = [key for key in sets if key[:2] == (date, session_id)

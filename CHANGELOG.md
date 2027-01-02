@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v1.15.0
+
+Changes since v1.14.0.
 
 ### Added
 
@@ -11,7 +13,6 @@
 - Choose the camera and telescope of a N.I.N.A. profile under Target Scheduler on the Configuration page, if its name doesn't say them, and the ports of each computer.
 - Projects and targets that are turned off or have reached their goal are gray, and there's a warning when a template is turned on.
 - A computer on the Configuration page is edited in its own place in the list, under its name.
-- Pages open faster, as each tab only loads its own data, when it's opened. The Configuration page no longer goes through all light frames every 5 seconds.
 - Exposure plans can be marked as not used, which leaves them out of the hours and the forecast. Target Scheduler's API doesn't say which ones are turned off.
 - Tonight's plan is read again as soon as something changed in Target Scheduler, such as a target that was turned off.
 - When Target Scheduler gives an answer that AstroCat doesn't know, only that computer has an error, and it keeps what was read before.
@@ -25,6 +26,7 @@
 - Darks and bias are matched by offset in the same way. A gain or offset that isn't recorded, as in older frames, fits any other.
 - When a processing set has frames of one camera with different gains or offsets, Find Calibration says how to keep them apart in WBPP.
 - With the Projects page turned on, each wish list in the Planner can belong to a profile of a computer. The Planner then suggests targets for its telescope and camera.
+- Pages open faster, as each tab only loads its own data, when it's opened. The Configuration page no longer goes through all light frames every 5 seconds.
 - The header shows only the logo, without the name beside it.
 
 ### Fixed
